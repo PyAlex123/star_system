@@ -178,6 +178,56 @@ def student_activity(database: Dict[str, Any], student: Dict[str, Any], now: Opt
     }
 
 
+# ── Посещаемость ──────────────────────────────────────────────────────────────
+# По умолчанию ученик был; в записи урока хранятся только отклонения (attendance):
+# absent — не был, late — опоздал, excused — уважительная причина. Был = не absent и не excused.
+
+ATTENDANCE_MARKS = ("absent", "late", "excused")
+
+
+def _in_period(value: Any, start: Optional[date], end: Optional[date]) -> bool:
+    d = parse_day(value)
+    return bool(d) and (start is None or d >= start) and (end is None or d <= end)
+
+
+def lessons_of_class(database: Dict[str, Any], class_id: Optional[int],
+                     start: Optional[date] = None, end: Optional[date] = None) -> List[Dict[str, Any]]:
+    """Все записи уроков класса за период — со звёздами и без (урок с одной посещаемостью тоже урок).
+    Общий урок объединённых классов — у каждого класса своя запись, поэтому класс считает его один раз."""
+    return [l for l in database.get("lessons", [])
+            if l.get("class_id") == class_id and _in_period(l.get("date"), start, end)]
+
+
+def _attendance(lessons: List[Dict[str, Any]], student_ids: Iterable[int]) -> Dict[str, Any]:
+    ids = [str(i) for i in student_ids]
+    counts = {mark: 0 for mark in ATTENDANCE_MARKS}
+    for lesson in lessons:
+        marks = lesson.get("attendance") or {}
+        for key in ids:
+            if marks.get(key) in counts:
+                counts[marks[key]] += 1
+    total = len(lessons) * len(ids)
+    present = total - counts["absent"] - counts["excused"]
+    return {"lessons": len(lessons), **counts, "missed": counts["absent"] + counts["excused"],
+            "rate": round(100 * present / total) if total else None}
+
+
+def attendance_of(database: Dict[str, Any], student: Dict[str, Any],
+                  start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
+    """Посещаемость ученика по урокам его класса: сколько уроков, не был / опоздал / уважительная,
+    пропусков (не был + уважительная) и rate — доля уроков, где был или опоздал, в процентах
+    (уроков нет — None). Отметки ученика в чужих классах (перевели) не считаются."""
+    return _attendance(lessons_of_class(database, student.get("class_id"), start, end), [student["id"]])
+
+
+def class_attendance(database: Dict[str, Any], class_id: int,
+                     start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
+    """То же по классу: по всем его нынешним ученикам (удалённые не считаются). rate — доля
+    «ученико-уроков», где ученик был."""
+    kids = [s["id"] for s in database.get("students", []) if s.get("class_id") == class_id]
+    return _attendance(lessons_of_class(database, class_id, start, end), kids)
+
+
 # ── Расписание ────────────────────────────────────────────────────────────────
 
 def class_schedule(database: Dict[str, Any], class_id: Optional[int]) -> List[Dict[str, Any]]:
@@ -272,14 +322,20 @@ def school_stats(database: Dict[str, Any], school_id: int, days: Optional[int]) 
     seen = sum(1 for s in students if in_period(s.get("last_seen")))
 
     class_rows = []
+    seats = present = 0           # ученико-уроки за период и сколько из них ученик был
     for c in classes:
         kids = [s for s in students if s.get("class_id") == c["id"]]
         stars = per_class[c["id"]]["stars"]
+        visits = class_attendance(database, c["id"], start, now)
+        total = visits["lessons"] * len(kids)
+        seats += total
+        present += total - visits["missed"]
         class_rows.append({
             "id": c["id"], "name": c["name"], "parallel": parallel_of(c["name"]),
             "students": len(kids), "active": per_class[c["id"]]["active"], "stars": stars,
             "avg": round(stars / len(kids), 1) if kids else 0,
             "lessons": lessons_per_class.get(c["id"], 0),
+            "attendance": visits["rate"], "missed": visits["missed"],
             **schedule_plan(database, [c["id"]], start, now),
         })
 
@@ -287,6 +343,7 @@ def school_stats(database: Dict[str, Any], school_id: int, days: Optional[int]) 
     student_rows = []
     for s in students:
         act = student_activity(database, s, now)
+        visits = attendance_of(database, s, start, now)
         period = sum(int(h["delta"]) for h in s.get("history", []) if is_earning(h) and in_period(h.get("date")))
         student_rows.append({
             "id": s["id"], "name": s["name"], "class_id": s["class_id"],
@@ -294,7 +351,7 @@ def school_stats(database: Dict[str, Any], school_id: int, days: Optional[int]) 
             "earned": earned(s), "period": period, "balance": s.get("total_stars", 0),
             "hidden": bool(s.get("rating_hidden")), "idle": act["idle"], "idle_lessons": act["idle_lessons"],
             "last_star": act["last_star"], "last_seen": s.get("last_seen"),
-            "avatar": s.get("avatar"),
+            "avatar": s.get("avatar"), "attendance": visits["rate"], "missed": visits["missed"],
         })
 
     # Общий урок объединённых классов — по записи у каждого класса (group общий);
@@ -322,6 +379,7 @@ def school_stats(database: Dict[str, Any], school_id: int, days: Optional[int]) 
         "totals": {
             "students": len(students), "active": len(active_ids), "awarded": awarded, "spent": spent,
             "prizes": prizes, "lessons": lesson_count, "seen": seen,
+            "attendance": round(100 * present / seats) if seats else None,
             **schedule_plan(database, class_ids, start, now),
         },
         "weeks": weeks,

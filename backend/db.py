@@ -54,6 +54,8 @@ _lock = threading.RLock()
 #         выдачи (waiting) → выдан (issued) или покупка отменена (cancelled, звёзды вернулись).
 # 13 -> 14: у класса кабинет (room) и классный руководитель — учитель школы-партнёра, которого
 #         нет в системе (head_name, head_phone); у сотрудника телефон (phone). Пустые строки.
+#         У записи урока — посещаемость attendance {"<id ученика>": "absent" | "late" | "excused"}
+#         (кто был, не хранится; у старых уроков — {}).
 DB_VERSION = 14
 
 # Категории призов как в макетах: небольшой, средний, большой
@@ -763,6 +765,9 @@ def migrate(db: Dict[str, Any]) -> bool:
             changed = True
         if "undone" not in lesson:
             lesson["undone"] = {}
+            changed = True
+        if "attendance" not in lesson:
+            lesson["attendance"] = {}
             changed = True
     if settings.get("last_lesson_id", 0) != last_lesson:
         settings["last_lesson_id"] = last_lesson

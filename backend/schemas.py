@@ -96,13 +96,25 @@ class LessonAward(BaseModel):
     stars: int
 
 
+# Посещаемость (схема 14): по умолчанию ученик был; отмечаются только отклонения
+AttendanceStatus = Annotated[str, Field(pattern="^(absent|late|excused)$")]
+
+
+class AttendanceMark(BaseModel):
+    """absent — не был (Н), late — опоздал (О), excused — уважительная причина (У)."""
+    student_id: int
+    status: AttendanceStatus
+
+
 class LessonComplete(BaseModel):
-    """Звёзды за урок. class_ids — общий урок объединённых классов: один банк на всех,
-    а запись урока — у каждого класса своя. Без class_ids урок одного класса class_id."""
+    """Звёзды и посещаемость за урок. class_ids — общий урок объединённых классов: один банк
+    на всех, а запись урока — у каждого класса своя. Без class_ids урок одного класса class_id.
+    Урок без звёзд — тоже урок: запись создаётся, по ней живут «проведён» и посещаемость."""
     class_id: int
     class_ids: Optional[List[int]] = Field(default=None, max_length=12)
     date: str
-    awards: List[LessonAward] = Field(max_length=200)
+    awards: List[LessonAward] = Field(default_factory=list, max_length=200)
+    attendance: List[AttendanceMark] = Field(default_factory=list, max_length=200)
 
     @field_validator("date")
     @classmethod
@@ -119,6 +131,12 @@ class DeductRequest(BaseModel):
     amount: int
     reason: Text = ""
     prize_id: Optional[int] = None      # выдан приз с витрины — для «Мои призы» у ребёнка
+
+
+class AttendanceUpdate(BaseModel):
+    """Правка отметки после урока. status = null — ученик был."""
+    student_id: int
+    status: Optional[AttendanceStatus] = None
 
 
 class LessonUndo(BaseModel):

@@ -16,6 +16,7 @@ let state = { schools: [], classes: [], students: [], prizes: [], lessons: [] };
 let activeSchool = null;   // id школы
 let activeClass = null;    // id класса
 let draft = {};            // { student_id: звёзды за текущий урок }
+let draftMarks = {};       // { student_id: "absent" | "late" | "excused" } — посещаемость текущего урока
 let jointClasses = null;   // общий урок объединённых классов: [id, …] (2 и больше) или null
 let jointPick = new Set(); // окно «Провести вместе с…»
 let journalView = "home";  // журнал: "home" — плитки уроков и классов, "class" — журнал класса
@@ -187,13 +188,13 @@ async function loadState() {
   const classes = sortedClasses(activeSchool);
   if (!classes.some((c) => c.id === activeClass)) {
     activeClass = classes[0]?.id ?? null;
-    draft = {};
+    draft = {}; draftMarks = {};
     journalView = "home";
   }
   if (!classes.some((c) => c.id === lessonClass)) lessonClass = activeClass;
   if (jointClasses && !jointClasses.every((id) => classes.some((c) => c.id === id))) {
     jointClasses = null;
-    draft = {};
+    draft = {}; draftMarks = {};
     journalView = "home";
   }
   if (panelId && !studentById(panelId)) panelId = null;
@@ -231,7 +232,8 @@ function isSchoolAdmin() { return managesHere(); }
 /** Школа участвует в системе наград. Без неё — расписание, ученики списком, опросы без звёзд
  *  и отметки; звёзд, призов, карточек с QR, уроков и статистики нет. */
 function rewardsHere(school = activeSchool) { return schoolById(school)?.rewards !== false; }
-const REWARD_PAGES = ["prizes", "cards", "lessons", "stats"];
+// «Уроки» есть и в школе без наград — там они с посещаемостью, без звёзд
+const REWARD_PAGES = ["prizes", "cards", "stats"];
 /** Стартовый раздел и куда уводить с раздела, которого в этой школе у человека нет:
  *  администратору — «Обзор»; тому, кто учит, — «Главная»; администрации школы без уроков —
  *  статистика или расписание. */
@@ -340,7 +342,7 @@ function useSchool(id) {
   journalView = "home";
   activeClass = sortedClasses(id)[0]?.id ?? null;
   lessonClass = activeClass;
-  draft = {};
+  draft = {}; draftMarks = {};
   panelId = null;
   rowPop = null;
   if (typeof schoolView !== "undefined" && schoolView) schoolView = id;
@@ -439,8 +441,6 @@ function renderJournalHome() {
     let kind = lessonTileState(first.start, first.end, day, today, nowMinutes, ids.every((id) => lessonHeld(id, day)));
     if (kind === "later" && day === today && !nextFound) { kind = "next"; nextFound = true; }
     if (kind === "past" && day < String(first.created_at || "").slice(0, 10)) kind = "later";   // занятия тогда ещё не было
-    // «Проведён / не отмечен» — по журналу звёзд; в школе без наград его не ведут
-    if (kind === "past" && !rewardsHere()) kind = "gone";
     const room = lessonRoom(group);
     const count = ids.reduce((sum, id) => sum + classStudents(id).length, 0);
     const names = group.map((e) => classById(e.class_id)?.name || "").join(", ");
@@ -511,14 +511,16 @@ function setLessonDate(iso) {
   onLessonDateChange();
 }
 
-/** Звёзды поставлены, но урок не завершён: прежде чем уйти из класса — спросить.
+/** Звёзды или отметки поставлены, но урок не завершён: прежде чем уйти из класса — спросить.
  *  next() выполняется сразу, если терять нечего. */
 function leaveDraftGuard(next) {
   const sum = journalView === "class" ? usedBank() : 0;
-  if (!sum) return next();
-  confirmAction("Звёзды не начислены",
-    `Вы поставили ${sum} ${stars(sum)}, но урок не завершён. Если уйти, они пропадут.`,
-    async () => { draft = {}; next(); }, "Уйти без начисления");
+  const marked = journalView === "class" ? draftMarkCount() : 0;
+  if (!sum && !marked) return next();
+  confirmAction(sum ? "Звёзды не начислены" : "Урок не отмечен",
+    sum ? `Вы поставили ${sum} ${stars(sum)}, но урок не завершён. Если уйти, они пропадут.`
+      : `Отметки посещаемости (${marked}) ещё не сохранены — урок не завершён. Если уйти, они пропадут.`,
+    async () => { draft = {}; draftMarks = {}; next(); }, sum ? "Уйти без начисления" : "Уйти без отметок");
 }
 
 /** Назад к плиткам уроков и классов. */
@@ -527,7 +529,7 @@ function goJournalHome() {
   leaveDraftGuard(() => {
     jointClasses = null;
     journalView = "home";
-    draft = {};
+    draft = {}; draftMarks = {};
     panelId = null;
     rowPop = null;
     setRoute();
@@ -569,7 +571,7 @@ function selectClass(id) {
     activeClass = id;
     lessonClass = id;
     journalView = "class";
-    draft = {};
+    draft = {}; draftMarks = {};
     panelId = null;
     rowPop = null;
     setRoute();
@@ -634,7 +636,7 @@ async function submitClassGrid() {
     closeModal("modalClasses");
     if (result.created.length) {
       activeClass = result.created[0].id;
-      draft = {};
+      draft = {}; draftMarks = {};
     }
     await loadState();
     const made = result.created.length;
@@ -772,7 +774,7 @@ function openJoint(ids) {
   if (list.length < 2) { if (list.length) selectClass(list[0]); return; }
   if (journalView === "class" && jointClasses?.join() === list.join()) return;
   leaveDraftGuard(() => {
-    draft = {};
+    draft = {}; draftMarks = {};
     panelId = null;
     rowPop = null;
     jointClasses = list;
@@ -902,6 +904,8 @@ function studentGotOn(student, day) {
 }
 
 function usedBank() { return journalStudents().reduce((sum, s) => sum + (draft[s.id] || 0), 0); }
+/** Сколько учеников урока отмечено в черновике (Н, О, У). */
+function draftMarkCount() { return journalStudents().filter((s) => draftMarks[s.id]).length; }
 function bankLeft() { return Math.max(0, MAX_LESSON_BANK - classGotOn(lessonDay()) - usedBank()); }
 
 function renderBank() {
@@ -1051,7 +1055,9 @@ function renderTable() {
     $("tableHost").innerHTML = `
       <div class="jt roster" role="table" aria-label="Ученики ${escapeHtml(title)}">
         <div class="jt-head" role="row">
-          <span role="columnheader">№</span><span role="columnheader">Ученик</span><span role="columnheader" class="right">Действия</span>
+          <span role="columnheader">№</span><span role="columnheader">Ученик</span>
+          <span role="columnheader" title="Н — не был, О — опоздал, У — уважительная причина">Посещение</span>
+          <span role="columnheader" class="right">Действия</span>
         </div>
         ${rows}
       </div>`;
@@ -1061,6 +1067,7 @@ function renderTable() {
     <div class="jt ${hasPanel() ? "has-panel" : ""}" role="table" aria-label="Журнал ${escapeHtml(title)}">
       <div class="jt-head" role="row">
         <span role="columnheader">№</span><span role="columnheader">Ученик</span>
+        <span role="columnheader" title="Н — не был, О — опоздал, У — уважительная причина. По умолчанию ученик был">Посещение</span>
         <span role="columnheader" title="Бледные звёзды уже начислены за эту дату">Звёзды за урок · до ${MAX_STUDENT_STARS}</span>
         <span role="columnheader">Баланс</span><span role="columnheader" class="not-clear">Вход</span>
         <span role="columnheader" class="right">Действия</span>
@@ -1108,6 +1115,10 @@ function rowHtml(student, index, day) {
   const status = isIn ? "вошёл" : "ждёт входа";
   const picked = panelId === student.id;
   const popOpen = rowPop?.id === student.id;
+  // Посещаемость: «не был» и «уважительная» — строка бледнее, звёзды заблокированы
+  const mark = draftMarks[student.id];
+  const away = isAway(mark);
+  const awayTitle = `${MARKS[mark]?.title || ""} — звёзд за этот урок нет`;
 
   const starButtons = Array.from({ length: MAX_STUDENT_STARS }, (_, i) => {
     const k = i + 1;
@@ -1117,16 +1128,16 @@ function rowHtml(student, index, day) {
     const value = k - got;
     const label = `${value} ${stars(value)} — ${name}`;
     return `<button class="star-btn ${value <= current ? "on" : ""}" tabindex="-1" data-v="${value}"
-                    aria-label="${label}" title="${label}"
+                    aria-label="${label}" title="${away ? awayTitle : label}" ${away ? "disabled" : ""}
                     onmouseenter="previewStars(this, true)" onmouseleave="previewStars(this, false)"
                     onclick="setDraft(${student.id}, ${value === current ? 0 : value})">${starSvg()}</button>`;
   }).join("");
 
   const segs = Array.from({ length: MAX_STUDENT_STARS + 1 }, (_, k) => {
-    const off = k > cap || k > room;
+    const off = away ? k > 0 : k > cap || k > room;
     const label = `${k} ${stars(k)} — ${name}`;
     return `<button tabindex="-1" role="radio" aria-checked="${k === current}" aria-label="${label}"
-                    title="${off ? (k > cap ? `За эту дату уже ${got}` : "Банк дня исчерпан") : label}"
+                    title="${off ? (away ? awayTitle : k > cap ? `За эту дату уже ${got}` : "Банк дня исчерпан") : label}"
                     ${off ? "disabled" : ""} onclick="setDraft(${student.id}, ${k})">${k}</button>`;
   }).join("");
 
@@ -1156,7 +1167,7 @@ function rowHtml(student, index, day) {
     </div>` : "";
 
   return `
-    <div class="jt-row ${picked ? "picked" : ""} ${popOpen ? "menu-open" : ""}" role="row" tabindex="0"
+    <div class="jt-row ${picked ? "picked" : ""} ${popOpen ? "menu-open" : ""} ${away ? "away" : ""}" role="row" tabindex="0"
          data-row="${index}" data-id="${student.id}" onkeydown="rowKey(event, ${student.id}, ${index})">
       <span class="cell-num" role="cell">${index + 1}</span>
       <span class="cell-name" role="cell">
@@ -1167,10 +1178,11 @@ function rowHtml(student, index, day) {
         ${idleSet(student.class_id).has(student.id) ? `<button class="tag tag-idle" onclick="openActivity(${student.id})"
             title="${IDLE_LESSONS} урока подряд без звёзд — посмотреть активность">давно без звёзд</button>` : ""}
       </span>
+      <span class="cell-att" role="cell">${markButtons(student.id, mark, "setMark", student.name)}</span>
       <span class="cell-stars" role="cell">
         <span class="star-row not-clear-flex" role="radiogroup" aria-label="Звёзды за урок: ${name}">${starButtons}</span>
         <span class="seg-stars only-clear-flex" role="radiogroup" aria-label="Звёзды за урок: ${name}">${segs}</span>
-        <input class="star-num ${current ? "set" : ""}" value="${current}" inputmode="numeric" maxlength="2"
+        <input class="star-num ${current ? "set" : ""}" value="${current}" inputmode="numeric" maxlength="2" ${away ? "disabled" : ""}
                aria-label="Звёзды за урок, число: ${name}"
                title="${got ? `За этот урок. Раньше за ${dotted(day)} уже ${got}` : "За этот урок"}"
                onchange="numInput(${student.id}, this.value)" onfocus="this.select()">
@@ -1199,16 +1211,19 @@ function rowHtml(student, index, day) {
     </div>`;
 }
 
-/** Строка ученика в школе без системы наград: без звёзд, баланса, входа и призов. */
+/** Строка ученика в школе без системы наград: без звёзд, баланса, входа и призов —
+ *  только посещаемость урока. */
 function rosterRowHtml(student, index) {
   const name = escapeHtml(student.name);
+  const mark = draftMarks[student.id];
   return `
-    <div class="jt-row" role="row" data-row="${index}" data-id="${student.id}">
+    <div class="jt-row ${isAway(mark) ? "away" : ""}" role="row" data-row="${index}" data-id="${student.id}">
       <span class="cell-num" role="cell">${index + 1}</span>
       <span class="cell-name" role="cell">
         <img class="av-sm" src="${escapeHtml(avatarUrl(student))}" alt="" loading="lazy">
         <span class="st-name" title="${name}">${name}</span>
       </span>
+      <span class="cell-att" role="cell">${markButtons(student.id, mark, "setMark", student.name)}</span>
       <span class="cell-act" role="cell">
         <button class="act-btn" onclick="removeStudent(${student.id})" aria-label="Удалить ученика: ${name}" title="Удалить ученика">
           ${icon("trash", "ic ic-sm")}<span class="act-label">Удалить</span></button>
@@ -1246,6 +1261,9 @@ function numInput(studentId, value) {
 function setDraft(studentId, value) {
   const day = lessonDay();
   const student = studentById(studentId);
+  if (value > 0 && isAway(draftMarks[studentId])) {
+    return toast(`${student?.name || "Ученик"}: отмечен(а) как отсутствующий — звёзды поставить нельзя`, "error");
+  }
   const cap = Math.max(0, MAX_STUDENT_STARS - (student ? studentGotOn(student, day) : 0));
   if (value > cap) {
     toast(cap ? `${student.name}: за этот день можно добавить ещё не больше ${cap}`
@@ -1260,6 +1278,13 @@ function setDraft(studentId, value) {
     value = available;
   }
   draft[studentId] = value;
+  renderTable();
+  if (panelId === studentId) renderPanel();
+}
+
+/** Н · О · У у ученика: повторное нажатие снимает; «Н» и «У» снимают его звёзды из черновика. */
+function setMark(studentId, status) {
+  ({ draft, marks: draftMarks } = toggleMark(draft, draftMarks, studentId, status));
   renderTable();
   if (panelId === studentId) renderPanel();
 }
@@ -1290,7 +1315,7 @@ function rowKey(event, studentId, index) {
 }
 
 function resetLesson() {
-  draft = {};
+  draft = {}; draftMarks = {};
   renderTable();
   renderPanel();
 }
@@ -1299,11 +1324,15 @@ function renderLessonBar() {
   const list = journalStudents();
   const sum = usedBank();
   const count = list.filter((s) => (draft[s.id] || 0) > 0).length;
+  const marks = marksText(countMarks(draftMarks, list.map((s) => s.id)));
+  const withStars = rewardsHere();
+  const starsText = sum ? `${count} ${kids(count)} из ${list.length}` : withStars ? "пока никому не поставлено" : "";
   $("sumStars").textContent = sum;
-  $("sumText").textContent = sum ? `${count} ${kids(count)} из ${list.length}` : "пока никому не поставлено";
-  $("resetLessonBtn").hidden = !sum;
-  $("finishBtn").disabled = !sum;
-  $("lessonBar").hidden = !journalClassIds().length;
+  $("sumText").textContent = [starsText, marks || (withStars ? "" : "все на месте")].filter(Boolean).join(" · ");
+  $("resetLessonBtn").hidden = !sum && !marks;
+  // Урок можно отметить проведённым и без звёзд — по нему живут «проведён» и посещаемость
+  $("finishLabel").textContent = sum ? "Завершить урок и начислить" : withStars ? "Отметить урок проведённым" : "Урок проведён";
+  $("lessonBar").hidden = !journalClassIds().length || !list.length;
 }
 
 /* ── Боковая панель ученика (sky, clear, sticker) ─────────── */
@@ -1340,6 +1369,9 @@ function renderPanel() {
   const current = draft[student.id] || 0;
   const isIn = isLoggedIn(student);
   const hist = (student.history || []).slice(0, 12);
+  // Посещаемость за 30 дней — по записям уроков класса
+  const today = localToday();
+  const visits = studentAttendance(state.lessons, student, shiftDay(today, -29), today);
   aside.hidden = false;
   aside.innerHTML = `
     <div class="sp-top">
@@ -1361,6 +1393,12 @@ function renderPanel() {
         <button class="btn" onclick="openGive(${student.id})">${icon("gift", "ic ic-sm")}Выдать приз</button>
         <button class="btn btn-ghost" onclick="showQr(${student.id})">${icon("qr", "ic ic-sm")}Карточка с QR</button>
       </div>
+      <section class="sp-sec">
+        <h3 class="caps">Посещаемость · 30 дней</h3>
+        ${visits.lessons ? `<p class="sp-att"><b>${visits.rate}%</b> — ${visits.lessons} ${plural(visits.lessons, "урок", "урока", "уроков")},
+          пропусков ${visits.missed}${visits.late ? `, опозданий ${visits.late}` : ""}</p>`
+          : `<p class="sp-att muted">Уроков за 30 дней ещё не было</p>`}
+      </section>
       <section class="sp-sec">
         <h3 class="caps">Вход без Telegram</h3>
         ${credGrid(student, true)}
@@ -1504,12 +1542,21 @@ async function openActivity(studentId) {
         <div><span>Последняя звезда</span><b>${escapeHtml(shortDay(a.last_star))}</b></div>
         <div><span>Без звёзд подряд</span><b class="${a.idle ? "warn" : ""}">${a.idle_lessons} ${plural(a.idle_lessons, "урок", "урока", "уроков")}</b></div>
         <div><span>Заходил в кабинет</span><b>${escapeHtml(a.last_seen ? shortDay(a.last_seen) : "ещё не заходил")}</b></div>
+        ${attendanceFacts(data.attendance)}
       </div>`;
     renderTable();
     openModal("modalActivity");
   } catch (error) {
     toast(error.message, "error");
   }
+}
+
+/** Посещаемость в окне «Активность»: за 30 дней и за всё время. */
+function attendanceFacts(visits) {
+  if (!visits) return "";
+  const line = (v) => (v.lessons ? `${v.rate}% · пропусков ${v.missed}` : "уроков не было");
+  return `<div><span>Посещаемость за 30 дней</span><b>${escapeHtml(line(visits.month))}</b></div>
+    <div><span>Посещаемость за всё время</span><b>${escapeHtml(line(visits.all))}</b></div>`;
 }
 
 /* ── Данные для входа ─────────────────────────────────────── */
@@ -1594,25 +1641,42 @@ function openCards() {
 
 function openFinish() {
   const list = journalStudents();
+  if (!list.length) return;
   const given = list.filter((s) => (draft[s.id] || 0) > 0);
+  const marked = list.filter((s) => draftMarks[s.id]);
   const sum = usedBank();
-  if (!sum) return;
   const day = lessonDay();
+  const [, mm, dd] = day.split("-");
   const cls = classById(activeClass);
-  const zero = list.length - given.length;
-  $("finishCaps").textContent = `Итог урока · ${dotted(day)} · ${jointClasses ? jointTitle() : cls?.name || ""}`;
-  $("finishTitle").textContent = `Начислить ${sum} ${stars(sum)} ${given.length} ` +
-    `${plural(given.length, "ученику", "ученикам", "ученикам")} за ${dotted(day)}?`;
+  const title = jointClasses ? jointTitle() : cls?.name || "";
+  const counts = countMarks(draftMarks, list.map((s) => s.id));
+  const withStars = rewardsHere();
+  // «Урок 5-А за 27.11: звёзды — 8 ★ 5 ученикам; не было — 2; опоздал — 1»
+  const parts = [];
+  if (withStars) {
+    parts.push(sum ? `звёзды — ${sum} ★ ${given.length} ${plural(given.length, "ученику", "ученикам", "ученикам")}` : "без звёзд");
+  }
+  for (const m of MARK_ORDER) if (counts[m]) parts.push(`${MARKS[m].word} — ${counts[m]}`);
+  if (!marked.length) parts.push("все на месте");
+  const where = (s) => (jointClasses ? ` <span class="muted">· ${escapeHtml(classById(s.class_id)?.name || "")}</span>` : "");
+  $("finishCaps").textContent = `Итог урока · ${dotted(day)} · ${title}`;
+  $("finishTitle").textContent = `Урок ${title} за ${dd}.${mm}: ${parts.join("; ")}`;
   $("finishList").innerHTML = given.map((s) => `
     <div class="finish-row">
       <img src="${escapeHtml(avatarUrl(s))}" alt="">
-      <span class="n">${escapeHtml(s.name)}${jointClasses ? ` <span class="muted">· ${escapeHtml(classById(s.class_id)?.name || "")}</span>` : ""}</span>
+      <span class="n">${escapeHtml(s.name)}${where(s)}</span>
       <span class="v">+${draft[s.id]} ★</span>
       <span class="ft">${s.total_stars} → <b>${s.total_stars + draft[s.id]}</b></span>
+    </div>`).join("") + marked.filter((s) => !(draft[s.id] > 0)).map((s) => `
+    <div class="finish-row mark">
+      <img src="${escapeHtml(avatarUrl(s))}" alt="">
+      <span class="n">${escapeHtml(s.name)}${where(s)}</span>
+      <span class="att-tag ${draftMarks[s.id]}">${MARKS[draftMarks[s.id]].title.toLowerCase()}</span>
     </div>`).join("");
-  $("finishNote").textContent = (zero ? `Остальным ${zero} — без звёзд за этот урок. ` : "") +
-    "Урок сохранится во вкладке «Уроки» — там можно отменить ошибку.";
-  $("finishConfirm").textContent = `Начислить ${sum} ★`;
+  const zero = list.length - given.length;
+  $("finishNote").textContent = (sum && zero ? `Остальным ${zero} — без звёзд за этот урок. ` : "") +
+    "Урок сохранится во вкладке «Уроки» — там можно поправить посещаемость" + (sum ? " и отменить ошибку." : ".");
+  $("finishConfirm").textContent = sum ? `Начислить ${sum} ★` : withStars ? "Отметить урок проведённым" : "Урок проведён";
   openModal("modalFinish");
 }
 
@@ -1622,22 +1686,23 @@ async function submitLesson() {
   const list = journalStudents();
   const awards = list.map((s) => ({ student_id: s.id, stars: draft[s.id] || 0 })).filter((a) => a.stars > 0);
   const total = awards.reduce((sum, a) => sum + a.stars, 0);
-  if (!total) return;
+  const attendance = list.filter((s) => draftMarks[s.id]).map((s) => ({ student_id: s.id, status: draftMarks[s.id] }));
   const date = lessonDay();
   const button = $("finishConfirm");
   button.disabled = true;
   try {
     await api("/api/lessons/complete", {
       method: "POST",
-      json: { class_id: ids[0], ...(jointClasses ? { class_ids: ids } : {}), date, awards },
+      json: { class_id: ids[0], ...(jointClasses ? { class_ids: ids } : {}), date, awards, attendance },
     });
     closeModal("modalFinish");
-    draft = {};
+    draft = {}; draftMarks = {};
     await loadState();
     justDone = state.lessons.find((l) => ids.includes(l.class_id))?.id ?? null;   // у общего урока это его group
     if (justDone) openLessons.add(justDone);
     renderLessons();
-    toast(`Начислено ${total} ${stars(total)} · урок ${dotted(date)} сохранён в «Уроках»`, "success");
+    toast(total ? `Начислено ${total} ${stars(total)} · урок ${dotted(date)} сохранён в «Уроках»`
+      : `Урок ${dotted(date)} отмечен проведённым`, "success");
   } catch (error) {
     toast(error.message, "error");
   } finally {
@@ -1760,7 +1825,8 @@ function renderLessons() {
   const lessons = (state.lessons || []).filter((l) => l.class_id === lessonClass).slice(0, 60);
   if (!lessons.length) {
     host.innerHTML = `<div class="card empty">${icon("calendar", "ic ic-xl")}<b>Уроков пока нет</b>
-      Здесь появится каждый завершённый урок — с тем, кому и сколько звёзд досталось.</div>`;
+      ${rewardsHere() ? "Здесь появится каждый завершённый урок — кому сколько звёзд досталось и кого не было."
+        : "Здесь появится каждый проведённый урок — с посещаемостью."}</div>`;
     return;
   }
   host.innerHTML = lessons.map(lessonHtml).join("");
@@ -1768,8 +1834,39 @@ function renderLessons() {
 
 function pickLessonClass(id) { lessonClass = id; renderLessons(); }
 
+/** Посещаемость урока: ученики класса урока с Н · О · У; правка — сразу на сервере. */
+function lessonAttendanceHtml(lesson) {
+  const marks = lesson.attendance || {};
+  const kidsOf = classStudents(lesson.class_id);
+  if (!kidsOf.length) return "";
+  const rows = kidsOf.map((s) => {
+    const mark = marks[String(s.id)];
+    const control = canEdit()
+      ? markButtons(s.id, mark, "setLessonMark", s.name, `${lesson.id}, `)
+      : mark ? `<span class="att-tag ${mark}">${MARKS[mark].title.toLowerCase()}</span>` : `<span class="muted">был</span>`;
+    return `<div class="lesson-att-row ${isAway(mark) ? "away" : ""}">
+      <img src="${escapeHtml(avatarUrl(s))}" alt=""><span class="n">${escapeHtml(s.name)}</span>${control}</div>`;
+  }).join("");
+  return `<div class="lesson-att"><span class="caps">Посещаемость</span>${rows}</div>`;
+}
+
+async function setLessonMark(lessonId, studentId, status) {
+  const lesson = (state.lessons || []).find((l) => l.id === lessonId);
+  const current = (lesson?.attendance || {})[String(studentId)];
+  try {
+    await api(`/api/lessons/${lessonId}/attendance`, {
+      method: "PUT", json: { student_id: studentId, status: current === status ? null : status },
+    });
+    await loadState();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
 function lessonHtml(lesson) {
   const open = openLessons.has(lesson.id);
+  const withStars = rewardsHere();
+  const visits = marksText(countMarks(lesson.attendance || {}));
   const awards = lesson.awards || null;
   const undone = lesson.undone || {};
   const entries = awards
@@ -1792,7 +1889,7 @@ function lessonHtml(lesson) {
       <span class="b">${button}</span>
     </div>`;
   }).join("");
-  const foot = awards
+  const foot = !withStars ? "" : awards
     ? `<div class="lesson-foot"><span>${canEdit() ? "Отмена списывает звёзды с баланса и убирает запись из истории ученика."
         : `Провёл: ${escapeHtml(staffName(lesson.user_id) || "не указано")}`}</span>
         ${Object.keys(awards).length && canEdit() ? `<button class="btn btn-danger-quiet btn-sm" onclick="undoLesson(${lesson.id})">${icon("undo", "ic ic-sm")}Отменить весь урок…</button>` : ""}</div>`
@@ -1803,13 +1900,13 @@ function lessonHtml(lesson) {
         ${icon("chevron-right")}
         <span class="lesson-when">
           <span class="lesson-date">${escapeHtml(formatDay(lesson.date))}</span>
-          <span class="lesson-meta">${escapeHtml(weekday)} · ${escapeHtml(lesson.class_name || classById(lesson.class_id)?.name || "")} · ${count} ${kids(count)}${lesson.joint_names ? ` · общий урок ${escapeHtml(lesson.joint_names)}` : ""}</span>
+          <span class="lesson-meta">${escapeHtml(weekday)} · ${escapeHtml(lesson.class_name || classById(lesson.class_id)?.name || "")}${withStars ? ` · ${count} ${kids(count)}` : ""}${lesson.joint_names ? ` · общий урок ${escapeHtml(lesson.joint_names)}` : ""}${visits ? ` · ${escapeHtml(visits)}` : ""}</span>
         </span>
         ${justDone && (lesson.id === justDone || lesson.group === justDone) ? `<span class="tag tag-accent">только что</span>` : ""}
         ${lessonRunsTag(lesson)}
-        <span class="pill-star plus">${icon("star")}<b>+${lesson.total_stars}</b></span>
+        ${withStars ? `<span class="pill-star plus">${icon("star")}<b>+${lesson.total_stars}</b></span>` : ""}
       </button>
-      ${open ? `<div class="lesson-items">${lessonRunsRow(lesson)}${items}${foot}</div>` : ""}
+      ${open ? `<div class="lesson-items">${lessonRunsRow(lesson)}${withStars ? items : ""}${lessonAttendanceHtml(lesson)}${foot}</div>` : ""}
     </section>`;
 }
 
@@ -2693,7 +2790,7 @@ function applyRoute() {
     const ids = known.filter((id) => wanted.includes(id));
     const open = journalView === "class" ? (jointClasses || [activeClass]).join("+") : "";
     if (open !== ids.join("+")) {
-      draft = {};
+      draft = {}; draftMarks = {};
       panelId = null;
       rowPop = null;
       jointClasses = ids.length > 1 ? ids : null;
@@ -2788,7 +2885,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   window.addEventListener("popstate", onHistoryMove);
   // Закрытие или обновление вкладки с неначисленными звёздами — браузер переспросит
   window.addEventListener("beforeunload", (e) => {
-    if (journalView === "class" && usedBank()) { e.preventDefault(); e.returnValue = ""; }
+    if (journalView === "class" && (usedBank() || draftMarkCount())) { e.preventDefault(); e.returnValue = ""; }
   });
   // «Идёт сейчас» и «следующий» на плитках зависят от часов
   setInterval(() => {

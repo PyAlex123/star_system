@@ -197,17 +197,18 @@ def parse_upload(data: bytes) -> Tuple[List[Tuple[str, str, int]], List[str]]:
 
 # ── Выгрузка журнала ─────────────────────────────────────────────────────────
 
-EXPORT_HEADERS = ("Школа", "Класс", "Фамилия и имя", "Звёзды", "Логин", "Код карточки", "Telegram")
+EXPORT_HEADERS = ("Школа", "Класс", "Фамилия и имя", "Звёзды", "Уроков", "Пропусков", "Посещаемость, %",
+                  "Логин", "Код карточки", "Telegram")
 
 
-def build_export(rows: Iterable[Tuple[str, str, str, int, str, str, str]]) -> bytes:
+def build_export(rows: Iterable[Tuple[Any, ...]]) -> bytes:
     """Журнал для отчёта. Паролей здесь нет: файл легко переслать дальше,
     а пароли печатаются на карточках."""
     book = Workbook()
     sheet = book.active
     sheet.title = "Журнал"
     sheet.append(EXPORT_HEADERS)
-    _style_header(sheet, (22, 12, 34, 10, 22, 14, 14))
+    _style_header(sheet, (22, 12, 34, 10, 10, 12, 16, 22, 14, 14))
     count = 0
     for row in rows:
         sheet.append(list(row))
@@ -217,7 +218,7 @@ def build_export(rows: Iterable[Tuple[str, str, str, int, str, str, str]]) -> by
         for cell in sheet[sheet.max_row]:
             if isinstance(cell.value, str) and cell.value.startswith("="):
                 cell.data_type = "s"
-    sheet.auto_filter.ref = f"A1:G{count + 1}"
+    sheet.auto_filter.ref = f"A1:J{count + 1}"
     return _to_bytes(book)
 
 

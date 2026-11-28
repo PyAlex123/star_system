@@ -55,7 +55,7 @@
     </button>
     <!-- На телефоне эта группа — лист «Ещё» над нижней панелью (на компьютере порядок тот же) -->
     <div class="nav-rest" id="navRest">
-      <button data-page="lessons" class="rewards-only" title="Уроки" onclick="switchPage('lessons')">
+      <button data-page="lessons" title="Уроки" onclick="switchPage('lessons')">
         <svg class="ic"><use href="#i-calendar"></use></svg><span>Уроки</span>
       </button>
       <button data-page="monitor" class="editor-only" title="Мониторинг" onclick="switchPage('monitor')">
@@ -279,15 +279,15 @@
     </div>
   </section>
 
-  <div class="lesson-bar rewards-only" id="lessonBar">
+  <div class="lesson-bar" id="lessonBar">
     <div class="lesson-bar-in">
       <span class="caps">Итог урока</span>
-      <span class="lesson-sum"><span id="sumStars">0</span><svg class="ic ic-lg ic-star"><use href="#i-star"></use></svg></span>
+      <span class="lesson-sum rewards-only"><span id="sumStars">0</span><svg class="ic ic-lg ic-star"><use href="#i-star"></use></svg></span>
       <span class="lesson-who" id="sumText">пока никому не поставлено</span>
       <span class="grow"></span>
       <button class="btn btn-quiet" id="resetLessonBtn" onclick="resetLesson()" hidden>Сбросить</button>
-      <button class="btn finish-btn" id="finishBtn" onclick="openFinish()" disabled>
-        <svg class="ic"><use href="#i-check"></use></svg>Завершить урок и начислить
+      <button class="btn finish-btn" id="finishBtn" onclick="openFinish()">
+        <svg class="ic"><use href="#i-check"></use></svg><span id="finishLabel">Завершить урок и начислить</span>
       </button>
     </div>
   </div>
@@ -319,7 +319,8 @@
   <div class="page-head">
     <div>
       <h1 class="page-title">Уроки</h1>
-      <p class="page-sub">Все начисления по датам. Ошибку можно отменить — звёзды вернутся с баланса ученика.</p>
+      <p class="page-sub rewards-only">Проведённые уроки по датам: звёзды и посещаемость. Ошибку можно отменить — звёзды вернутся с баланса ученика.</p>
+      <p class="page-sub no-rewards-only">Проведённые уроки по датам с посещаемостью. Отметку можно поправить.</p>
     </div>
     <div class="seg class-seg" id="lessonClasses" role="tablist" aria-label="Класс"></div>
   </div>
@@ -1255,6 +1256,7 @@
 
 <script>window.APP_BASE = "{{BASE}}";</script>
 <script src="{{BASE}}/static/js/common.js"></script>
+<script src="{{BASE}}/static/js/attendance.js"></script>
 <script src="{{BASE}}/static/js/teacher.js"></script>
 <script src="{{BASE}}/static/js/schedule.js"></script>
 <script src="{{BASE}}/static/js/bell.js"></script>

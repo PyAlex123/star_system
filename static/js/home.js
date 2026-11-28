@@ -226,6 +226,7 @@ function pickHomeMonth(offset) {
 function openJournalAt(date, ids) {
   leaveDraftGuard(() => {
     draft = {};
+    draftMarks = {};
     jointClasses = null;
     journalView = "home";
     showPage("journal");
@@ -255,23 +256,23 @@ function renderHome() {
     return;
   }
 
-  const marks = rewardsHere();
+  // Уроки отмечаются в любой школе (в школе без наград — посещаемостью); звёзды и призы — только с наградами
+  const withStars = rewardsHere();
   const nextDay = nextSchoolDay(today, school.days);
   const from = shiftDay(weekMonday(today), -7 * (HOME_ACTIVITY_WEEKS - 1));
   const occurrences = homeOccurrences(homeEntries(), state.lessons, from, nextDay);
-  const missed = marks ? missedLessons(occurrences, today, minutes) : [];
-  const waiting = marks ? schoolOrders("waiting").length : 0;
+  const missed = missedLessons(occurrences, today, minutes);
+  const waiting = withStars ? schoolOrders("waiting").length : 0;
 
   renderHomeQuick(waiting);
-  renderHomeCounters(occurrences, missed, { today, minutes, now, marks });
+  renderHomeCounters(occurrences, missed, { today, minutes, now });
   renderHomeTodo(missed, waiting);
-  renderHomeDay($("homeToday"), occurrences.filter((o) => o.date === today), { today, minutes, marks, open: true });
+  renderHomeDay($("homeToday"), occurrences.filter((o) => o.date === today), { today, minutes, open: true });
   $("homeNextTitle").textContent = nextDay === shiftDay(today, 1)
     ? "Уроки завтра" : `Уроки ${formatDay(nextDay, { weekday: true, year: false })}`;
-  renderHomeDay($("homeNext"), occurrences.filter((o) => o.date === nextDay), { today, minutes, marks, open: false });
-  renderHomeMonth(now, marks);
-  $("homeActivitySec").hidden = !marks;
-  if (marks) renderHomeActivity(today);
+  renderHomeDay($("homeNext"), occurrences.filter((o) => o.date === nextDay), { today, minutes, open: false });
+  renderHomeMonth(now, withStars);
+  renderHomeActivity(today);
 }
 
 function renderHomeQuick(waiting) {
@@ -284,39 +285,32 @@ function renderHomeQuick(waiting) {
     tiles.push({ page: "prizes", icon: "gift", title: "Призы", alert: waiting > 0,
                  hint: waiting ? `${waiting} ${plural(waiting, "ждёт", "ждут", "ждут")} выдачи` : "витрина школы" });
   }
-  if (!rewardsHere()) tiles[0].hint = "ученики класса";
+  if (!rewardsHere()) tiles[0].hint = "посещаемость и ученики";
   $("homeQuick").innerHTML = tiles.map((t) => `
     <button type="button" class="home-quick-btn ${t.alert ? "alert" : ""}" onclick="switchPage('${t.page}')">
       ${icon(t.icon)}<span><b>${escapeHtml(t.title)}</b><small>${escapeHtml(t.hint)}</small></span>
     </button>`).join("");
 }
 
-function renderHomeCounters(occurrences, missed, { today, minutes, now, marks }) {
+function renderHomeCounters(occurrences, missed, { today, minutes, now }) {
   const tiles = [];
-  if (marks) {
-    tiles.push(`<div class="tile">
-      <span>Не отмечены</span><b>${missed.length}</b>
-      ${missed.length ? `<small>проведены, но не отмечены в журнале</small>` : `<small class="home-ok">всё отмечено</small>`}
-    </div>`);
-    const week = weekProgress(occurrences, today, minutes);
-    const share = week.due ? Math.round((week.done / week.due) * 100) : 0;
-    const delta = week.delta > 0 ? `+${week.delta}` : week.delta < 0 ? `−${-week.delta}` : "0";
-    tiles.push(`<div class="tile">
-      <span>На этой неделе</span><b>${week.done} <span class="home-of">из ${week.due}</span></b>
-      <span class="meter" role="img" aria-label="Отмечено ${week.done} из ${week.due}"><i style="width: ${share}%"></i></span>
-      <small>к прошлой неделе ${delta}</small>
-    </div>`);
-    const streak = markStreak(occurrences, today);
-    tiles.push(`<div class="tile">
-      <span>Дней подряд</span><b>${streak}</b>
-      <small>${streak ? "учебные дни, когда отмечены все уроки" : "отметьте все уроки дня"}</small>
-    </div>`);
-  } else {
-    tiles.push(`<div class="tile home-note">
-      <span>Отметки уроков</span>
-      <small>Отмечать уроки можно будет после включения посещаемости</small>
-    </div>`);
-  }
+  tiles.push(`<div class="tile">
+    <span>Не отмечены</span><b>${missed.length}</b>
+    ${missed.length ? `<small>проведены, но не отмечены в журнале</small>` : `<small class="home-ok">всё отмечено</small>`}
+  </div>`);
+  const week = weekProgress(occurrences, today, minutes);
+  const share = week.due ? Math.round((week.done / week.due) * 100) : 0;
+  const delta = week.delta > 0 ? `+${week.delta}` : week.delta < 0 ? `−${-week.delta}` : "0";
+  tiles.push(`<div class="tile">
+    <span>На этой неделе</span><b>${week.done} <span class="home-of">из ${week.due}</span></b>
+    <span class="meter" role="img" aria-label="Отмечено ${week.done} из ${week.due}"><i style="width: ${share}%"></i></span>
+    <small>к прошлой неделе ${delta}</small>
+  </div>`);
+  const streak = markStreak(occurrences, today);
+  tiles.push(`<div class="tile">
+    <span>Дней подряд</span><b>${streak}</b>
+    <small>${streak ? "учебные дни, когда отмечены все уроки" : "отметьте все уроки дня"}</small>
+  </div>`);
   tiles.push(homeHoursTile(now));
   $("homeCounters").innerHTML = tiles.join("");
 }
@@ -366,7 +360,7 @@ function renderHomeTodo(missed, waiting) {
     : `<p class="home-empty home-all-done">${icon("check-circle")}Всё сделано</p>`;
 }
 
-function renderHomeDay(host, items, { today, minutes, marks, open }) {
+function renderHomeDay(host, items, { today, minutes, open }) {
   if (!items.length) {
     host.innerHTML = `<p class="home-empty">Уроков нет</p>`;
     return;
@@ -374,7 +368,6 @@ function renderHomeDay(host, items, { today, minutes, marks, open }) {
   host.innerHTML = items.map((item) => {
     let kind = lessonTileState(item.start, item.end, item.date, today, minutes, item.held);
     if (kind === "past" && !item.dueIds.length) kind = "later";
-    if (kind === "past" && !marks) kind = "gone";
     const label = TILE_STATE[kind] || "";
     const ids = item.dueIds.length ? item.dueIds : item.classIds;
     const meta = homeLessonMeta(item);
@@ -389,16 +382,22 @@ function renderHomeDay(host, items, { today, minutes, marks, open }) {
   }).join("");
 }
 
-function renderHomeMonth(now, marks) {
+function renderHomeMonth(now, withStars) {
   const month = new Date(now.getFullYear(), now.getMonth() + homeMonthOffset, 1);
   const work = monthWork(isAdmin() ? null : state.me?.id, month, homeClassIds());
+  // Средняя посещаемость моих уроков за месяц (руководству — всех уроков школы)
+  const key = homeMonthKey(month);
+  const sizes = Object.fromEntries(sortedClasses(activeSchool).map((c) => [c.id, classStudents(c.id).length]));
+  const rate = averageAttendance(homeMarked().filter((l) => String(l.date).startsWith(key)), sizes);
   $("homeMonthSeg").querySelectorAll("button").forEach((button, i) =>
     button.setAttribute("aria-checked", String((i === 0 ? 0 : -1) === homeMonthOffset)));
   const tiles = [
     `<div class="tile"><span>Проведено уроков</span><b>${work.lessons}</b><small>${escapeHtml(monthLabel(homeMonthKey(month)))}</small></div>`,
     `<div class="tile"><span>Классов</span><b>${work.classes}</b><small>с отмеченными уроками</small></div>`,
   ];
-  if (marks) {
+  tiles.push(`<div class="tile"><span>Посещаемость</span><b>${rate === null ? "—" : `${rate}%`}</b>
+    <small>${isAdmin() ? "на уроках школы" : "на моих уроках"}</small></div>`);
+  if (withStars) {
     tiles.push(`<div class="tile"><span>Выдано звёзд</span><b class="nw">${fmt(work.stars)}&nbsp;★</b>
       <small>за отмеченные уроки</small></div>`);
   }

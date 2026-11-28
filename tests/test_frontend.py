@@ -565,3 +565,57 @@ def test_tel_href():
         ["tel:+998901234567", "tel:901234567", "", ""]
     link = eval_common('phoneLink("+998 90 <b>1</b>", "x")')
     assert link.startswith('<a class="x" href="tel:+998901">') and "<b>" not in link, "текст экранируется"
+
+
+# ── Посещаемость (static/js/attendance.js) ───────────────────────────────────
+
+ATT = ("attendance.js",)
+
+
+def test_mark_draft_drops_stars_for_absent_and_excused():
+    """Н и У снимают звёзды ученика из черновика урока, О — нет; повторное нажатие снимает отметку."""
+    step = eval_common("""(() => {
+      let s = { draft: {101: 3, 102: 2, 103: 1}, marks: {} };
+      const out = [];
+      s = toggleMark(s.draft, s.marks, 101, "absent"); out.push(s);
+      s = toggleMark(s.draft, s.marks, 102, "late"); out.push(s);
+      s = toggleMark(s.draft, s.marks, 103, "excused"); out.push(s);
+      s = toggleMark(s.draft, s.marks, 102, "late"); out.push(s);
+      s = toggleMark(s.draft, s.marks, 101, "late"); out.push(s);
+      return out;
+    })()""", ATT)
+    assert step[0] == {"draft": {"102": 2, "103": 1}, "marks": {"101": "absent"}}
+    assert step[1]["draft"] == {"102": 2, "103": 1}, "опоздавшему звёзды можно"
+    assert step[2] == {"draft": {"102": 2}, "marks": {"101": "absent", "102": "late", "103": "excused"}}
+    assert step[3]["marks"] == {"101": "absent", "103": "excused"}, "повторное нажатие — снять"
+    assert step[4]["marks"]["101"] == "late", "другая отметка заменяет прежнюю"
+
+
+def test_marks_counts_and_text():
+    marks = '{101: "absent", 102: "absent", 103: "late", 104: "excused"}'
+    assert eval_common(f"countMarks({marks})", ATT) == {"absent": 2, "late": 1, "excused": 1}
+    assert eval_common(f"countMarks({marks}, [101, 103])", ATT) == {"absent": 1, "late": 1, "excused": 0}
+    assert eval_common(f"marksText(countMarks({marks}))", ATT) == "не было 2 · опоздал 1 · уважительная 1"
+    assert eval_common("marksText(countMarks({}))", ATT) == ""
+
+
+def test_student_attendance_like_server():
+    lessons = ('[{class_id: 1, date: "2026-11-02", attendance: {101: "absent"}},'
+               ' {class_id: 1, date: "2026-11-09", attendance: {101: "late", 102: "excused"}},'
+               ' {class_id: 1, date: "2026-11-16", attendance: {}},'
+               ' {class_id: 2, date: "2026-11-16", attendance: {101: "absent"}}]')
+    got = eval_common(f"studentAttendance({lessons}, {{id: 101, class_id: 1}})", ATT)
+    assert got == {"lessons": 3, "absent": 1, "late": 1, "excused": 0, "missed": 1, "rate": 67}
+    within = eval_common(f'studentAttendance({lessons}, {{id: 101, class_id: 1}}, "2026-11-09", "2026-11-16")', ATT)
+    assert (within["lessons"], within["rate"]) == (2, 100)
+    assert eval_common(f'studentAttendance({lessons}, {{id: 101, class_id: 1}}, "2026-12-01").rate', ATT) is None
+    # Средняя по урокам: 2 урока в классе из 4 учеников — 8 мест, не было 2 (Н и У), опоздание — был
+    rate = eval_common(f"averageAttendance({lessons}.slice(0, 2), {{1: 4}})", ATT)
+    assert rate == 75
+    assert eval_common("averageAttendance([], {1: 4})", ATT) is None
+
+
+def test_mark_buttons_escape_name():
+    html = eval_common('markButtons(7, "late", "setLessonMark", "<b>Иван</b>", "12, ")', ATT)
+    assert "<b>" not in html and 'onclick="setLessonMark(12, 7, \'absent\')"' in html
+    assert html.count('aria-pressed="true"') == 1
