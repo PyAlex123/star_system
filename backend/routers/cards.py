@@ -18,9 +18,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from qrcode.image.pil import PilImage
 
-from .. import assets, config, db, themes
+from .. import assets, cards_pdf, config, db, stats, themes
 from ..security import panel_user, require_panel, require_superadmin, require_superadmin_page, require_teacher_page
-from .common import class_or_404, rewards_or_400, student_or_404
+from .common import class_or_404, rewards_or_400, school_or_404, student_or_404
 
 router = APIRouter(tags=["cards"])
 
@@ -269,6 +269,44 @@ def _print_page(request: Request, theme: str, title: str, heading: str, sub: str
 {_SCRIPT}
 </body>
 </html>""")
+
+
+@router.get("/api/schools/{school_id}/cards.zip")
+def school_cards_zip(school_id: int, user: Dict[str, Any] = Depends(require_panel)):
+    """Все карточки учеников школы одним архивом: по PDF на класс, листы А4 по 8 карточек.
+    Скачивают администратор и руководство этой школы (директор, завучи) — те, кто печатает
+    карточки для всех классов. В архиве пароли — кешировать его нельзя."""
+    database = db.load_db()
+    school = school_or_404(database, school_id, user)
+    if not db.manages(user, school_id):
+        raise HTTPException(403, "Карточки всей школы скачивают руководство школы и администратор")
+    rewards_or_400(database, school_id)
+    bot = db.telegram_login(database)
+    site = config.site_url("/enter").replace("https://", "").replace("http://", "")
+
+    def card(student: Dict[str, Any], cls: Dict[str, Any]) -> Dict[str, Any]:
+        return {"school": school["name"], "class": cls["name"], "name": student["name"],
+                "token": student.get("token") or "", "login": student.get("login") or "",
+                "password_shown": student.get("password_shown"), "site": site, "bot": bot,
+                "qr": qr_target(database, student)}
+
+    def order(cls: Dict[str, Any]):
+        parallel = stats.parallel_of(cls["name"])           # «0-А» — подготовительный, раньше «1-А»
+        return (99 if parallel is None else parallel, cls["name"].lower())
+
+    classes = sorted(db.school_classes(database, school_id), key=order)
+    bundle = []
+    for cls in classes:
+        kids = sorted(db.class_students(database, cls["id"]), key=lambda s: s["name"].lower())
+        bundle.append((cls["name"], [card(s, cls) for s in kids]))
+    if not any(cards for _, cards in bundle):
+        raise HTTPException(400, "В школе пока нет учеников — карточек нет")
+    data = cards_pdf.school_zip(bundle)
+    filename = f"Карточки — {school['name']} — {db.today()}.zip"
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": f"attachment; filename=\"cards.zip\"; filename*=UTF-8''{quote(filename)}",
+        "Cache-Control": "no-store",
+    })
 
 
 def _sheets(cells: List[str]) -> str:
