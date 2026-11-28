@@ -1,5 +1,5 @@
-"""SQLite «Рабочего стола»: data/desk.sqlite3 — задачи, просьбы, комментарии, «просмотрено»
-и очередь сообщений в Telegram.
+"""SQLite «Рабочего стола»: data/desk.sqlite3 — задачи, просьбы, комментарии, «просмотрено»,
+чаты сотрудников (этап 6) и очередь сообщений в Telegram.
 
 Почему не JSON-база: задачи и комментарии копятся каждый день (ARCHITECTURE.md §3.2), а JSON
 переписывается целиком на каждое изменение. Устроено как «Мониторинг» (backend/monitoring/store.py):
@@ -16,7 +16,9 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional
 from .. import config
 from ..checkin import clock
 
-SCHEMA_VERSION = 1
+# 1 — задачи и просьбы (этап 4); 2 — чаты: chats, messages, chat_reads (этап 6).
+# Схема — только CREATE … IF NOT EXISTS: старая база дописывается новыми таблицами.
+SCHEMA_VERSION = 2
 
 _write_lock = threading.RLock()
 _ready_for: Optional[str] = None
@@ -64,8 +66,8 @@ CREATE TABLE IF NOT EXISTS task_seen (
 CREATE TABLE IF NOT EXISTS outbox (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL,
-    kind       TEXT NOT NULL,                     -- desk_task_new | desk_request_new | desk_request_reply | desk_task_done
-    task_id    INTEGER,
+    kind       TEXT NOT NULL,                     -- desk_task_new | desk_request_new | desk_request_reply | desk_task_done | chat_direct
+    task_id    INTEGER,                           -- задача или (у chat_direct) чат
     lang       TEXT NOT NULL DEFAULT 'ru',
     text       TEXT NOT NULL,
     status     TEXT NOT NULL DEFAULT 'pending',   -- pending | sent | skipped | failed
@@ -73,6 +75,33 @@ CREATE TABLE IF NOT EXISTS outbox (
     sent_at    INTEGER
 );
 CREATE INDEX IF NOT EXISTS outbox_pending ON outbox (status, id);
+-- Чаты сотрудников. Состав групп не хранится — его считают из сотрудников при каждом запросе
+CREATE TABLE IF NOT EXISTS chats (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT NOT NULL,                     -- all | school | direct
+    school_id  INTEGER,                           -- у группы школы
+    pair       TEXT UNIQUE,                       -- у личного: «меньший id:больший id»
+    created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS chats_all ON chats (kind) WHERE kind = 'all';
+CREATE UNIQUE INDEX IF NOT EXISTS chats_school ON chats (school_id) WHERE kind = 'school';
+CREATE TABLE IF NOT EXISTS messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id     INTEGER NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    author_id   INTEGER NOT NULL,
+    author_name TEXT NOT NULL DEFAULT '',
+    body        TEXT NOT NULL DEFAULT '',
+    image       TEXT,                             -- /static/uploads/chat/<случайное имя>.webp
+    created_at  INTEGER NOT NULL,
+    deleted_at  INTEGER                           -- удалено: текст и картинка стёрты
+);
+CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat_id, id);
+CREATE TABLE IF NOT EXISTS chat_reads (
+    chat_id      INTEGER NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    user_id      INTEGER NOT NULL,
+    last_read_id INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (chat_id, user_id)
+);
 """
 
 
@@ -234,6 +263,115 @@ def unlink(school_id: Optional[int] = None, class_ids: Iterable[int] = (), stude
             conn.execute("UPDATE tasks SET class_id = NULL, student_id = NULL WHERE class_id = ?", (class_id,))
         for student_id in student_ids:
             conn.execute("UPDATE tasks SET student_id = NULL WHERE student_id = ?", (student_id,))
+
+
+# ── Чаты ──────────────────────────────────────────────────────────────────────
+
+PAGE = 50              # сообщений за раз
+
+
+def group_chat(conn: sqlite3.Connection, kind: str, school_id: Optional[int] = None) -> Dict[str, Any]:
+    """Общая группа (kind = all) или группа школы — существующая или новая."""
+    if kind == "all":
+        row = conn.execute("SELECT * FROM chats WHERE kind = 'all'").fetchone()
+    else:
+        row = conn.execute("SELECT * FROM chats WHERE kind = 'school' AND school_id = ?", (school_id,)).fetchone()
+    if row:
+        return dict(row)
+    cur = conn.execute("INSERT INTO chats (kind, school_id, created_at) VALUES (?, ?, ?)",
+                       (kind, school_id if kind == "school" else None, now()))
+    return get_chat(conn, int(cur.lastrowid))
+
+
+def direct_chat(conn: sqlite3.Connection, pair: str) -> Dict[str, Any]:
+    """Личный чат пары — существующий или новый (один на пару)."""
+    row = conn.execute("SELECT * FROM chats WHERE kind = 'direct' AND pair = ?", (pair,)).fetchone()
+    if row:
+        return dict(row)
+    cur = conn.execute("INSERT INTO chats (kind, pair, created_at) VALUES ('direct', ?, ?)", (pair, now()))
+    return get_chat(conn, int(cur.lastrowid))
+
+
+def get_chat(conn: sqlite3.Connection, chat_id: int) -> Optional[Dict[str, Any]]:
+    row = conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def chats_of(conn: sqlite3.Connection, user_id: int, group_ids: Iterable[int]) -> List[Dict[str, Any]]:
+    """Чаты для списка: группы с данными id и личные чаты человека — с последним сообщением
+    и числом непрочитанных (чужие неудалённые сообщения после last_read_id)."""
+    ids = list(group_ids)
+    marks = ",".join("?" * len(ids)) or "NULL"
+    return rows(conn.execute(
+        f"""SELECT c.*,
+               (SELECT MAX(id) FROM messages m WHERE m.chat_id = c.id) AS last_id,
+               COALESCE((SELECT last_read_id FROM chat_reads r WHERE r.chat_id = c.id AND r.user_id = ?), 0) AS read_id,
+               (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id AND m.author_id != ? AND m.deleted_at IS NULL
+                  AND m.id > COALESCE((SELECT last_read_id FROM chat_reads r WHERE r.chat_id = c.id AND r.user_id = ?), 0))
+                  AS unread
+            FROM chats c
+            WHERE c.id IN ({marks}) OR (c.kind = 'direct' AND (c.pair LIKE ? OR c.pair LIKE ?))""",
+        (user_id, user_id, user_id, *ids, f"{user_id}:%", f"%:{user_id}")))
+
+
+def message(conn: sqlite3.Connection, message_id: int) -> Optional[Dict[str, Any]]:
+    row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def messages(conn: sqlite3.Connection, chat_id: int, before: Optional[int] = None,
+             after: Optional[int] = None, limit: int = PAGE) -> List[Dict[str, Any]]:
+    """Страница сообщений по возрастанию: последние limit; before — старше этого id; after — только новые."""
+    if after is not None:
+        return rows(conn.execute("SELECT * FROM messages WHERE chat_id = ? AND id > ? ORDER BY id LIMIT ?",
+                                 (chat_id, after, limit * 4)))
+    if before is not None:
+        found = conn.execute("SELECT * FROM messages WHERE chat_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
+                             (chat_id, before, limit))
+    else:
+        found = conn.execute("SELECT * FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?", (chat_id, limit))
+    return list(reversed(rows(found)))
+
+
+def add_message(conn: sqlite3.Connection, chat_id: int, author_id: int, author_name: str, body: str,
+                image: Optional[str]) -> int:
+    cur = conn.execute("INSERT INTO messages (chat_id, author_id, author_name, body, image, created_at) "
+                       "VALUES (?, ?, ?, ?, ?, ?)", (chat_id, author_id, author_name, body, image, now()))
+    mark_read(conn, chat_id, author_id, int(cur.lastrowid))      # своё — прочитано
+    return int(cur.lastrowid)
+
+
+def delete_message(conn: sqlite3.Connection, message_id: int) -> None:
+    """Сообщение остаётся строкой «Сообщение удалено»: текст и картинка стираются."""
+    conn.execute("UPDATE messages SET body = '', image = NULL, deleted_at = ? WHERE id = ?", (now(), message_id))
+
+
+def mark_read(conn: sqlite3.Connection, chat_id: int, user_id: int, last_id: int) -> int:
+    """Прочитано до last_id (не дальше последнего сообщения и не назад)."""
+    top = conn.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE chat_id = ?", (chat_id,)).fetchone()[0]
+    last_id = max(0, min(int(last_id), int(top)))
+    conn.execute("INSERT INTO chat_reads (chat_id, user_id, last_read_id) VALUES (?, ?, ?) "
+                 "ON CONFLICT (chat_id, user_id) DO UPDATE SET last_read_id = MAX(last_read_id, excluded.last_read_id)",
+                 (chat_id, user_id, last_id))
+    return last_id
+
+
+def drop_school_chat(school_id: int) -> List[str]:
+    """Школу удалили — её группа уходит вместе с сообщениями. Возвращает картинки, которые нужно стереть."""
+    with write() as conn:
+        chat = conn.execute("SELECT id FROM chats WHERE kind = 'school' AND school_id = ?", (school_id,)).fetchone()
+        if not chat:
+            return []
+        images = [r[0] for r in conn.execute("SELECT image FROM messages WHERE chat_id = ? AND image IS NOT NULL",
+                                              (chat["id"],))]
+        conn.execute("DELETE FROM chats WHERE id = ?", (chat["id"],))
+        return images
+
+
+def recently_notified(conn: sqlite3.Connection, user_id: int, kind: str, ref_id: int, since: int) -> bool:
+    """Было ли уже сообщение в Telegram этому человеку по этому чату (задаче) после since."""
+    return conn.execute("SELECT 1 FROM outbox WHERE user_id = ? AND kind = ? AND task_id = ? AND created_at >= ? LIMIT 1",
+                        (user_id, kind, ref_id, since)).fetchone() is not None
 
 
 # ── Очередь сообщений в Telegram ──────────────────────────────────────────────

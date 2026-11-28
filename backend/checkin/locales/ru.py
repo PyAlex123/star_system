@@ -119,4 +119,7 @@ TEXTS = {
     "desk_status_declined": "отклонена",
     "desk_reply": "\nОтвет: {text}",
     "desk_comment": "\nКомментарий: {text}",
+    # Чаты сотрудников (этап 6): личное сообщение, пока человека нет в панели
+    "chat_direct": "💬 {author}: {text}",
+    "chat_image": "📷 картинка",
 }

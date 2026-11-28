@@ -140,6 +140,7 @@ def delete_school(school_id: int):
     drop_photos(removed.get("photos"))
     monitoring_store.drop_school(school_id)
     desk_store.unlink(school_id=school_id)        # задачи остаются, ссылка на школу обнуляется
+    drop_photos(desk_store.drop_school_chat(school_id))   # группа школы — с сообщениями и картинками
     return {"ok": True}
 
 

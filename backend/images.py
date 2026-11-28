@@ -1,4 +1,4 @@
-"""Обработка загружаемых картинок: аватары детей и фотографии призов."""
+"""Обработка загружаемых картинок: аватары детей, фотографии призов и картинки из чатов сотрудников."""
 import io
 import secrets
 from pathlib import Path
@@ -70,6 +70,15 @@ def save_wide(data: bytes, destination: Path,
     framed.save(destination, "WEBP", quality=82, method=5)
 
 
+def save_fit(data: bytes, destination: Path, side: int = config.CHAT_IMAGE_SIDE) -> None:
+    """Уменьшает так, чтобы длинная сторона была не больше side (без обрезки), и сохраняет WEBP —
+    для картинок в чатах: снимок доски или документа должен остаться целиком."""
+    image = _open(data)
+    image.thumbnail((side, side), Image.LANCZOS)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    image.save(destination, "WEBP", quality=80, method=5)
+
+
 # ── Где лежат загрузки ───────────────────────────────────────────────────────
 
 UPLOADS_URL = "/static/uploads/"
@@ -82,6 +91,11 @@ def new_avatar_name() -> str:
     перебором, и фотографии детей мог собрать кто угодно без входа.
     """
     return f"avatar-{secrets.token_hex(12)}.webp"
+
+
+def new_chat_image_name() -> str:
+    """Случайное имя картинки из чата: адрес не угадать перебором."""
+    return f"chat-{secrets.token_hex(12)}.webp"
 
 
 def upload_path(url: Optional[str]) -> Optional[Path]:

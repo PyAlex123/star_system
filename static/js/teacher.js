@@ -285,7 +285,7 @@ function applyRole() {
   if (!canEdit() && ["journal", "home"].includes(currentPage())) showPage(homePage());
   if (!isSchoolAdmin() && currentPage() === "cards") showPage(homePage());
   if (!rewardsHere() && REWARD_PAGES.includes(currentPage())) showPage(homePage());
-  if (!canDesk(state.me) && currentPage() === "tasks") showPage(homePage());
+  if (!canDesk(state.me) && ["tasks", "chats"].includes(currentPage())) showPage(homePage());
 }
 
 function renderAll() {
@@ -2772,7 +2772,7 @@ function showPage(name) {
   if (!canEdit() && (name === "journal" || name === "home")) name = rewardsHere() ? "stats" : "schedule";
   if (!isSchoolAdmin() && name === "cards") name = homePage();
   if (!isAdmin() && (name === "users" || name === "schools" || name === "overview")) name = homePage();
-  if (!canDesk(state.me) && name === "tasks") name = homePage();
+  if (!canDesk(state.me) && (name === "tasks" || name === "chats")) name = homePage();
   closeMenus();
   document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${name}`));
   document.querySelectorAll(".nav button[data-page]").forEach((button) => {
@@ -2795,6 +2795,7 @@ function showPage(name) {
   if (name === "monitor") loadMonitor();
   if (name === "lessons") loadLessonRuns();
   if (name === "tasks") loadDesk();
+  if (name === "chats") showChats();
   window.scrollTo(0, 0);
 }
 
@@ -2929,7 +2930,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   // Вернулись на вкладку — проверим, не сменился ли вход в другой вкладке
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { sessionSwitched(); refreshDeskBadge(); } });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    sessionSwitched();
+    refreshDeskBadge();
+    chatTickSlow();                 // вернулись на вкладку — сообщения не ждут 20 секунд
+  });
   window.addEventListener("popstate", onHistoryMove);
   // Закрытие или обновление вкладки с неначисленными звёздами — браузер переспросит
   window.addEventListener("beforeunload", (e) => {
@@ -2945,6 +2951,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(pollOrders, 60000);   // покупки учеников — раз в минуту
   // «Задачи»: значок в меню — раз в минуту, пока вкладка видна
   setInterval(() => { if (!document.hidden) refreshDeskBadge(true); }, 60000);
+  // «Сообщения»: открытый чат — раз в 4 секунды, список и значок — раз в 20 (на скрытой вкладке — стоят)
+  setInterval(chatTickFast, 4000);
+  setInterval(chatTickSlow, 20000);
   startOverviewClock();             // «Обзор» администратора: сколько осталось до конца урока
 
   // Кнопка «Открыть в панели» из группы «Отметки» ведёт на /teacher#checkin-lesson-<номер>
@@ -2957,6 +2966,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     applyRoute();
     // «Главная» открыта разметкой (адреса раздела нет) — её данные: часы, задачи, план занятий
     if (currentPage() === "home") loadHome();
+    refreshChatBadge();
     setRoute(true);
     reportSwitchedLogin();
     openCheckinFromHash();

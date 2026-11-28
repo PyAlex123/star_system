@@ -721,3 +721,59 @@ def test_plan_summary_and_groups():
     assert got == [9 + 10 + 2, 16 + 10 + 12, 3, [3]], "прошедший план — не в сводке; сверх плана не считается"
     groups = eval_common(f"planGroupsByTeacher({plans}).map((g) => [g.teacher, g.plans.map((p) => p.id)])", PLANS)
     assert groups == [[7, [1, 4]], [8, [1, 3]], [None, [2]]], "план — у каждого учителя класса, без учителя — в конце"
+
+
+# ── «Сообщения» (static/js/chats.js) ─────────────────────────────────────────
+
+CHATS = ("chats.js",)
+
+
+def chat_msg(**kw):
+    base = {"id": 7, "chat_id": 1, "author_id": 2, "author_name": "Петрова Анна", "body": "Привет",
+            "image": None, "created_at": 1795000000, "deleted": False, "can_delete": False}
+    return json.dumps({**base, **kw})
+
+
+def test_chat_message_does_not_run_html():
+    evil = '<img src=x onerror="alert(1)"><script>alert(2)</script> https://example.com'
+    html = eval_common(f"chatMessageHtml({chat_msg(body=evil, author_name='<b>Злой</b>')}, 1, {{group: true}})", CHATS)
+    assert "<img src=x" not in html and "<script>" not in html and "<b>Злой</b>" not in html
+    assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&lt;script&gt;" in html and "&lt;b&gt;Злой&lt;/b&gt;" in html
+    assert "<a " not in html, "ссылки из текста в HTML не превращаются"
+    picture = eval_common(f"chatMessageHtml({chat_msg(body='', image='/static/uploads/chat/chat-1.webp')}, 1)", CHATS)
+    assert 'src="/stars/static/uploads/chat/chat-1.webp"' in picture and "chat-text" not in picture
+
+
+def test_chat_message_states():
+    mine = eval_common(f"chatMessageHtml({chat_msg(author_id=1, can_delete=True)}, 1, {{group: true}})", CHATS)
+    assert 'class="chat-msg mine"' in mine and "chat-author" not in mine and "deleteChatMessage(7)" in mine
+    other = eval_common(f"chatMessageHtml({chat_msg()}, 1, {{group: true}})", CHATS)
+    assert "Петрова Анна" in other and "deleteChatMessage" not in other
+    assert "chat-author" not in eval_common(f"chatMessageHtml({chat_msg()}, 1, {{group: false}})", CHATS), "в личном — без имени"
+    gone = eval_common(f"chatMessageHtml({chat_msg(deleted=True, body='', can_delete=True)}, 1)", CHATS)
+    assert "Сообщение удалено" in gone and "deleteChatMessage" not in gone
+
+
+def test_chat_day_labels_and_preview():
+    now = "new Date(2026, 10, 28, 15, 0)"
+    at = lambda y, mo, d, h=10: f"Math.floor(new Date({y}, {mo - 1}, {d}, {h}, 0) / 1000)"  # noqa: E731
+    assert eval_common(f"chatDayLabel({at(2026, 11, 28)}, {now})", CHATS) == "Сегодня"
+    assert eval_common(f"chatDayLabel({at(2026, 11, 27, 23)}, {now})", CHATS) == "Вчера"
+    assert eval_common(f"chatDayLabel({at(2026, 11, 3)}, {now})", CHATS) == "3 ноября"
+    assert eval_common(f"chatDayLabel({at(2025, 12, 30)}, {now})", CHATS) == "30 декабря 2025"
+    assert eval_common(f"chatTime({at(2026, 11, 28, 9)})", CHATS) == "09:00"
+    assert eval_common(f"chatPreview({chat_msg(author_id=1, body=chr(10).join(['Добрый', '  день']))}, 1)", CHATS) == "Вы: Добрый день"
+    assert eval_common(f"chatPreview({chat_msg(body='', image='x.webp')}, 1)", CHATS) == "Петрова Анна: Картинка"
+    assert eval_common(f"chatPreview({chat_msg(deleted=True, body='')}, 1)", CHATS) == "Петрова Анна: Сообщение удалено"
+
+
+def test_chat_filter_and_feed():
+    chats = json.dumps([{"id": 1, "kind": "all", "title": "Все преподаватели", "unread": 0},
+                        {"id": 2, "kind": "school", "title": "Школа № 1", "unread": 3},
+                        {"id": 3, "kind": "direct", "title": "Петрова Анна", "unread": 1}])
+    ids = lambda tab, q="": eval_common(f'chatFilter({chats}, "{tab}", "{q}").map((c) => c.id)', CHATS)  # noqa: E731
+    assert (ids("all"), ids("unread"), ids("direct"), ids("groups")) == ([1, 2, 3], [2, 3], [3], [1, 2])
+    assert ids("all", "петров") == [3]
+    feed = eval_common(f"chatFeedHtml([{chat_msg(id=1)}, {chat_msg(id=2, created_at=1795000060)}, "
+                       f"{chat_msg(id=3, created_at=1795000060 + 86400)}], 1, true, new Date(1795000060 * 1000 + 86400000))", CHATS)
+    assert feed.count("chat-day") == 2 and feed.count("chat-author") == 2, "подряд одного автора — имя один раз; новый день — снова"

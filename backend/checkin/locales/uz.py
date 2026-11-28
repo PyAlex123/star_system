@@ -117,4 +117,7 @@ TEXTS = {
     "desk_status_declined": "rad etildi",
     "desk_reply": "\nJavob: {text}",
     "desk_comment": "\nIzoh: {text}",
+    # Xodimlar chatlari (6-bosqich): shaxsiy xabar, inson panelda bo'lmaganda
+    "chat_direct": "💬 {author}: {text}",
+    "chat_image": "📷 rasm",
 }

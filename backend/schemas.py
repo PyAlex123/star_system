@@ -494,3 +494,13 @@ class PlanUpdate(BaseModel):
     date_to: Optional[IsoDate] = None
     lessons: Optional[PlanLessons] = None
     note: Optional[PlanNote] = None
+
+
+# ── Чаты сотрудников (этап 6); текст сообщения приходит формой — проверка длины в маршруте ──
+
+class ChatDirect(BaseModel):
+    user_id: int
+
+
+class ChatRead(BaseModel):
+    last_id: Annotated[int, Field(ge=0)]

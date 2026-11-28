@@ -40,6 +40,7 @@ DB_FILE = DATA_DIR / "stars_db.json"
 UPLOADS_DIR = DATA_DIR / "uploads"
 AVATARS_UPLOAD_DIR = UPLOADS_DIR / "avatars"
 PRIZES_UPLOAD_DIR = UPLOADS_DIR / "prizes"
+CHAT_UPLOAD_DIR = UPLOADS_DIR / "chat"           # картинки из чатов сотрудников (случайные имена)
 SECRET_FILE = DATA_DIR / "jwt_secret.txt"
 
 
@@ -62,7 +63,7 @@ def _migrate_legacy_data() -> None:
     if legacy_uploads.is_dir() and not UPLOADS_DIR.exists():
         shutil.move(str(legacy_uploads), str(UPLOADS_DIR))
 
-    for directory in (AVATARS_UPLOAD_DIR, PRIZES_UPLOAD_DIR):
+    for directory in (AVATARS_UPLOAD_DIR, PRIZES_UPLOAD_DIR, CHAT_UPLOAD_DIR):
         directory.mkdir(parents=True, exist_ok=True)
 
 
@@ -139,6 +140,7 @@ MAX_STUDENT_STARS = 5     # максимум звёзд одному учени�
 # Загрузка картинок
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 AVATAR_SIZE = 320
+CHAT_IMAGE_SIDE = 1280     # картинка в чате сотрудников — по длинной стороне, пропорции свои
 PRIZE_IMAGE_WIDTH = 640    # карточка приза на телефоне ~175 точек: 640 хватает и для плотных экранов
 
 BOT_ENABLED = bool(BOT_TOKEN)

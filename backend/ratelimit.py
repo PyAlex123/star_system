@@ -28,22 +28,26 @@ LIMITS: Dict[str, int] = {
     "student-ip": 60,
     "teacher-login": 8,
     "teacher-ip": 30,
+    "chat-send": 30,        # сообщений в чатах от одного сотрудника — за минуту
 }
+# Окно счёта, если оно не 15 минут
+WINDOWS: Dict[str, int] = {"chat-send": 60}
 
 
 def _limit(scope: str) -> int:
     return LIMITS.get(scope, MAX_FAILURES)
 
 
-def _prune(stamps: List[float], now: float) -> List[float]:
-    return [t for t in stamps if now - t < WINDOW_SECONDS]
+def _prune(stamps: List[float], now: float, scope: str = "") -> List[float]:
+    window = WINDOWS.get(scope, WINDOW_SECONDS)
+    return [t for t in stamps if now - t < window]
 
 
 def retry_after(scope: str, key: str) -> int:
     """Сколько секунд ждать. 0 — можно пробовать."""
     now = time.time()
     with _lock:
-        stamps = _prune(_failures.get((scope, key), []), now)
+        stamps = _prune(_failures.get((scope, key), []), now, scope)
         if not stamps:
             _failures.pop((scope, key), None)
             return 0
@@ -53,13 +57,13 @@ def retry_after(scope: str, key: str) -> int:
             return 0
         # Ждать, пока не «выгорит» столько старых неудач, чтобы опуститься ниже лимита
         oldest_that_matters = stamps[len(stamps) - limit]
-        return max(1, int(WINDOW_SECONDS - (now - oldest_that_matters)))
+        return max(1, int(WINDOWS.get(scope, WINDOW_SECONDS) - (now - oldest_that_matters)))
 
 
 def register_failure(scope: str, key: str) -> None:
     now = time.time()
     with _lock:
-        stamps = _prune(_failures.get((scope, key), []), now)
+        stamps = _prune(_failures.get((scope, key), []), now, scope)
         stamps.append(now)
         _failures[(scope, key)] = stamps
 
@@ -67,6 +71,14 @@ def register_failure(scope: str, key: str) -> None:
         if len(_failures) > 2000:
             for k in [k for k, v in _failures.items() if not _prune(v, now)]:
                 _failures.pop(k, None)
+
+
+def take(scope: str, key: str) -> int:
+    """Счётчик действий (не неудач): уложились в лимит — действие засчитано, 0; нет — сколько секунд ждать."""
+    wait = retry_after(scope, key)
+    if not wait:
+        register_failure(scope, key)
+    return wait
 
 
 def reset(scope: str, key: str) -> None:

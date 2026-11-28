@@ -58,6 +58,9 @@
       <button data-page="tasks" class="desk-only" title="Задачи" onclick="switchPage('tasks')">
         <svg class="ic"><use href="#i-clipboard"></use></svg><span>Задачи</span><span class="nav-count" id="tasksNavCount" data-desk-count hidden></span>
       </button>
+      <button data-page="chats" class="desk-only" title="Сообщения" onclick="switchPage('chats')">
+        <svg class="ic"><use href="#i-message"></use></svg><span>Сообщения</span><span class="nav-count" id="chatsNavCount" data-chat-count hidden></span>
+      </button>
       <button data-page="lessons" title="Уроки" onclick="switchPage('lessons')">
         <svg class="ic"><use href="#i-calendar"></use></svg><span>Уроки</span>
       </button>
@@ -477,6 +480,57 @@
     <select id="deskPersonFilter" class="admin-only input-sm" onchange="onDeskFilter()" aria-label="Исполнитель"></select>
   </div>
   <div class="card home-list desk-list" id="deskList"></div>
+</main>
+
+<!-- ── Сообщения: переписка сотрудников (учитель и руководство центра) ── -->
+<main class="page" id="page-chats">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Сообщения</h1>
+      <p class="page-sub">Переписка учителей и руководства центра. Ученики и родители сюда не попадают.</p>
+    </div>
+  </div>
+  <div class="card chat-shell">
+    <aside class="chat-side" aria-label="Чаты">
+      <div class="chat-side-top">
+        <input type="search" id="chatSearch" placeholder="Найти чат" autocomplete="off" oninput="onChatSearch()" aria-label="Поиск чата">
+        <button type="button" class="icon-btn boxed" title="Новый личный чат" aria-label="Новый личный чат" onclick="openChatNew()">
+          <svg class="ic ic-sm"><use href="#i-plus"></use></svg></button>
+      </div>
+      <div class="seg chat-tabs" id="chatTabs" role="radiogroup" aria-label="Какие чаты"></div>
+      <div class="chat-list" id="chatList"></div>
+    </aside>
+    <section class="chat-main" aria-label="Переписка">
+      <div class="chat-empty" id="chatEmpty">
+        <svg class="ic ic-xl"><use href="#i-message"></use></svg>
+        <span>Выберите чат слева или начните личный</span>
+      </div>
+      <div class="chat-pane" id="chatPane" hidden>
+        <header class="chat-head">
+          <button type="button" class="icon-btn chat-back" onclick="closeChat()" aria-label="Назад к чатам">
+            <svg class="ic"><use href="#i-arrow-left"></use></svg></button>
+          <span id="chatHeadAv"></span>
+          <div class="chat-head-text"><b id="chatTitle"></b><small id="chatSub"></small></div>
+        </header>
+        <div class="chat-feed" id="chatFeed" onscroll="onChatScroll()" role="log" aria-live="polite"></div>
+        <div class="chat-attach" id="chatAttach" hidden>
+          <svg class="ic ic-sm"><use href="#i-image"></use></svg><span id="chatAttachName"></span>
+          <button type="button" class="icon-btn" onclick="clearChatImage()" aria-label="Убрать картинку" title="Убрать картинку">
+            <svg class="ic ic-sm"><use href="#i-close"></use></svg></button>
+        </div>
+        <div class="chat-compose">
+          <button type="button" class="icon-btn boxed" onclick="pickChatImage()" title="Добавить картинку" aria-label="Добавить картинку">
+            <svg class="ic ic-sm"><use href="#i-image"></use></svg></button>
+          <input type="file" id="chatFile" accept="image/*" hidden onchange="onChatFile()">
+          <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Сообщение" aria-label="Сообщение"
+            onkeydown="onChatKey(event)" oninput="growChatInput()"></textarea>
+          <button type="button" class="btn" id="chatSend" onclick="sendChatMessage()" aria-label="Отправить">
+            <svg class="ic ic-sm"><use href="#i-send"></use></svg><span>Отправить</span></button>
+        </div>
+        <p class="chat-hint">Enter — отправить, Shift+Enter — новая строка</p>
+      </div>
+    </section>
+  </div>
 </main>
 
 <!-- ── Сотрудники (только администратор) ───────────────────── -->
@@ -959,6 +1013,21 @@
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modalPlan')">Отмена</button>
       <button class="btn" id="planSave" onclick="savePlan()">Задать план</button>
+    </div>
+  </div>
+</div>
+
+<!-- «Сообщения»: новый личный чат -->
+<div class="backdrop" id="modalChatNew" onclick="if(event.target===this) closeModal('modalChatNew')">
+  <div class="modal" style="max-width:440px;" role="dialog" aria-labelledby="chatNewTitle">
+    <div>
+      <div class="modal-title" id="chatNewTitle">Новый личный чат</div>
+      <p class="modal-sub">С учителем или руководством центра. Если чат уже есть — откроется он.</p>
+    </div>
+    <input type="search" id="chatPeopleSearch" placeholder="Найти сотрудника" autocomplete="off" oninput="renderChatPeople()" aria-label="Поиск сотрудника">
+    <div class="chat-people" id="chatPeople"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalChatNew')">Закрыть</button>
     </div>
   </div>
 </div>
@@ -1458,5 +1527,6 @@
 <script src="{{BASE}}/static/js/home.js"></script>
 <script src="{{BASE}}/static/js/desk.js"></script>
 <script src="{{BASE}}/static/js/plans.js"></script>
+<script src="{{BASE}}/static/js/chats.js"></script>
 </body>
 </html>
