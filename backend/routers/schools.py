@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 
 from .. import db, images, schemas
 from .. import themes
+from ..desk import store as desk_store
 from ..monitoring import store as monitoring_store
 from ..security import require_panel, require_superadmin, require_teacher
 from .common import (TEACH, bad_request, class_or_404, clean_name, clean_phone, drop_photos, not_found,
@@ -137,6 +138,7 @@ def delete_school(school_id: int):
     db.transaction(_apply)
     drop_photos(removed.get("photos"))
     monitoring_store.drop_school(school_id)
+    desk_store.unlink(school_id=school_id)        # задачи остаются, ссылка на школу обнуляется
     return {"ok": True}
 
 
@@ -229,6 +231,7 @@ def clear_class(class_id: int, user: Dict[str, Any] = Depends(require_teacher)):
         if not gone:
             return db.NO_SAVE
         removed["photos"] = [images.avatar_upload_url(s) for s in gone]
+        removed["ids"] = [s["id"] for s in gone]
         db.drop_orders_of(database, [s["id"] for s in gone])
         database["students"] = [s for s in database["students"] if s.get("class_id") != class_id]
         return len(gone)
@@ -237,6 +240,7 @@ def clear_class(class_id: int, user: Dict[str, Any] = Depends(require_teacher)):
     if result is db.NO_SAVE:
         return {"ok": True, "removed": 0}
     drop_photos(removed["photos"])
+    desk_store.unlink(student_ids=removed.get("ids", []))
     return {"ok": True, "removed": result}
 
 
@@ -251,6 +255,7 @@ def delete_class(class_id: int, user: Dict[str, Any] = Depends(require_teacher))
         class_or_404(database, class_id, user, need=TEACH)
         removed["photos"] = [images.avatar_upload_url(s) for s in database["students"]
                              if s.get("class_id") == class_id]
+        removed["ids"] = [s["id"] for s in database["students"] if s.get("class_id") == class_id]
         db.drop_orders_of(database, [s["id"] for s in database["students"] if s.get("class_id") == class_id])
         database["students"] = [s for s in database["students"]
                                 if s.get("class_id") != class_id]
@@ -260,4 +265,6 @@ def delete_class(class_id: int, user: Dict[str, Any] = Depends(require_teacher))
 
     db.transaction(_apply)
     drop_photos(removed.get("photos"))
+    if "ids" in removed:
+        desk_store.unlink(class_ids=[class_id], student_ids=removed["ids"])
     return {"ok": True}

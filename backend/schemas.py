@@ -424,3 +424,51 @@ class OrderCancel(BaseModel):
 
 class MonitorToken(BaseModel):
     token: Annotated[str, Field(max_length=64)]
+
+
+# ── Задачи и просьбы (MDs/08-teacher-desk.md, этап 4) ────────────────────────
+
+DeskTitle = Annotated[str, Field(max_length=140)]
+DeskBody = Annotated[str, Field(max_length=2000)]
+DeskDue = Annotated[str, Field(max_length=16)]     # «ГГГГ-ММ-ДДTЧЧ:ММ» по часам школ; пусто — без срока
+
+
+class DeskTaskCreate(BaseModel):
+    """Задача от руководства центра: каждому исполнителю — своя."""
+    title: DeskTitle
+    body: DeskBody = ""
+    assignee_ids: List[int] = Field(min_length=1, max_length=50)
+    school_id: Optional[int] = None
+    class_id: Optional[int] = None
+    student_id: Optional[int] = None
+    due: Optional[DeskDue] = None
+
+
+class DeskRequestCreate(BaseModel):
+    """Просьба учителя руководству центра."""
+    title: DeskTitle
+    body: DeskBody = ""
+    school_id: Optional[int] = None
+    class_id: Optional[int] = None
+    student_id: Optional[int] = None
+
+
+class DeskTaskUpdate(BaseModel):
+    """Правка руководством: у задачи — текст, исполнитель, ссылки, срок; у просьбы — состояние и ответ."""
+    title: Optional[DeskTitle] = None
+    body: Optional[DeskBody] = None
+    assignee_id: Optional[int] = None
+    school_id: Optional[int] = None
+    class_id: Optional[int] = None
+    student_id: Optional[int] = None
+    due: Optional[DeskDue] = None
+    status: Optional[Annotated[str, Field(max_length=10)]] = None
+    reply: Optional[Annotated[str, Field(max_length=1000)]] = None
+
+
+class DeskDone(BaseModel):
+    comment: Annotated[str, Field(max_length=1000)] = ""
+
+
+class DeskComment(BaseModel):
+    body: Annotated[str, Field(min_length=1, max_length=1000)]

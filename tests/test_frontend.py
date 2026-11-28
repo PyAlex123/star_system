@@ -619,3 +619,52 @@ def test_mark_buttons_escape_name():
     html = eval_common('markButtons(7, "late", "setLessonMark", "<b>Иван</b>", "12, ")', ATT)
     assert "<b>" not in html and 'onclick="setLessonMark(12, 7, \'absent\')"' in html
     assert html.count('aria-pressed="true"') == 1
+
+
+# ── «Задачи» (static/js/desk.js) ─────────────────────────────────────────────
+
+DESK = ("desk.js",)
+
+
+@pytest.mark.parametrize("due,now,text,late", [
+    (None, "2026-11-26T11:00", "без срока", False),
+    ("2026-11-26T15:00", "2026-11-26T11:00", "сегодня до 15:00", False),
+    ("2026-11-26T23:59", "2026-11-26T11:00", "сегодня", False),
+    ("2026-11-27T09:00", "2026-11-26T11:00", "завтра до 09:00", False),
+    ("2026-11-30T15:00", "2026-11-26T11:00", "до 30.11, 15:00", False),
+    ("2026-12-01T23:59", "2026-11-26T11:00", "до 01.12", False),
+    ("2027-01-05T10:00", "2026-11-26T11:00", "до 05.01.2027, 10:00", False),
+    ("2026-11-26T10:30", "2026-11-26T11:00", "просрочено с 10:30", True),
+    ("2026-11-26T11:00", "2026-11-26T11:00", "просрочено с 11:00", True),
+    ("2026-11-24T15:00", "2026-11-26T11:00", "просрочено на 2 дня", True),
+    ("2026-11-21T15:00", "2026-11-26T11:00", "просрочено на 5 дней", True),
+    ("2026-11-25T23:59", "2026-11-26T00:10", "просрочено на 1 день", True),
+])
+def test_desk_due_text(due, now, text, late):
+    y, mo, d, h, mi = (int(x) for x in now.replace("T", "-").replace(":", "-").split("-"))
+    got = eval_common(f"deskDueText({json.dumps(due)}, new Date({y}, {mo - 1}, {d}, {h}, {mi}))", DESK)
+    assert got == {"text": text, "late": late}
+
+
+def test_desk_rights_and_words():
+    assert eval_common('canDesk({role: "superadmin", posts: {}})', DESK) is True
+    assert eval_common('canDesk({role: "teacher", posts: {"1": ["director"], "2": ["teacher"]}})', DESK) is True
+    assert eval_common('canDesk({role: "teacher", posts: {"1": ["director", "head_primary"]}})', DESK) is False, \
+        "администрация школы без уроков раздела не видит"
+    assert eval_common("canDesk(null)", DESK) is False
+    task = '{kind: "task", status: "open", author_name: "Администратор", assignee_name: "Петрова Анна",' \
+           ' school_name: "Школа № 1", class_name: "5-Б", student_name: ""}'
+    assert eval_common(f"deskWho({task}, true)", DESK) == "исполнитель: Петрова Анна"
+    assert eval_common(f"deskWho({task}, false)", DESK) == "от Администратор"
+    assert eval_common(f"deskLinksText({task})", DESK) == "Школа № 1 · 5-Б"
+    assert eval_common(f"deskStatusText({task})", DESK) == "в работе"
+    request = '{kind: "request", status: "declined", author_name: "Учитель"}'
+    assert eval_common(f"deskWho({request}, true)", DESK) == "от Учитель"
+    assert eval_common(f"deskWho({request}, false)", DESK) == "руководству центра"
+    assert eval_common(f"deskStatusText({request})", DESK) == "отклонена"
+    users = ('[{id: 1, name: "Админ", role: "superadmin", posts: {}}, {id: 3, name: "Яковлев", posts: {"1": ["teacher"]}},'
+             ' {id: 4, name: "Директор", posts: {"1": ["director"]}}, {id: 2, name: "Алиева", posts: {"2": ["teacher"]}}]')
+    assert eval_common(f"deskTeachers({users}).map((u) => u.id)", DESK) == [2, 3], "только учителя, по имени"
+    assert eval_common('deskDueValue("2026-11-30", "")', DESK) == "2026-11-30"
+    assert eval_common('deskDueValue("2026-11-30", "15:00")', DESK) == "2026-11-30T15:00"
+    assert eval_common('deskDueValue("", "15:00")', DESK) is None

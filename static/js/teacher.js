@@ -109,7 +109,9 @@ function openModal(id) {
   $(id).classList.add("open");
   // Фокус — в первое поле; если полей нет — на само окно (Tab пойдёт по его кнопкам)
   setTimeout(() => {
-    const target = $(id).querySelector("input:not([type=hidden]):not([type=file]):not([disabled]), textarea");
+    // data-focus="dialog" — фокус на окне, не в поле (окно для чтения: на телефоне не выскакивает клавиатура)
+    const target = $(id).dataset.focus === "dialog" ? null
+      : $(id).querySelector("input:not([type=hidden]):not([type=file]):not([disabled]), textarea");
     if (target) target.focus();
     else { const modal = $(id).querySelector(".modal"); modal.tabIndex = -1; modal.focus(); }
   }, 40);
@@ -274,6 +276,7 @@ function applyRole() {
   document.body.classList.toggle("is-sadmin", managesHere());
   document.body.classList.toggle("can-checkin", canManageCheckins());
   document.body.classList.toggle("no-rewards", !rewardsHere());
+  document.body.classList.toggle("can-desk", canDesk(state.me));
   renderMe();
   if (!isAdmin() && ["users", "schools", "overview"].includes(currentPage())) showPage(homePage());
   // showPage, а не switchPage: адрес не трогаем — иначе ссылка #prizes или #cards
@@ -282,6 +285,7 @@ function applyRole() {
   if (!canEdit() && ["journal", "home"].includes(currentPage())) showPage(homePage());
   if (!isSchoolAdmin() && currentPage() === "cards") showPage(homePage());
   if (!rewardsHere() && REWARD_PAGES.includes(currentPage())) showPage(homePage());
+  if (!canDesk(state.me) && currentPage() === "tasks") showPage(homePage());
 }
 
 function renderAll() {
@@ -298,6 +302,7 @@ function renderAll() {
   if (currentPage() === "stats") loadStats();
   if (currentPage() === "checkin") loadCheckin();
   else refreshCheckinBadge();
+  refreshDeskBadge();
   if (currentPage() === "monitor") loadMonitor();
   if (currentPage() === "lessons") loadLessonRuns();
   if (isAdmin()) { renderUsers(); renderSchoolsPage(); ovSheets = {}; renderOverview(); }
@@ -2767,6 +2772,7 @@ function showPage(name) {
   if (!canEdit() && (name === "journal" || name === "home")) name = rewardsHere() ? "stats" : "schedule";
   if (!isSchoolAdmin() && name === "cards") name = homePage();
   if (!isAdmin() && (name === "users" || name === "schools" || name === "overview")) name = homePage();
+  if (!canDesk(state.me) && name === "tasks") name = homePage();
   closeMenus();
   document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${name}`));
   document.querySelectorAll(".nav button[data-page]").forEach((button) => {
@@ -2788,6 +2794,7 @@ function showPage(name) {
   if (name === "checkin") loadCheckin();
   if (name === "monitor") loadMonitor();
   if (name === "lessons") loadLessonRuns();
+  if (name === "tasks") loadDesk();
   window.scrollTo(0, 0);
 }
 
@@ -2832,6 +2839,8 @@ function applyRoute() {
   }
   showPage(page);
   if (page === "journal") renderTable();
+  // #tasks/12 — сразу открыть задачу (ссылка из сообщения или закладка)
+  if (page === "tasks" && Number(arg) && currentPage() === "tasks") openDeskTask(Number(arg));
 }
 
 /** «Назад» и «Вперёд» в браузере. С неначисленными звёздами сначала спрашиваем. */
@@ -2880,6 +2889,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   for (const id of ["classNameInput", "classRoomInput", "classHeadInput", "classHeadPhone"]) {
     $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") saveClass(); });
   }
+  $("deskTaskName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveDeskTask(); });
+  $("deskReqName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveDeskRequest(); });
+  $("deskComment").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendDeskComment(); }
+  });
   // Путь события, а не e.target.closest(): окошко ячейки перерисовывается по клику,
   // и к этому моменту нажатая кнопка уже вне страницы — closest() её «потерял» бы.
   const insidePop = ".menu-wrap, #classMenu, .cell-login, .cell-act, .row-float, .sg-cell, #cellPop, #navRest, #navMore";
@@ -2913,7 +2927,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   // Вернулись на вкладку — проверим, не сменился ли вход в другой вкладке
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) sessionSwitched(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { sessionSwitched(); refreshDeskBadge(); } });
   window.addEventListener("popstate", onHistoryMove);
   // Закрытие или обновление вкладки с неначисленными звёздами — браузер переспросит
   window.addEventListener("beforeunload", (e) => {
@@ -2927,6 +2941,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }, 60000);
   startBellClock();          // звонок — каждую секунду, «Сотрудники» — раз в 30 секунд
   setInterval(pollOrders, 60000);   // покупки учеников — раз в минуту
+  // «Задачи»: значок в меню — раз в минуту, пока вкладка видна
+  setInterval(() => { if (!document.hidden) refreshDeskBadge(true); }, 60000);
   startOverviewClock();             // «Обзор» администратора: сколько осталось до конца урока
 
   // Кнопка «Открыть в панели» из группы «Отметки» ведёт на /teacher#checkin-lesson-<номер>

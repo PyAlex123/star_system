@@ -54,6 +54,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from backend import config, db, passwords, ratelimit  # noqa: E402
 from backend.checkin import clock as checkin_clock, store as checkin_store  # noqa: E402
 from backend.main import app  # noqa: E402
+from backend.desk import store as desk_store  # noqa: E402
 from backend.monitoring import store as monitoring_store  # noqa: E402
 from backend.routers import m_public  # noqa: E402
 
@@ -80,6 +81,10 @@ def fresh_state():
     for suffix in ("", "-wal", "-shm"):
         Path(f"{monitoring_store.db_file()}{suffix}").unlink(missing_ok=True)
     monitoring_store.forget()
+    # «Задачи и просьбы»: своя SQLite — тоже чистая
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{desk_store.db_file()}{suffix}").unlink(missing_ok=True)
+    desk_store.forget()
     m_public._roster.update(stamp=None, by_class={})
     yield
     checkin_clock.freeze(None)

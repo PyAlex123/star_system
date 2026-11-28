@@ -189,6 +189,15 @@ def require_panel(request: Request) -> Dict[str, Any]:
     return user
 
 
+def require_desk(request: Request) -> Dict[str, Any]:
+    """«Задачи и просьбы»: руководство центра (суперадмин) и учителя. Администрация школы
+    без уроков в них не участвует — 403 и на чтение."""
+    user = require_panel(request)
+    if not (db.is_superadmin(user) or db.teach_school_ids(user)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Задачи и просьбы — для учителей и руководства центра")
+    return user
+
+
 def require_teacher(request: Request) -> Dict[str, Any]:
     """Всё, что меняет данные: учитель или суперадмин. Администрация школы только
     смотрит — ей 403. Защита «закрыто по умолчанию»: новый маршрут на этой зависимости

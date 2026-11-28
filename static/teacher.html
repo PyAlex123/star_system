@@ -55,6 +55,9 @@
     </button>
     <!-- На телефоне эта группа — лист «Ещё» над нижней панелью (на компьютере порядок тот же) -->
     <div class="nav-rest" id="navRest">
+      <button data-page="tasks" class="desk-only" title="Задачи" onclick="switchPage('tasks')">
+        <svg class="ic"><use href="#i-clipboard"></use></svg><span>Задачи</span><span class="nav-count" id="tasksNavCount" data-desk-count hidden></span>
+      </button>
       <button data-page="lessons" title="Уроки" onclick="switchPage('lessons')">
         <svg class="ic"><use href="#i-calendar"></use></svg><span>Уроки</span>
       </button>
@@ -84,7 +87,7 @@
       </button>
     </div>
     <button class="nav-more" id="navMore" onclick="toggleNavMore(event)" aria-haspopup="menu" aria-expanded="false">
-      <svg class="ic"><use href="#i-more"></use></svg><span>Ещё</span>
+      <svg class="ic"><use href="#i-more"></use></svg><span>Ещё</span><span class="nav-count" id="navMoreCount" hidden></span>
     </button>
   </nav>
 </aside>
@@ -150,6 +153,14 @@
   <section class="j-sec" aria-labelledby="homeTodoTitle">
     <h2 class="caps j-sec-title" id="homeTodoTitle">Что осталось сделать</h2>
     <div class="card home-list" id="homeTodo"></div>
+  </section>
+
+  <section class="j-sec desk-only" id="homeTasksSec" aria-labelledby="homeTasksTitle">
+    <div class="home-sec-head">
+      <h2 class="caps j-sec-title" id="homeTasksTitle">Задачи</h2>
+      <button type="button" class="btn btn-link btn-sm" onclick="openDeskList()">Все задачи<svg class="ic ic-sm"><use href="#i-chevron-right"></use></svg></button>
+    </div>
+    <div class="card home-list" id="homeTasks"></div>
   </section>
 
   <div class="home-grid">
@@ -424,6 +435,29 @@
     </div>
   </div>
   <div id="checkinHost"></div>
+</main>
+
+<!-- ── Задачи и просьбы (учитель и руководство центра) ─────── -->
+<main class="page" id="page-tasks">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Задачи</h1>
+      <p class="page-sub" id="deskSub">Что вам поручили и о чём вы просили</p>
+    </div>
+    <button class="btn" id="deskAdd" onclick="openDeskNew()">Написать просьбу</button>
+  </div>
+  <div class="seg desk-kinds" id="deskKinds" role="radiogroup" aria-label="Что показать"></div>
+  <div class="tiles desk-tiles" id="deskTiles" role="group" aria-label="Срок"></div>
+  <div class="desk-filters">
+    <input type="search" id="deskQuery" placeholder="Название, ученик, класс" autocomplete="off" oninput="onDeskQuery()" aria-label="Поиск">
+    <div class="seg" id="deskStateSeg" role="radiogroup" aria-label="Открытые или выполненные">
+      <button type="button" role="radio" data-state="open" aria-checked="true" onclick="setDeskState('open')">Открытые</button>
+      <button type="button" role="radio" data-state="closed" aria-checked="false" onclick="setDeskState('closed')">Выполненные</button>
+    </div>
+    <select id="deskSchoolFilter" class="admin-only input-sm" onchange="onDeskFilter()" aria-label="Школа"></select>
+    <select id="deskPersonFilter" class="admin-only input-sm" onchange="onDeskFilter()" aria-label="Исполнитель"></select>
+  </div>
+  <div class="card home-list desk-list" id="deskList"></div>
 </main>
 
 <!-- ── Сотрудники (только администратор) ───────────────────── -->
@@ -777,6 +811,100 @@
       <button class="btn btn-ghost" onclick="closeModal('modalClass')">Отмена</button>
       <button class="btn" onclick="saveClass()">Сохранить</button>
     </div>
+  </div>
+</div>
+
+<!-- «Задачи»: новая задача или правка (руководство центра) -->
+<div class="backdrop" id="modalDeskTask" onclick="if(event.target===this) closeModal('modalDeskTask')">
+  <div class="modal desk-modal" role="dialog" aria-labelledby="deskTaskTitle">
+    <div>
+      <div class="modal-title" id="deskTaskTitle">Новая задача</div>
+      <p class="modal-sub">Исполнитель увидит её в разделе «Задачи», а если привязан Telegram — получит сообщение.</p>
+    </div>
+    <div class="field">
+      <label for="deskTaskName">Что сделать</label>
+      <input type="text" id="deskTaskName" maxlength="140" placeholder="Проверить тетради 5-А" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="deskTaskBody">Описание</label>
+      <textarea id="deskTaskBody" rows="3" maxlength="2000" placeholder="Подробности — необязательно"></textarea>
+    </div>
+    <div class="field">
+      <label for="deskPickQuery">Исполнители</label>
+      <input type="search" id="deskPickQuery" placeholder="Найти учителя" autocomplete="off" oninput="renderDeskPick()">
+      <div class="check-list desk-pick-list" id="deskPickList" role="group" aria-label="Исполнители"></div>
+      <p class="field-hint" id="deskPickHint">Можно выбрать нескольких — каждому своя задача</p>
+    </div>
+    <div class="desk-links">
+      <div class="field"><label for="deskTaskSchool">Школа</label>
+        <select id="deskTaskSchool" onchange="onDeskLinks('deskTask', 'school')"></select></div>
+      <div class="field"><label for="deskTaskClass">Класс</label>
+        <select id="deskTaskClass" onchange="onDeskLinks('deskTask', 'class')"></select></div>
+      <div class="field"><label for="deskTaskStudent">Ученик</label>
+        <select id="deskTaskStudent"></select></div>
+    </div>
+    <div class="desk-due-row">
+      <div class="field"><label for="deskDueDate">Срок: день</label><input type="date" id="deskDueDate"></div>
+      <div class="field"><label for="deskDueTime">время</label><input type="time" id="deskDueTime"></div>
+    </div>
+    <p class="field-hint desk-due-hint">Пусто — без срока. Без времени — до конца дня.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalDeskTask')">Отмена</button>
+      <button class="btn" id="deskTaskSave" onclick="saveDeskTask()">Поставить задачу</button>
+    </div>
+  </div>
+</div>
+
+<!-- «Задачи»: просьба учителя руководству центра -->
+<div class="backdrop" id="modalDeskRequest" onclick="if(event.target===this) closeModal('modalDeskRequest')">
+  <div class="modal desk-modal" role="dialog" aria-labelledby="deskReqTitle">
+    <div>
+      <div class="modal-title" id="deskReqTitle">Просьба руководству центра</div>
+      <p class="modal-sub">Ответ придёт сюда, в «Мои просьбы», и в Telegram, если он привязан.</p>
+    </div>
+    <div class="field">
+      <label for="deskReqName">О чём просите</label>
+      <input type="text" id="deskReqName" maxlength="140" placeholder="Нужны карточки для 5-Б" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="deskReqBody">Подробности</label>
+      <textarea id="deskReqBody" rows="3" maxlength="2000" placeholder="Необязательно"></textarea>
+    </div>
+    <div class="desk-links">
+      <div class="field"><label for="deskReqSchool">Школа</label>
+        <select id="deskReqSchool" onchange="onDeskLinks('deskReq', 'school')"></select></div>
+      <div class="field"><label for="deskReqClass">Класс</label>
+        <select id="deskReqClass" onchange="onDeskLinks('deskReq', 'class')"></select></div>
+      <div class="field"><label for="deskReqStudent">Ученик</label>
+        <select id="deskReqStudent"></select></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalDeskRequest')">Отмена</button>
+      <button class="btn" id="deskReqSave" onclick="saveDeskRequest()">Отправить</button>
+    </div>
+  </div>
+</div>
+
+<!-- «Задачи»: задача или просьба целиком, комментарии и действия -->
+<div class="backdrop" id="modalDeskView" data-focus="dialog" onclick="if(event.target===this) closeModal('modalDeskView')">
+  <div class="modal desk-modal" role="dialog" aria-labelledby="deskViewTitle">
+    <div class="desk-view-head">
+      <span class="caps" id="deskViewKind">Задача</span>
+      <span class="tag" id="deskViewStatus"></span>
+    </div>
+    <div class="modal-title desk-view-title" id="deskViewTitle"></div>
+    <dl class="desk-meta" id="deskViewMeta"></dl>
+    <p class="desk-text" id="deskViewBody" hidden></p>
+    <div class="desk-reply-box" id="deskViewReply" hidden></div>
+    <div class="desk-feed">
+      <span class="field-label">Комментарии</span>
+      <ul class="desk-comments-list" id="deskViewComments"></ul>
+      <div class="desk-comment-box" id="deskCommentBox">
+        <textarea id="deskComment" rows="2" maxlength="1000" placeholder="Комментарий" aria-label="Комментарий"></textarea>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="sendDeskComment()"><svg class="ic ic-sm"><use href="#i-send"></use></svg>Отправить</button>
+      </div>
+    </div>
+    <div class="modal-actions desk-actions" id="deskViewActions"></div>
   </div>
 </div>
 
@@ -1273,5 +1401,6 @@
 <script src="{{BASE}}/static/js/cabinet.js"></script>
 <script src="{{BASE}}/static/js/overview.js"></script>
 <script src="{{BASE}}/static/js/home.js"></script>
+<script src="{{BASE}}/static/js/desk.js"></script>
 </body>
 </html>

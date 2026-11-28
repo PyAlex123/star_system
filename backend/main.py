@@ -14,8 +14,8 @@ from .bot.bot import start_bot, stop_bot
 from .bot import bot as bot_module
 from .checkin import scheduler as checkin_scheduler, store as checkin_store
 from .monitoring import store as monitoring_store
-from .routers import (auth, cards, checkin, excel, lessons, m_public, me, monitoring, orders, prizes, schedule,
-                      schools, settings, stats, students, telegram, users)
+from .routers import (auth, cards, checkin, desk, excel, lessons, m_public, me, monitoring, orders, prizes,
+                      schedule, schools, settings, stats, students, telegram, users)
 from .security import panel_user, require_superadmin_page, require_teacher_page
 
 logging.basicConfig(
@@ -221,6 +221,7 @@ app.include_router(excel.router)
 app.include_router(checkin.router)
 app.include_router(checkin.my_router)
 app.include_router(monitoring.router)
+app.include_router(desk.router)
 app.include_router(monitoring.pages)
 app.include_router(m_public.router)
 app.include_router(telegram.router)

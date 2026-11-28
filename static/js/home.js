@@ -203,6 +203,7 @@ function homeLessonMeta(item, { withNumber = true } = {}) {
 
 async function loadHome() {
   renderHome();
+  loadDeskHome();                   // «Задачи» на «Главной» — своим запросом, не ждёт отметок
   const month = homeMonthKey(new Date());
   const fresh = homeCheckin && homeCheckin.month === month && Date.now() - homeCheckin.at < 5 * 60000;
   if (fresh || homeCheckinLoading) return;
@@ -253,6 +254,7 @@ function renderHome() {
     $("homeCounters").innerHTML = `<div class="tile home-note">${escapeHtml(isAdmin()
       ? "Школ пока нет — добавьте первую в меню «Школа»." : "Вам пока не открыта ни одна школа.")}</div>`;
     for (const id of ["homeTodo", "homeToday", "homeNext", "homeMonth", "homeActivity"]) $(id).innerHTML = "";
+    renderHomeTasks();
     return;
   }
 
@@ -267,6 +269,7 @@ function renderHome() {
   renderHomeQuick(waiting);
   renderHomeCounters(occurrences, missed, { today, minutes, now });
   renderHomeTodo(missed, waiting);
+  renderHomeTasks();
   renderHomeDay($("homeToday"), occurrences.filter((o) => o.date === today), { today, minutes, open: true });
   $("homeNextTitle").textContent = nextDay === shiftDay(today, 1)
     ? "Уроки завтра" : `Уроки ${formatDay(nextDay, { weekday: true, year: false })}`;
@@ -333,7 +336,7 @@ function homeHoursTile(now) {
 }
 
 function renderHomeTodo(missed, waiting) {
-  const rows = [];
+  const rows = homeDeskTodo();      // задачи на сегодня и просроченные; руководству — новые просьбы
   if (waiting) {
     rows.push(`<div class="home-todo">
       <span class="home-todo-ic">${icon("gift")}</span>

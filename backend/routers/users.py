@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends
 
 from .. import config, db, images, passwords, schemas
 from ..checkin import service as checkin
+from ..desk import store as desk_store
 from ..security import require_superadmin
 from .common import bad_request, clean_name, clean_phone, not_found
 from .schedule import release_teacher
@@ -234,6 +235,7 @@ def delete_user(user_id: int, me: Dict[str, Any] = Depends(require_superadmin)):
                 entry["user_id"] = None
         return None
 
-    db.transaction(_apply)
+    if db.transaction(_apply) is not db.NO_SAVE:
+        desk_store.drop_user(user_id)        # открытые задачи сотрудника уходят, его просьбы остаются
     images.drop_upload(removed.get("url"))
     return {"ok": True}
