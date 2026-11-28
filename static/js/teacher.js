@@ -232,8 +232,9 @@ function isSchoolAdmin() { return managesHere(); }
  *  и отметки; звёзд, призов, карточек с QR, уроков и статистики нет. */
 function rewardsHere(school = activeSchool) { return schoolById(school)?.rewards !== false; }
 const REWARD_PAGES = ["prizes", "cards", "lessons", "stats"];
-/** Куда уводить с раздела, которого в этой школе у человека нет. */
-function homePage() { return canEdit() ? "journal" : rewardsHere() ? "stats" : "schedule"; }
+/** Стартовый раздел и куда уводить с раздела, которого в этой школе у человека нет:
+ *  тому, кто учит, — «Главная»; администрации школы без уроков — статистика или расписание. */
+function homePage() { return canEdit() ? "home" : rewardsHere() ? "stats" : "schedule"; }
 /** Менять журнал (звёзды, учеников, классы) — учитель этой школы. */
 function canEdit() { return teachesHere(); }
 /** «учитель · завуч нач.» — должности в школе; у администратора — «администратор». */
@@ -275,7 +276,7 @@ function applyRole() {
   // showPage, а не switchPage: адрес не трогаем — иначе ссылка #prizes или #cards
   // при загрузке перезаписалась бы на #stats раньше, чем её прочитает applyRoute()
   if (!canManageCheckins() && currentPage() === "checkin") showPage(homePage());
-  if (!canEdit() && currentPage() === "journal") showPage(homePage());
+  if (!canEdit() && ["journal", "home"].includes(currentPage())) showPage(homePage());
   if (!isSchoolAdmin() && currentPage() === "cards") showPage(homePage());
   if (!rewardsHere() && REWARD_PAGES.includes(currentPage())) showPage(homePage());
 }
@@ -298,6 +299,7 @@ function renderAll() {
   if (currentPage() === "lessons") loadLessonRuns();
   if (isAdmin()) { renderUsers(); renderSchoolsPage(); }
   if (currentPage() === "me") renderCabinet();
+  if (currentPage() === "home") renderHome();
   if (isSchoolAdmin()) renderCardsPage();
 }
 
@@ -2292,10 +2294,12 @@ function renderMe() {
 }
 
 /** Уроки, звёзды и классы сотрудника за месяц. Общий урок (несколько записей с одним group)
- *  считается одним уроком — как в статистике. */
-function monthWork(userId, now = new Date()) {
+ *  считается одним уроком — как в статистике. userId = null — все учителя;
+ *  classIds (Set) — только эти классы (например, классы выбранной школы). */
+function monthWork(userId, now = new Date(), classIds = null) {
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const mine = (state.lessons || []).filter((l) => l.user_id === userId && String(l.date).startsWith(month));
+  const mine = (state.lessons || []).filter((l) => (userId === null || l.user_id === userId)
+    && (!classIds || classIds.has(l.class_id)) && String(l.date).startsWith(month));
   return {
     lessons: new Set(mine.map((l) => (l.group ? `g${l.group}` : `l${l.id}`))).size,
     stars: mine.reduce((sum, l) => sum + (l.total_stars || 0), 0),
@@ -2606,7 +2610,7 @@ function switchPage(name) {
 
 function showPage(name) {
   if (!rewardsHere() && REWARD_PAGES.includes(name)) name = homePage();
-  if (!canEdit() && name === "journal") name = rewardsHere() ? "stats" : "schedule";
+  if (!canEdit() && (name === "journal" || name === "home")) name = rewardsHere() ? "stats" : "schedule";
   if (!isSchoolAdmin() && name === "cards") name = homePage();
   if (!isAdmin() && (name === "users" || name === "schools")) name = homePage();
   closeMenus();
@@ -2618,6 +2622,7 @@ function showPage(name) {
   // На телефоне раздел из листа «Ещё» подсвечивает саму кнопку «Ещё»
   $("navMore").classList.toggle("on", Boolean($("navRest").querySelector(`[data-page="${name}"]`)));
   renderPanel();
+  if (name === "home") loadHome();
   if (name === "journal") renderJournal();
   if (name === "cards") renderCardsPage();
   if (name === "schools") renderSchoolsPage();
@@ -2758,7 +2763,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   // «Идёт сейчас» и «следующий» на плитках зависят от часов
   setInterval(() => {
-    if (!document.hidden && currentPage() === "journal" && journalView === "home") renderJournalHome();
+    if (document.hidden) return;
+    if (currentPage() === "journal" && journalView === "home") renderJournalHome();
+    if (currentPage() === "home") renderHome();
   }, 60000);
   startBellClock();          // звонок — каждую секунду, «Сотрудники» — раз в 30 секунд
   setInterval(pollOrders, 60000);   // покупки учеников — раз в минуту

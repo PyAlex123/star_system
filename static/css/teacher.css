@@ -1830,3 +1830,137 @@ a.class-tile { text-decoration: none; }
   .users-now .seg { width: 100%; }
   .users-now .seg > button { flex: 1; min-height: 44px; }
 }
+
+/* ── Главная: рабочий стол учителя (static/js/home.js) ─────── */
+
+.home-hello { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap;
+  padding: 20px 22px; margin-bottom: 16px; }
+.home-hello-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.home-hello .page-title { margin: 0; overflow-wrap: anywhere; }
+.home-hello-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; text-align: right; }
+.home-hello-side b { font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
+.home-hello-side span { font-size: 13px; line-height: 18px; color: var(--muted); }
+#page-home .bell-host { margin-bottom: 16px; }
+
+.home-quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.home-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--r14);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.home-quick-btn:hover { border-color: var(--accent-text); }
+.home-quick-btn:focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
+.home-quick-btn > .ic { flex: none; width: 24px; height: 24px; color: var(--accent-text); }
+.home-quick-btn > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.home-quick-btn b { font: 600 15px/20px var(--font-ui); }
+.home-quick-btn small { font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-quick-btn.alert { border-color: var(--star-line); background: color-mix(in srgb, var(--star-bg) 60%, var(--surface)); }
+.home-quick-btn.alert small { color: var(--star-text); font-weight: 600; }
+
+.home-counters { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 28px; }
+.home-counters .tile { gap: 4px; }
+.home-of { font-size: 16px; color: var(--muted); }
+.home-counters .meter { margin: 2px 0; }
+.tile > small.home-ok { color: var(--success); font-weight: 600; }
+.home-note { grid-column: span 3; justify-content: center; }
+.home-note > small { font-size: 14px; line-height: 20px; color: var(--text); }
+
+.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
+.home-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  min-height: 40px; margin-bottom: 12px; }
+.home-sec-head .j-sec-title { margin: 0; }
+.home-sec-head .seg > button { height: 30px; padding: 0 12px; font-size: 13px; }
+
+.home-list { padding: 0; overflow: hidden; }
+.home-row, .home-todo {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 16px;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.home-row { grid-template-columns: 112px minmax(0, 1fr) auto; }
+.home-todo { grid-template-columns: 32px minmax(0, 1fr) auto; }
+.home-row:first-child, .home-todo:first-child { border-top: 0; }
+button.home-row { cursor: pointer; }
+button.home-row:hover { background: var(--surface-2); }
+button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: -3px; }
+.home-time { font: var(--nw) 16px/20px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.home-time small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.home-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.home-what b { font: 600 15px/20px var(--font-ui); overflow-wrap: anywhere; }
+.home-what small { font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.home-todo-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r10);
+  background: var(--accent-soft); color: var(--accent-text); }
+.home-todo-ic .ic { width: 18px; height: 18px; }
+.home-state { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px;
+  background: var(--surface-2); color: var(--muted); font: 600 12px/1 var(--font-ui); white-space: nowrap; }
+.home-state.done { background: var(--success-bg); color: var(--success); }
+.home-state.now { background: var(--primary); color: var(--on-primary); }
+.home-state.next { background: var(--accent-soft); color: var(--accent-text); }
+.home-state.past { background: var(--star-bg); color: var(--star-text); }
+[data-theme="sticker"] .home-state.done { color: var(--text); }
+.home-empty { display: flex; align-items: center; gap: 10px; margin: 0; padding: 18px 16px; color: var(--muted); font-size: 15px; }
+.home-all-done .ic { flex: none; color: var(--success); }
+.home-more { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 13px; }
+
+.home-month { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+
+/* Активность: колонка — неделя (Пн…Вс), клетка тем темнее, чем больше уроков отмечено в этот день */
+.home-activity { padding: 16px 18px; }
+.home-act { display: flex; gap: 6px; }
+.home-act-days, .home-act-col { display: grid; grid-template-rows: 16px repeat(7, 14px); gap: 3px; }
+.home-act-days { font-size: 10px; line-height: 14px; color: var(--muted); }
+.home-act-weeks { display: flex; gap: 3px; min-width: 0; }
+.home-act-month { width: 14px; font-size: 10px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+.home-act-month.phone { visibility: hidden; }
+.home-act-cell { display: block; width: 14px; height: 14px; border-radius: 3px; background: var(--surface-2); }
+.home-act-cell.l1 { background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); }
+.home-act-cell.l2 { background: color-mix(in srgb, var(--accent) 50%, var(--surface-2)); }
+.home-act-cell.l3 { background: color-mix(in srgb, var(--accent) 75%, var(--surface-2)); }
+.home-act-cell.l4 { background: var(--accent); }
+.home-act-cell.future { background: none; outline: 1px dashed var(--line-soft); outline-offset: -1px; }
+.home-act-legend { display: flex; align-items: center; gap: 4px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.home-act-legend .home-act-cell { width: 12px; height: 12px; }
+
+@media (max-width: 1100px) {
+  .home-counters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-note { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+  .home-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .home-hello { padding: 16px; }
+  .home-hello-side { align-items: flex-start; text-align: left; }
+  .home-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .home-quick-btn { flex-direction: column; align-items: flex-start; gap: 6px; min-height: 88px; padding: 12px 14px; }
+  .home-quick-btn small { white-space: normal; }
+  .home-row { grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; padding: 10px 14px; }
+  .home-time small { display: block; }
+  .home-todo { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px; }
+  .home-todo-ic { display: none; }
+  .home-todo .btn { min-height: 44px; }
+  .home-sec-head .seg > button { min-height: 40px; }
+  /* На телефоне — последние 8 недель */
+  .home-act-col:nth-last-child(n+9) { display: none; }
+  .home-act-month.phone { visibility: visible; }
+}

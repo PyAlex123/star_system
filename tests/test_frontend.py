@@ -343,6 +343,102 @@ def test_initials():
     assert eval_common('initials("— Учитель")') == "У", "знаки без букв пропускаются"
 
 
+# ── «Главная»: рабочий стол учителя (static/js/home.js) ──────────────────────
+
+HOME = ("schedule.js", "checkin.js", "checkin-page.js", "bell.js", "home.js")
+# Занятие расписания и запись урока; 23.11.2026 — понедельник, 26.11 — четверг
+HOME_DATA = """
+const E = (id, c, wd, s, e, x = {}) => ({id, class_id: c, weekday: wd, start: s, end: e, lesson: null, room: "",
+  user_id: 2, created_at: "2026-09-01", valid_from: null, valid_to: null, ...x});
+const L = (id, c, date, x = {}) => ({id, class_id: c, date, user_id: 2, total_stars: 5, ...x});
+const occ = (entries, lessons, to = "2026-11-30") => homeOccurrences(entries, lessons, "2026-10-26", to);
+"""
+
+
+def home(body):
+    return eval_common(f"(() => {{ {HOME_DATA} {body} }})()", HOME)
+
+
+def test_home_missed_lessons():
+    """Не отмечены: прошедшие уроки без записи. Общий урок двух классов — одна строка;
+    занятие, внесённое в среду, не «пропущено» раньше; сегодняшний — только когда закончился."""
+    rows = home("""
+      const entries = [E(1, 1, 1, "08:00", "08:45", {lesson: 1}), E(2, 2, 1, "08:00", "08:45", {lesson: 1}),
+                       E(3, 3, 3, "10:00", "10:45", {created_at: "2026-11-25"}),
+                       E(4, 1, 4, "09:00", "09:45"), E(5, 2, 4, "14:00", "14:45")];
+      return missedLessons(occ(entries, []), "2026-11-26", 12 * 60).map((o) => [o.date, o.start, o.classIds]);""")
+    assert rows == [
+        ["2026-11-26", "09:00", [1]],           # сегодня закончился; 14:00 ещё впереди
+        ["2026-11-25", "10:00", [3]],           # внесли 25.11 — 18.11 не «пропущено»
+        ["2026-11-23", "08:00", [1, 2]],        # общий урок — одна строка
+        ["2026-11-19", "14:00", [2]],
+        ["2026-11-19", "09:00", [1]],
+        ["2026-11-16", "08:00", [1, 2]],
+    ]
+
+
+def test_home_missed_window_validity_and_marks():
+    rows = home("""
+      const entries = [E(1, 1, 2, "11:00", "11:45", {valid_to: "2026-11-20"}), E(2, 2, 4, "09:00", "09:45")];
+      return missedLessons(occ(entries, []), "2026-11-26", 12 * 60).map((o) => o.date);""")
+    assert rows == ["2026-11-26", "2026-11-19", "2026-11-17"], "14 дней (12.11 — уже нет), срок «по» 20.11"
+    joint = """const entries = [E(1, 1, 1, "08:00", "08:45", {lesson: 1}), E(2, 2, 1, "08:00", "08:45", {lesson: 1})];
+               const day = (lessons) => missedLessons(occ(entries, lessons, "2026-11-23"), "2026-11-23", 600)
+                 .map((o) => o.date);"""
+    assert home(joint + 'return day([L(1, 1, "2026-11-23")]);')[0] == "2026-11-23", "отмечен один класс из двух"
+    assert "2026-11-23" not in home(joint + 'return day([L(1, 1, "2026-11-23"), L(2, 2, "2026-11-23")]);')
+
+
+def test_home_week_progress():
+    """X из Y — с понедельника по сейчас; разница — с прошлой неделей к тому же дню и часу."""
+    body = """
+      const entries = [E(1, 1, 1, "08:00", "08:45"), E(2, 1, 3, "08:00", "08:45"),
+                       E(3, 1, 4, "09:00", "09:45"), E(4, 1, 5, "09:00", "09:45")];
+      const lessons = [L(1, 1, "2026-11-23"), L(2, 1, "2026-11-16"), L(3, 1, "2026-11-18")];
+      return weekProgress(occ(entries, lessons), "2026-11-26", MINUTES);"""
+    assert home(body.replace("MINUTES", "9 * 60")) == {"done": 1, "due": 2, "prevDone": 2, "prevDue": 2, "delta": -1}
+    assert home(body.replace("MINUTES", "10 * 60"))["due"] == 3, "урок четверга закончился — уже считается"
+
+
+def test_home_mark_streak():
+    """Серия: учебные дни подряд, где отмечено всё; выходные не прерывают; сегодня не обрывает."""
+    body = """
+      const entries = [E(1, 1, 1, "08:00", "08:45"), E(2, 1, 3, "08:00", "08:45"), E(3, 1, 5, "08:00", "08:45")];
+      const lessons = [MARKED].map((d, i) => L(i + 1, 1, d));
+      return markStreak(occ(entries, lessons, "2026-11-25"), "2026-11-25");"""
+    week = '"2026-11-23", "2026-11-20", "2026-11-18"'
+    assert home(body.replace("MARKED", week)) == 3, "среда ещё идёт — не обрывает; 16.11 не отмечен — обрыв"
+    assert home(body.replace("MARKED", week + ', "2026-11-25"')) == 4, "сегодня отмечено всё — засчитан"
+    assert home(body.replace("MARKED", '"2026-11-23", "2026-11-18"')) == 1, "пятница 20.11 не отмечена"
+    assert home(body.replace("MARKED", "")) == 0
+
+
+def test_home_activity_grid():
+    """Колонки — недели с понедельника; подпись месяца у недели с 1-м числом, в том числе через год;
+    будущие дни; общий урок — один; ступени от самого насыщенного дня."""
+    grid = home("""
+      const lessons = [L(10, 1, "2027-01-05", {group: 10}), L(11, 2, "2027-01-05", {group: 10}),
+                       L(12, 1, "2027-01-05"), L(13, 1, "2026-12-01"), L(14, 1, "2026-11-29"), L(15, 1, "2027-01-08")];
+      const g = activityGrid(lessons, "2027-01-06", 6);
+      const day = (iso) => g.columns.flatMap((c) => c.days).find((d) => d.date === iso);
+      return {mondays: g.columns.map((c) => c.monday), months: g.columns.map((c) => c.month),
+              future: g.columns[5].days.map((d) => d.future), jan5: day("2027-01-05"), dec1: day("2026-12-01"),
+              jan8: day("2027-01-08"), total: g.total, max: g.max};""")
+    assert grid["mondays"] == ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04"]
+    assert grid["months"] == ["2026-12", None, None, None, "2027-01", None]
+    assert grid["future"] == [False, False, False, True, True, True, True]
+    assert (grid["jan5"]["count"], grid["jan5"]["level"]) == (2, 4), "общий урок двух классов — один урок"
+    assert (grid["dec1"]["count"], grid["dec1"]["level"]) == (1, 2)
+    assert grid["jan8"]["count"] == 0, "будущий день пустой"
+    assert (grid["total"], grid["max"]) == (3, 2), "29.11 — до начала сетки"
+
+
+def test_next_school_day():
+    assert home('return [nextSchoolDay("2026-11-27", 5), nextSchoolDay("2026-11-27", 6), '
+                'nextSchoolDay("2026-11-28", 6), nextSchoolDay("2026-11-25", 5), nextSchoolDay("2026-11-27")];') == \
+        ["2026-11-30", "2026-11-28", "2026-11-30", "2026-11-26", "2026-11-30"]
+
+
 def test_popups_start_from_top_on_wide_screens():
     """Меню разделов на широком экране — колонка слева во всю высоту. Её нижний край — низ экрана:
     если принять его за «верх», окошки клеток расписания и меню «⋯» уезжают за экран."""

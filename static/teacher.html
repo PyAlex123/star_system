@@ -35,7 +35,10 @@
   </div>
 
   <nav class="nav" aria-label="Разделы">
-    <button data-page="journal" class="editor-only" aria-current="page" title="Журнал" onclick="switchPage('journal')">
+    <button data-page="home" class="editor-only" aria-current="page" title="Главная" onclick="switchPage('home')">
+      <svg class="ic"><use href="#i-home"></use></svg><span>Главная</span>
+    </button>
+    <button data-page="journal" class="editor-only" title="Журнал" onclick="switchPage('journal')">
       <svg class="ic"><use href="#i-book"></use></svg><span>Журнал</span>
     </button>
     <button data-page="schedule" title="Расписание" onclick="switchPage('schedule')">
@@ -47,11 +50,11 @@
     <button data-page="cards" class="sadmin-only rewards-only" title="Карточки учеников" onclick="switchPage('cards')">
       <svg class="ic"><use href="#i-printer"></use></svg><span>Карточки</span>
     </button>
-    <button data-page="lessons" class="rewards-only" title="Уроки" onclick="switchPage('lessons')">
-      <svg class="ic"><use href="#i-calendar"></use></svg><span>Уроки</span>
-    </button>
-    <!-- На телефоне эта группа — лист «Ещё» над нижней панелью -->
+    <!-- На телефоне эта группа — лист «Ещё» над нижней панелью (на компьютере порядок тот же) -->
     <div class="nav-rest" id="navRest">
+      <button data-page="lessons" class="rewards-only" title="Уроки" onclick="switchPage('lessons')">
+        <svg class="ic"><use href="#i-calendar"></use></svg><span>Уроки</span>
+      </button>
       <button data-page="monitor" class="editor-only" title="Мониторинг" onclick="switchPage('monitor')">
         <svg class="ic"><use href="#i-activity"></use></svg><span>Мониторинг</span>
       </button>
@@ -85,8 +88,58 @@
 
 <div class="shell-main">
 
+<!-- ── Главная: рабочий стол учителя (static/js/home.js) ────── -->
+<main class="page active" id="page-home">
+  <section class="card home-hello" aria-labelledby="homeGreeting">
+    <div class="home-hello-main">
+      <span class="caps" id="homeDate"></span>
+      <h1 class="page-title" id="homeGreeting">Здравствуйте</h1>
+    </div>
+    <div class="home-hello-side">
+      <b id="homeSchool"></b>
+      <span id="homePosts"></span>
+    </div>
+  </section>
+  <div class="bell-host" id="homeBell" hidden></div>
+  <nav class="home-quick" id="homeQuick" aria-label="Быстрый переход"></nav>
+  <div class="tiles stat-tiles home-counters" id="homeCounters"></div>
+
+  <section class="j-sec" aria-labelledby="homeTodoTitle">
+    <h2 class="caps j-sec-title" id="homeTodoTitle">Что осталось сделать</h2>
+    <div class="card home-list" id="homeTodo"></div>
+  </section>
+
+  <div class="home-grid">
+    <section class="j-sec" aria-labelledby="homeTodayTitle">
+      <h2 class="caps j-sec-title" id="homeTodayTitle">Уроки сегодня</h2>
+      <div class="card home-list" id="homeToday"></div>
+    </section>
+    <section class="j-sec" aria-labelledby="homeNextTitle">
+      <h2 class="caps j-sec-title" id="homeNextTitle">Уроки завтра</h2>
+      <div class="card home-list" id="homeNext"></div>
+    </section>
+  </div>
+
+  <div class="home-grid">
+    <section class="j-sec" aria-labelledby="homeMonthTitle">
+      <div class="home-sec-head">
+        <h2 class="caps j-sec-title" id="homeMonthTitle">Итоги месяца</h2>
+        <div class="seg" id="homeMonthSeg" role="radiogroup" aria-label="Месяц">
+          <button type="button" role="radio" aria-checked="true" onclick="pickHomeMonth(0)">Этот месяц</button>
+          <button type="button" role="radio" aria-checked="false" onclick="pickHomeMonth(-1)">Прошлый</button>
+        </div>
+      </div>
+      <div class="tiles home-month" id="homeMonth"></div>
+    </section>
+    <section class="j-sec" id="homeActivitySec" aria-labelledby="homeActivityTitle">
+      <div class="home-sec-head"><h2 class="caps j-sec-title" id="homeActivityTitle">Активность</h2></div>
+      <div class="card home-activity" id="homeActivity"></div>
+    </section>
+  </div>
+</main>
+
 <!-- ── Журнал: «Сегодня» (плитки уроков и классов) и журнал класса (T1) ── -->
-<main class="page active" id="page-journal">
+<main class="page" id="page-journal">
 
   <div class="j-head">
     <div class="j-title" id="journalTitle"></div>
@@ -1131,5 +1184,6 @@
 <script src="{{BASE}}/static/js/checkin-page.js"></script>
 <script src="{{BASE}}/static/js/schools.js"></script>
 <script src="{{BASE}}/static/js/cabinet.js"></script>
+<script src="{{BASE}}/static/js/home.js"></script>
 </body>
 </html>

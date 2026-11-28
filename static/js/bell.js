@@ -193,12 +193,13 @@ function renderBell(host, school) {
 
 /** Раз в секунду: цифры и полоска; сменился урок или перемена — звонок (и плитки) заново. */
 function tickBells() {
-  for (const host of [$("journalBell"), $("meBell")]) {
+  for (const host of [$("journalBell"), $("meBell"), $("homeBell")]) {
     if (!host || !host.dataset.school || !host.closest(".page.active")) continue;
     const school = schoolById(Number(host.dataset.school));
     const view = bellView(school);
     if ((view ? view.key : "") !== host.dataset.key) {
       if (host.id === "journalBell" && journalView === "home") renderJournalHome();
+      else if (host.id === "homeBell") renderHome();
       else renderBell(host, school);
       continue;
     }
