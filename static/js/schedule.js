@@ -145,6 +145,13 @@ function entriesName(entries) {
   return combinedName(entries.map((e) => classById(e.class_id)?.name || ""));
 }
 
+/** Кабинет урока: свой у занятия, иначе — кабинет класса (у объединённых — первый указанный).
+ *  В базу занятия кабинет класса не копируется. */
+function lessonRoom(entries) {
+  return entries.find((e) => e.room)?.room
+    || entries.map((e) => classById(e.class_id)?.room).find(Boolean) || "";
+}
+
 function lessonHeld(classId, day) {
   return (state.lessons || []).some((l) => l.class_id === classId && l.date === day);
 }
@@ -210,7 +217,7 @@ function renderTodayStrip() {
   host.innerHTML = `<span class="caps">По расписанию на ${escapeHtml(dotted(day))}</span>` + todayLessons(entries).map((group) => {
     const ids = group.map((e) => e.class_id);
     const done = ids.every((id) => lessonHeld(id, day));
-    const room = group.find((e) => e.room)?.room || "";
+    const room = lessonRoom(group);
     const together = ids.length > 1;
     const inClass = typeof journalView === "undefined" || journalView === "class";
     const on = inClass && (together ? joint?.join() === ids.join() : !joint && ids[0] === activeClass);

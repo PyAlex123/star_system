@@ -123,7 +123,7 @@ function bellSlots(school, mine) {
 /** «5-А, каб. 12» — свои классы на этом уроке. */
 function ownText(entries) {
   const names = combinedName(entries.map((e) => classById(e.class_id)?.name || "").filter(Boolean));
-  const room = entries.find((e) => e.room)?.room;
+  const room = lessonRoom(entries);
   return names + (room ? `, каб. ${room}` : "");
 }
 

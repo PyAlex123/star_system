@@ -1,4 +1,5 @@
 """Общие помощники роутеров панели учителя."""
+import re
 from typing import Any, Dict, Iterable, Optional
 
 from fastapi import HTTPException, status
@@ -87,6 +88,17 @@ def clean_name(value: Optional[str], message: str) -> str:
     if not name:
         raise bad_request(message)
     return name
+
+
+def clean_phone(value: Optional[str]) -> str:
+    """Телефон как ввели, без лишнего: цифры, «+», пробел, скобки, дефис. Пусто — без телефона.
+    Проверка мягкая: хотя бы 7 цифр."""
+    phone = " ".join(re.sub(r"[^0-9+() -]", " ", value or "").split())
+    if not phone:
+        return ""
+    if sum(ch.isdigit() for ch in phone) < 7:
+        raise bad_request("Телефон: не меньше 7 цифр — или оставьте поле пустым")
+    return phone
 
 
 def drop_photos(urls: Optional[Iterable[Optional[str]]]) -> None:

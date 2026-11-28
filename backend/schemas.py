@@ -61,9 +61,16 @@ class ClassBulkCreate(BaseModel):
     names: List[Name] = Field(max_length=100)
 
 
+Phone = Annotated[str, Field(max_length=30)]
+
+
 class ClassUpdate(BaseModel):
+    """Название, школа и (схема 14) кабинет и классный руководитель — учитель школы для связи."""
     name: Optional[Name] = None
     school_id: Optional[int] = None
+    room: Optional[Annotated[str, Field(max_length=20)]] = None
+    head_name: Optional[Annotated[str, Field(max_length=80)]] = None
+    head_phone: Optional[Phone] = None
 
 
 class StudentCreate(BaseModel):
@@ -164,6 +171,7 @@ class UserCreate(BaseModel):
     password: Optional[Secret] = None
     role: StaffRole = "teacher"
     posts: Optional[Dict[int, PostList]] = Field(default=None, max_length=200)
+    phone: Optional[Phone] = None
 
 
 class UserUpdate(BaseModel):
@@ -174,6 +182,12 @@ class UserUpdate(BaseModel):
     # Отметки преподавателей. hourly_rate: null — снять ставку (отчёт только в часах)
     hourly_rate: Optional[int] = Field(default=None, ge=0, le=10_000_000)
     checkin_tracked: Optional[bool] = None     # отмечается в боте
+    phone: Optional[Phone] = None
+
+
+class StaffProfile(BaseModel):
+    """Сотрудник правит свои данные сам (пока — телефон)."""
+    phone: Phone = ""
 
 
 class StaffPosts(BaseModel):

@@ -390,6 +390,7 @@ function renderJournalHead() {
     <div class="j-title-text">
       <h1 class="page-title j-class" title="${escapeHtml(name)}">${jointClasses ? icon("users") : ""}<span>${escapeHtml(name)}</span></h1>
       <p class="page-sub">${jointClasses ? "Общий урок · " : ""}${count} ${kids(count)}</p>
+      ${jointClasses ? "" : classInfoHtml(cls)}
     </div>
     ${jointClasses ? "" : `<button class="icon-btn" id="classMenuBtn" onclick="openClassMenu(event)"
         aria-label="Действия с классом ${escapeHtml(name)}" title="Действия с классом"
@@ -440,7 +441,7 @@ function renderJournalHome() {
     if (kind === "past" && day < String(first.created_at || "").slice(0, 10)) kind = "later";   // занятия тогда ещё не было
     // «Проведён / не отмечен» — по журналу звёзд; в школе без наград его не ведут
     if (kind === "past" && !rewardsHere()) kind = "gone";
-    const room = group.find((e) => e.room)?.room || "";
+    const room = lessonRoom(group);
     const count = ids.reduce((sum, id) => sum + classStudents(id).length, 0);
     const names = group.map((e) => classById(e.class_id)?.name || "").join(", ");
     const label = TILE_STATE[kind];
@@ -469,6 +470,7 @@ function renderJournalHome() {
               aria-label="${escapeHtml(c.name)}, ${count} ${kids(count)}. Открыть журнал">
             <b>${escapeHtml(c.name)}</b>
             <span class="ct-count">${count ? `${count} ${kids(count)}` : "нет учеников"}</span>
+            ${c.room ? `<span class="ct-room">каб. ${escapeHtml(c.room)}</span>` : ""}
             ${got ? `<span class="ct-got" title="Начислено за ${dotted(day)}">${icon("star", "ic ic-xs")}+${got}</span>` : ""}
           </button>`;
         }).join("")}</div>
@@ -549,7 +551,7 @@ function openClassMenu(event) {
   }
   menu.innerHTML = `
     <button role="menuitem" onclick="openJointPicker()">${icon("users", "ic ic-sm")}Провести вместе с…</button>
-    <button role="menuitem" onclick="renameClass()">${icon("pencil", "ic ic-sm")}Переименовать класс</button>
+    <button role="menuitem" onclick="editClass()">${icon("pencil", "ic ic-sm")}Изменить класс…</button>
     <button role="menuitem" class="danger" onclick="clearClass()">${icon("users", "ic ic-sm")}Удалить всех учеников…</button>
     <button role="menuitem" class="danger" onclick="removeClass()">${icon("trash", "ic ic-sm")}Удалить класс…</button>`;
   const rect = event.currentTarget.getBoundingClientRect();
@@ -691,25 +693,45 @@ function removeSchool() {
     }, "Удалить навсегда");
 }
 
-function renameClass() {
+/** «Изменить класс…»: название, кабинет и классный руководитель (учитель школы — для связи). */
+function editClass() {
   closeMenus();
   const cls = classById(activeClass);
   if (!cls) return toast("Сначала выберите класс", "error");
   $("classNameInput").value = cls.name;
+  $("classRoomInput").value = cls.room || "";
+  $("classHeadInput").value = cls.head_name || "";
+  $("classHeadPhone").value = cls.head_phone || "";
   openModal("modalClass");
 }
 
-async function saveClassName() {
+async function saveClass() {
   const name = $("classNameInput").value.trim();
   if (!name) return toast("Введите название класса", "error");
   try {
-    await api(`/api/classes/${activeClass}`, { method: "PATCH", json: { name } });
+    await api(`/api/classes/${activeClass}`, {
+      method: "PATCH",
+      json: { name, room: $("classRoomInput").value.trim(), head_name: $("classHeadInput").value.trim(),
+              head_phone: $("classHeadPhone").value.trim() },
+    });
     closeModal("modalClass");
     await loadState();
-    toast("Класс переименован", "success");
+    toast("Класс сохранён", "success");
   } catch (error) {
     toast(error.message, "error");
   }
+}
+
+/** «каб. 12 · кл. рук. Иванова А. П. · +998 …» — под названием класса в журнале. */
+function classInfoHtml(cls) {
+  if (!cls) return "";
+  // Части не рвутся посередине: переносится строка между ними, а не внутри имени
+  const parts = [
+    cls.room ? `каб. ${escapeHtml(cls.room)}` : "",
+    cls.head_name ? `кл. рук. ${escapeHtml(cls.head_name)}` : "",
+    phoneLink(cls.head_phone, "j-phone"),
+  ].filter(Boolean).map((part) => `<span class="nw">${part}</span>`);
+  return parts.length ? `<p class="j-class-info">${parts.join(" · ")}</p>` : "";
 }
 
 /* ── Общий урок: «Провести вместе с…» ────────────────────── */
@@ -2417,7 +2439,7 @@ function renderUsers() {
     return `
       <div class="user-row">
         <span class="n">${staffAvatar(user)}<span class="n-text"><span>${escapeHtml(user.name)}${self ? ` <span class="muted">(вы)</span>` : ""}</span>${badges ? `<span class="user-sub">${badges}</span>` : ""}<span class="user-now" data-user="${user.id}" hidden></span></span></span>
-        <span class="login-cell"><span class="code-chip" title="${escapeHtml(user.login)}">${escapeHtml(user.login)}</span></span>
+        <span class="login-cell"><span class="code-chip" title="${escapeHtml(user.login)}">${escapeHtml(user.login)}</span>${phoneLink(user.phone, "user-phone")}</span>
         <span>${staffPassword(user)}</span>
         <span class="tag-row">${roleTag}</span>
         <span class="tag-row">${schools}</span>
@@ -2478,6 +2500,7 @@ function openUser(id = null, preset = null) {
   $("userName").value = user?.name || "";
   $("userLogin").value = user?.login || "";
   $("userLogin").disabled = Boolean(user);
+  $("userPhone").value = user?.phone || "";
   $("userPassword").value = "";
   $("userPasswordField").hidden = Boolean(user);
   $("userPassInfo").hidden = !user || admin;
@@ -2503,6 +2526,7 @@ function openUser(id = null, preset = null) {
 async function saveUser() {
   const name = $("userName").value.trim();
   const login = $("userLogin").value.trim().toLowerCase();
+  const phone = $("userPhone").value.trim();
   const posts = postsPayload();
   if (!name) return toast("Введите имя", "error");
   let checkin;
@@ -2517,7 +2541,7 @@ async function saveUser() {
   if (!admin && !Object.values(posts).some((list) => list.includes("teacher"))) checkin = { checkin_tracked: false };
   try {
     if (userTarget) {
-      const json = admin ? { name, ...checkin } : { name, posts, ...checkin };
+      const json = admin ? { name, phone, ...checkin } : { name, phone, posts, ...checkin };
       await api(`/api/users/${userTarget}`, { method: "PATCH", json });
       closeModal("modalUser");
       await loadState();
@@ -2525,7 +2549,7 @@ async function saveUser() {
     } else {
       if (!login) return toast("Введите логин", "error");
       const result = await api("/api/users", {
-        method: "POST", json: { name, login, posts, password: $("userPassword").value || null },
+        method: "POST", json: { name, login, phone, posts, password: $("userPassword").value || null },
       });
       if (checkin.checkin_tracked || checkin.hourly_rate !== null && checkin.hourly_rate !== undefined) {
         await api(`/api/users/${result.user.id}`, { method: "PATCH", json: checkin });
@@ -2723,7 +2747,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderDate();
   $("newStudentName").addEventListener("keydown", (e) => { if (e.key === "Enter") addStudent(); });
   $("schoolName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveSchool(); });
-  $("classNameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") saveClassName(); });
+  $("myPhone").addEventListener("keydown", (e) => { if (e.key === "Enter") saveMyPhone(); });
+  for (const id of ["classNameInput", "classRoomInput", "classHeadInput", "classHeadPhone"]) {
+    $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") saveClass(); });
+  }
   // Путь события, а не e.target.closest(): окошко ячейки перерисовывается по клику,
   // и к этому моменту нажатая кнопка уже вне страницы — closest() её «потерял» бы.
   const insidePop = ".menu-wrap, #classMenu, .cell-login, .cell-act, .row-float, .sg-cell, #cellPop, #navRest, #navMore";

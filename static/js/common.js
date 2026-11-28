@@ -43,6 +43,19 @@ function initials(name) {
   return words.slice(0, 2).map((w) => w.match(/[\p{L}\d]/u)[0].toUpperCase()).join("") || "?";
 }
 
+/** Ссылка для звонка: «+998 (90) 123-45-67» → «tel:+998901234567». Без цифр — "". */
+function telHref(phone) {
+  const text = String(phone || "").trim();
+  const digits = text.replace(/\D/g, "");
+  return digits ? `tel:${text.startsWith("+") ? "+" : ""}${digits}` : "";
+}
+
+/** Телефон ссылкой для звонка (текст — как ввели). */
+function phoneLink(phone, cls = "") {
+  const href = telHref(phone);
+  return href ? `<a class="${cls}" href="${href}">${escapeHtml(phone)}</a>` : "";
+}
+
 /** Параллель класса: «5-А», «5 Б», «10-Ф1» → 5, 5, 10; кружок без номера — null.
  *  То же правило, что parallel_of в backend/stats.py. */
 function parallelOf(name) {

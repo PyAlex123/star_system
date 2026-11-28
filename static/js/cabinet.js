@@ -56,8 +56,27 @@ function renderCabinetHead() {
     : Object.keys(POSTS).filter((p) => Object.values(me.posts || {}).some((list) => list.includes(p))).map((p) => POSTS[p]);
   $("profileRole").textContent = all.join(" · ") || "Должностей пока нет";
   $("profileLogin").textContent = me.login || "—";
+  $("profilePhone").innerHTML = me.phone ? phoneLink(me.phone) : `<span class="muted">не указан</span>`;
   $("profilePhotoLabel").textContent = photo ? "Другое фото" : "Загрузить фото";
   $("profileDrop").hidden = !photo;
+}
+
+/** Свой телефон: видят сам сотрудник и администратор. */
+function openMyPhone() {
+  $("myPhone").value = state.me?.phone || "";
+  openModal("modalMyPhone");
+  $("myPhone").focus();
+}
+
+async function saveMyPhone() {
+  try {
+    const result = await api("/api/auth/teacher/profile", { method: "PUT", json: { phone: $("myPhone").value.trim() } });
+    closeModal("modalMyPhone");
+    await loadState();
+    toast(result.phone ? "Телефон сохранён" : "Телефон убран", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
 }
 
 function renderCabinetSchools() {

@@ -4,7 +4,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 
 from .. import config, db, images, passwords, ratelimit, schemas, security, themes
-from .common import TEACH, rewards_or_400, student_or_404
+from .common import TEACH, clean_phone, rewards_or_400, student_or_404
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -231,6 +231,24 @@ def drop_staff_photo(user: Dict[str, Any] = Depends(security.require_panel)):
     """Убрать своё фото — снова инициалы."""
     _set_staff_avatar(user["id"], None)
     return {"ok": True, "avatar": None}
+
+
+@router.put("/teacher/profile")
+def update_staff_profile(item: schemas.StaffProfile, user: Dict[str, Any] = Depends(security.require_panel)):
+    """Свои данные в «Моём кабинете» — пока телефон. Видят его сам сотрудник и администратор."""
+    phone = clean_phone(item.phone)
+
+    def _apply(database: Dict[str, Any]):
+        fresh = db.find_user(database, user["id"])
+        if not fresh:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Нужен вход в панель учителя")
+        if fresh.get("phone") == phone:
+            return db.NO_SAVE
+        fresh["phone"] = phone
+        return fresh
+
+    db.transaction(_apply)
+    return {"ok": True, "phone": phone}
 
 
 @router.post("/teacher/password")

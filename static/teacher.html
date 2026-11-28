@@ -445,6 +445,8 @@
       <h1 class="page-title" id="profileName">—</h1>
       <p class="page-sub" id="profileRole"></p>
       <p class="me-login">Логин <span class="mono" id="profileLogin">—</span></p>
+      <p class="me-login me-phone">Телефон <span id="profilePhone">—</span>
+        <button class="btn btn-link btn-sm" onclick="openMyPhone()">Изменить</button></p>
     </div>
     <div class="me-acts">
       <label class="btn btn-ghost btn-sm">
@@ -744,18 +746,32 @@
 </div>
 
 <div class="backdrop" id="modalClass" onclick="if(event.target===this) closeModal('modalClass')">
-  <div class="modal" style="max-width:440px;">
+  <div class="modal" style="max-width:460px;" role="dialog" aria-labelledby="classModalTitle">
     <div>
-      <div class="modal-title">Переименовать класс</div>
+      <div class="modal-title" id="classModalTitle">Изменить класс</div>
       <p class="modal-sub">Звёзды и ученики останутся на месте.</p>
     </div>
     <div class="field">
       <label for="classNameInput">Название класса</label>
-      <input type="text" id="classNameInput" placeholder="5-А">
+      <input type="text" id="classNameInput" placeholder="5-А" maxlength="120">
+    </div>
+    <div class="field">
+      <label for="classRoomInput">Кабинет</label>
+      <input type="text" id="classRoomInput" placeholder="12" maxlength="20">
+      <p class="field-hint">Если у занятия в расписании свой кабинет не указан, в плитках покажем этот.</p>
+    </div>
+    <div class="field">
+      <label for="classHeadInput">Классный руководитель</label>
+      <input type="text" id="classHeadInput" placeholder="Иванова Анна Петровна" maxlength="80">
+    </div>
+    <div class="field">
+      <label for="classHeadPhone">Телефон классного руководителя</label>
+      <input type="tel" id="classHeadPhone" placeholder="+998 90 123-45-67" maxlength="30" autocomplete="off">
+      <p class="field-hint">Учитель школы — для связи. В систему он не входит.</p>
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modalClass')">Отмена</button>
-      <button class="btn" onclick="saveClassName()">Сохранить</button>
+      <button class="btn" onclick="saveClass()">Сохранить</button>
     </div>
   </div>
 </div>
@@ -791,6 +807,11 @@
     <div class="field">
       <label for="userLogin">Логин</label>
       <input type="text" id="userLogin" class="input-mono" placeholder="ivanova" autocapitalize="none" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="userPhone">Телефон</label>
+      <input type="tel" id="userPhone" placeholder="+998 90 123-45-67" maxlength="30" autocomplete="off">
+      <p class="field-hint">Видят сам сотрудник и администратор. Можно оставить пустым.</p>
     </div>
     <div class="field" id="userPassInfo" hidden>
       <span class="field-label">Пароль</span>
@@ -1113,6 +1134,24 @@
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modalMyPassword')">Отмена</button>
       <button class="btn" onclick="saveMyPassword()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="backdrop" id="modalMyPhone" onclick="if(event.target===this) closeModal('modalMyPhone')">
+  <div class="modal" style="max-width:420px;" role="dialog" aria-labelledby="myPhoneTitle">
+    <div>
+      <div class="modal-title" id="myPhoneTitle">Мой телефон</div>
+      <p class="modal-sub">Его видят только администратор и вы.</p>
+    </div>
+    <div class="field">
+      <label for="myPhone">Телефон</label>
+      <input type="tel" id="myPhone" placeholder="+998 90 123-45-67" maxlength="30" autocomplete="tel">
+      <p class="field-hint">Пусто — убрать телефон.</p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalMyPhone')">Отмена</button>
+      <button class="btn" onclick="saveMyPhone()">Сохранить</button>
     </div>
   </div>
 </div>

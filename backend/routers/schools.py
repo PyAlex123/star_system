@@ -11,7 +11,8 @@ from .. import db, images, schemas
 from .. import themes
 from ..monitoring import store as monitoring_store
 from ..security import require_panel, require_superadmin, require_teacher
-from .common import TEACH, bad_request, class_or_404, clean_name, drop_photos, not_found, school_or_404
+from .common import (TEACH, bad_request, class_or_404, clean_name, clean_phone, drop_photos, not_found,
+                     school_or_404)
 
 router = APIRouter(prefix="/api", tags=["schools"], dependencies=[Depends(require_teacher)])
 # Оформление школы меняет и администрация школы — у неё нет прав «учителя» на остальное
@@ -149,7 +150,8 @@ def add_class(item: schemas.ClassCreate, user: Dict[str, Any] = Depends(require_
         school_or_404(database, item.school_id, user, need=TEACH)
         if db.find_class_by_name(database, item.school_id, name):
             raise bad_request("В этой школе такой класс уже есть")
-        cls = {"id": db.next_id(database["classes"]), "school_id": item.school_id, "name": name}
+        cls = {"id": db.next_id(database["classes"]), "school_id": item.school_id, "name": name,
+               **db.CLASS_PROFILE_DEFAULTS}
         database["classes"].append(cls)
         return cls
 
@@ -173,7 +175,8 @@ def add_classes(item: schemas.ClassBulkCreate, user: Dict[str, Any] = Depends(re
         for name in names:
             if db.find_class_by_name(database, item.school_id, name):
                 continue
-            cls = {"id": db.next_id(database["classes"]), "school_id": item.school_id, "name": name}
+            cls = {"id": db.next_id(database["classes"]), "school_id": item.school_id, "name": name,
+                   **db.CLASS_PROFILE_DEFAULTS}
             database["classes"].append(cls)
             created.append(cls)
         return created if created else db.NO_SAVE
@@ -186,9 +189,18 @@ def add_classes(item: schemas.ClassBulkCreate, user: Dict[str, Any] = Depends(re
 @router.patch("/classes/{class_id}")
 def update_class(class_id: int, item: schemas.ClassUpdate,
                  user: Dict[str, Any] = Depends(require_teacher)):
-    """Переименовать класс или перенести его в другую школу (из своих)."""
+    """Переименовать класс, перенести его в другую школу (из своих), задать кабинет
+    и классного руководителя (учитель школы — для связи, в систему он не входит)."""
+    head_phone = clean_phone(item.head_phone) if item.head_phone is not None else None
+
     def _apply(database: Dict[str, Any]):
         cls = class_or_404(database, class_id, user, need=TEACH)
+        if item.room is not None:
+            cls["room"] = item.room.strip()
+        if item.head_name is not None:
+            cls["head_name"] = " ".join(item.head_name.split())
+        if head_phone is not None:
+            cls["head_phone"] = head_phone
 
         if item.school_id is not None:
             school_or_404(database, item.school_id, user, need=TEACH)

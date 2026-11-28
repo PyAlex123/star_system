@@ -161,6 +161,11 @@ body.no-rewards .rewards-only { display: none !important; }
 .j-class { display: flex; align-items: center; gap: 10px; }
 .j-class .ic { flex: none; color: var(--accent-text); }
 .j-class span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Под названием класса: кабинет и классный руководитель с телефоном */
+.j-class-info { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.j-class-info .nw { display: inline-block; max-width: 100%; }   /* часть переносится целиком, длинная — внутри */
+.j-phone, .user-phone { color: var(--accent-text); text-decoration: none; white-space: nowrap; }
+.j-phone:hover, .user-phone:hover, .me-phone a:hover { text-decoration: underline; }
 .bank[hidden] { display: none; }
 
 .tool { display: flex; align-items: center; gap: 10px; }
@@ -325,7 +330,8 @@ body.no-rewards .rewards-only { display: none !important; }
 .class-tile.c2 { background: var(--cls-c-bg, var(--surface)); }
 .class-tile b { font: var(--nw) 20px/24px var(--font-num); }
 .ct-count { font-size: 12px; line-height: 16px; color: var(--muted); }
-[data-theme="sticker"] .ct-count { color: var(--text); }
+.ct-room { font-size: 12px; line-height: 16px; color: var(--muted); }
+[data-theme="sticker"] .ct-count, [data-theme="sticker"] .ct-room { color: var(--text); }
 .ct-got {
   position: absolute;
   top: 8px;
@@ -940,7 +946,8 @@ body.no-rewards .rewards-only { display: none !important; }
 .users { overflow: hidden; }
 .users-head, .user-row { display: grid; grid-template-columns: minmax(180px, 1.2fr) 170px 160px 150px minmax(140px, 1.3fr) 132px; align-items: center; gap: 12px; padding: 0 20px; }
 .user-row .n { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.login-cell { min-width: 0; }
+.login-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.user-phone { font-size: 13px; line-height: 18px; }
 .login-cell .code-chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .pw-cell { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
 .pw-cell .mono { font-size: 13px; }
@@ -1743,6 +1750,9 @@ a.class-tile { text-decoration: none; }
 .me-head .page-sub { margin: 0; }
 .me-login { margin: 0; font-size: 13px; color: var(--muted); }
 .me-login .mono { color: var(--text); }
+.me-phone { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; }
+.me-phone a { color: var(--accent-text); font-weight: 600; text-decoration: none; }
+.me-phone .btn-link { height: 28px; padding: 0 6px; }
 .me-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .me-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
 .me-schools { display: flex; flex-direction: column; gap: 10px; width: 100%; }
@@ -2072,4 +2082,7 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 @media (max-width: 700px) {
   /* У администратора в нижней панели шесть разделов — подписи чуть мельче, чтобы не обрезались */
   body.is-admin .nav > button { padding: 0; font-size: 10.5px; }
+}
+@media (max-width: 700px) {
+  .me-phone .btn-link { min-height: 44px; }
 }

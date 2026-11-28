@@ -195,7 +195,7 @@ function homeClassNames(item) {
 
 /** Подпись урока: кабинет, номер урока, учитель (руководству центра). */
 function homeLessonMeta(item, { withNumber = true } = {}) {
-  const room = item.entries.find((e) => e.room)?.room || "";
+  const room = lessonRoom(item.entries);
   const teachers = isAdmin() ? [...new Set(item.entries.map((e) => staffName(e.user_id)).filter(Boolean))] : [];
   return [withNumber && item.lesson ? `${item.lesson}-й урок` : "", room ? `каб. ${room}` : "", ...teachers]
     .filter(Boolean).map(escapeHtml).join(" · ");

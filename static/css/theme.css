@@ -231,7 +231,7 @@ button, input, select, textarea { font-family: inherit; }
 
 /* ── Поля ──────────────────────────────────────────────────── */
 
-input[type="text"], input[type="number"], input[type="date"], input[type="password"],
+input[type="text"], input[type="number"], input[type="date"], input[type="password"], input[type="tel"],
 input:not([type]), select, textarea {
   height: 44px;
   padding: 0 12px;

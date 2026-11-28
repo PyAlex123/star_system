@@ -557,3 +557,11 @@ def test_timesheet_schedule_for_untracked_and_future():
 
 def test_timesheet_numbers():
     assert eval_common("[ovNum(5), ovNum(3.75), ovNum(0), ovNum(1.5)]", OVERVIEW) == ["5", "3,75", "0", "1,5"]
+
+
+def test_tel_href():
+    """Ссылка для звонка — цифры и ведущий «+»; текст телефона остаётся как ввели."""
+    assert eval_common('[telHref("+998 (90) 123-45-67"), telHref("90 123 45 67"), telHref(""), telHref("доб.")]') == \
+        ["tel:+998901234567", "tel:901234567", "", ""]
+    link = eval_common('phoneLink("+998 90 <b>1</b>", "x")')
+    assert link.startswith('<a class="x" href="tel:+998901">') and "<b>" not in link, "текст экранируется"
