@@ -21,6 +21,7 @@ let cellPick = null;          // открытая ячейка: { school, weekda
                               // draft — отмеченные id
 let bellsDraft = [];          // время уроков в окне «Время уроков»
 let scheduleWeek = 0;         // 0 — эта неделя, −1 — прошлая, 1 — следующая
+let scheduleView = "table";   // "table" — таблица уроков, "plan" — план занятий (plans.js), адрес #schedule/plan
 let scheduleSplit = false;    // окно занятия в режиме «новое время с даты»
 
 /** День недели ISO-даты: 1 — понедельник … 7 — воскресенье. */
@@ -253,9 +254,28 @@ function todayLessons(entries) {
 
 /* ── Вкладка «Расписание» ─────────────────────────────────── */
 
+/** «Таблица · План занятий» вверху страницы «Расписание». */
+function setScheduleView(view) {
+  if (view === scheduleView) return;
+  scheduleView = view;
+  closeMenus();
+  if (view === "plan" && plansData) plansData.at = 0;    // расписание могли поменять — пересчитать
+  renderSchedule();
+  setRoute();
+}
+
 function renderSchedule() {
   const grid = $("weekGrid");
   if (!grid) return;
+  const page = $("page-schedule");
+  page.dataset.view = scheduleView;
+  $("scheduleViews").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.view === scheduleView)));
+  if (scheduleView === "plan") {
+    $("scheduleHint").textContent = "Сколько уроков должно пройти у класса за период, хватает ли расписания и успеваем ли.";
+    closeCellPop();
+    renderPlans();
+    return;
+  }
   const classes = sortedClasses(activeSchool);
   if (scheduleClass && !classes.some((c) => c.id === scheduleClass)) scheduleClass = null;
   if (cellPick && cellPick.school !== activeSchool) cellPick = null;

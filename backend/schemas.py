@@ -472,3 +472,25 @@ class DeskDone(BaseModel):
 
 class DeskComment(BaseModel):
     body: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+# ── План занятий (этап 5): сколько уроков должно пройти у класса за период ──
+
+PlanLessons = Annotated[int, Field(ge=1, le=400)]
+PlanNote = Annotated[str, Field(max_length=80)]
+
+
+class PlanCreate(BaseModel):
+    """Один план на каждый класс; даты — ГГГГ-ММ-ДД, включительно."""
+    class_ids: Annotated[List[int], Field(min_length=1, max_length=300)]
+    date_from: IsoDate
+    date_to: IsoDate
+    lessons: PlanLessons
+    note: PlanNote = ""
+
+
+class PlanUpdate(BaseModel):
+    date_from: Optional[IsoDate] = None
+    date_to: Optional[IsoDate] = None
+    lessons: Optional[PlanLessons] = None
+    note: Optional[PlanNote] = None

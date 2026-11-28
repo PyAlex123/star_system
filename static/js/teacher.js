@@ -2804,6 +2804,7 @@ function showPage(name) {
 function routeHash() {
   const page = currentPage();
   if (page === "schools") return schoolView ? `#schools/${schoolView}` : "#schools";
+  if (page === "schedule") return scheduleView === "plan" ? "#schedule/plan" : "#schedule";
   if (page !== "journal") return `#${page}`;
   return journalView === "class" ? `#journal/${(jointClasses || [activeClass]).join("+")}` : "#journal";
 }
@@ -2823,6 +2824,7 @@ function applyRoute() {
     if (schoolView && schoolView !== activeSchool) useSchool(schoolView);
     if (schoolView) loadCheckinRules();
   }
+  if (page === "schedule") scheduleView = arg === "plan" ? "plan" : "table";
   if (page === "journal") {
     const known = sortedClasses(activeSchool).map((c) => c.id);
     const wanted = String(arg || "").split("+").map(Number);
@@ -2953,6 +2955,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Администратор без адреса раздела начинает с «Обзора»: кто сейчас на занятии и табель
     if (!location.hash.slice(1) && isAdmin()) showPage("overview");
     applyRoute();
+    // «Главная» открыта разметкой (адреса раздела нет) — её данные: часы, задачи, план занятий
+    if (currentPage() === "home") loadHome();
     setRoute(true);
     reportSwitchedLogin();
     openCheckinFromHash();

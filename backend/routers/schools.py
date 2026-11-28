@@ -130,6 +130,7 @@ def delete_school(school_id: int):
         database["lessons"] = [lesson for lesson in database["lessons"]
                                if lesson.get("class_id") not in class_ids]
         database["schedule"] = [e for e in database.get("schedule", []) if e.get("class_id") not in class_ids]
+        db.drop_plans_of(database, class_ids)
         database["schedule_log"] = [r for r in database.get("schedule_log", []) if r.get("school_id") != school_id]
         database["schools"] = [s for s in database["schools"] if s["id"] != school_id]
         db.drop_school_posts(database, school_id)
@@ -261,6 +262,7 @@ def delete_class(class_id: int, user: Dict[str, Any] = Depends(require_teacher))
                                 if s.get("class_id") != class_id]
         database["classes"] = [c for c in database["classes"] if c["id"] != class_id]
         database["schedule"] = [e for e in database.get("schedule", []) if e.get("class_id") != class_id]
+        db.drop_plans_of(database, [class_id])
         return None
 
     db.transaction(_apply)

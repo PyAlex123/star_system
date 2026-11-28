@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional
 
 from . import db
-from .checkin.domain import entry_active_on, entry_bounds
+from .checkin.domain import cancelled_by_calendar, entry_active_on, entry_bounds
 
 TOP_SIZE = 5
 IDLE_LESSONS = 3          # столько уроков подряд без звёзд — «давно без звёзд»
@@ -265,6 +265,114 @@ def schedule_plan(database: Dict[str, Any], class_ids: Iterable[int], start: Opt
 
 def planned_lessons(database: Dict[str, Any], class_ids: Iterable[int], start: Optional[date], end: date) -> int:
     return schedule_plan(database, class_ids, start, end)["planned"]
+
+
+# ── План занятий (MDs/08-teacher-desk.md, этап 5) ──────────────────────────────
+
+PLAN_FULL, PLAN_SHORT, PLAN_OVER = "full", "short", "over"
+
+
+def _explicit_bounds(entry: Dict[str, Any]) -> tuple:
+    """Срок занятия для плана — только явный (valid_from, valid_to): план считает весь период,
+    и прошлое, и будущее, а не с того дня, как занятие внесли в таблицу."""
+    return parse_day(entry.get("valid_from")), parse_day(entry.get("valid_to"))
+
+
+def scheduled_by_day(database: Dict[str, Any], class_id: int, start: date, end: date,
+                     exceptions: Iterable[Dict[str, Any]] = ()) -> Dict[date, int]:
+    """Уроки класса по расписанию с start по end включительно — по дням. Праздники и отмены из
+    «Отметок» вычитаются (checkin.domain.cancelled_by_calendar). Общий урок — у каждого класса свой."""
+    cls = db.find_class(database, class_id)
+    if not cls:
+        return {}
+    calendar = list(exceptions)
+    result: Dict[date, int] = {}
+    for entry in database.get("schedule", []):
+        weekday = entry.get("weekday")
+        if entry.get("class_id") != class_id or not isinstance(weekday, int) or not 1 <= weekday <= 7:
+            continue
+        valid_from, valid_to = _explicit_bounds(entry)
+        first = max(start, valid_from) if valid_from else start
+        last = min(end, valid_to) if valid_to else end
+        day = first + timedelta(days=(weekday - first.isoweekday()) % 7)
+        while day <= last:
+            if not cancelled_by_calendar(entry, day, cls["school_id"], calendar):
+                result[day] = result.get(day, 0) + 1
+            day += timedelta(weeks=1)
+    return result
+
+
+def held_by_day(database: Dict[str, Any], class_id: int, start: date, end: date,
+                scheduled: Dict[date, int]) -> Dict[date, int]:
+    """Проведённые уроки класса по дням — записи журнала (со звёздами или только посещаемостью).
+    Общий урок — у каждого класса своя запись, значит один на класс. Несколько записей в один день
+    считаются не больше, чем уроков в этот день по расписанию (звёзды за урок сохранили дважды —
+    урок один); урок вне расписания — один."""
+    count: Dict[date, int] = {}
+    for lesson in database.get("lessons", []):
+        day = parse_day(lesson.get("date"))
+        if lesson.get("class_id") == class_id and day and start <= day <= end:
+            count[day] = count.get(day, 0) + 1
+    return {day: min(n, max(1, scheduled.get(day, 0))) for day, n in count.items()}
+
+
+def plan_status(database: Dict[str, Any], plan: Dict[str, Any], today: date,
+                exceptions: Iterable[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """Сколько уроков класса по плану, по расписанию и в журнале за период плана.
+
+    planned — по плану; scheduled — даст расписание за весь период; held — проведено;
+    passed — по расписанию уже должно было пройти к today; ahead — ещё будет до конца периода;
+    left — сколько осталось провести по плану. Сегодняшний урок, если он уже в журнале, —
+    в passed, иначе — в ahead. state: full — в расписании ровно по плану, short — меньше
+    (diff — на сколько), over — больше. on_track — успеваем ли: held + ahead >= planned;
+    behind — на сколько не успеваем."""
+    start, end = parse_day(plan.get("date_from")), parse_day(plan.get("date_to"))
+    planned = int(plan.get("lessons") or 0)
+    if not start or not end or end < start:
+        empty = {"planned": planned, "scheduled": 0, "held": 0, "passed": 0, "ahead": 0}
+        return {**empty, "left": planned, "state": PLAN_SHORT, "diff": planned, "on_track": planned == 0,
+                "behind": planned}
+    by_day = scheduled_by_day(database, plan["class_id"], start, end, exceptions)
+    done = held_by_day(database, plan["class_id"], start, end, by_day)
+    scheduled = sum(by_day.values())
+    held = sum(done.values())
+    on_today = by_day.get(today, 0)
+    held_today = min(on_today, done.get(today, 0))
+    passed = sum(n for day, n in by_day.items() if day < today) + held_today
+    ahead = sum(n for day, n in by_day.items() if day > today) + on_today - held_today
+    state = PLAN_FULL if scheduled == planned else PLAN_SHORT if scheduled < planned else PLAN_OVER
+    return {
+        "planned": planned,
+        "scheduled": scheduled,
+        "held": held,
+        "passed": passed,
+        "left": max(0, planned - held),
+        "ahead": ahead,
+        "state": state,
+        "diff": abs(scheduled - planned),
+        "on_track": held + ahead >= planned,
+        "behind": max(0, planned - held - ahead),
+    }
+
+
+def plan_teachers(database: Dict[str, Any], plan: Dict[str, Any]) -> List[int]:
+    """Учителя класса по расписанию — те, чьи занятия действуют в период плана."""
+    start, end = parse_day(plan.get("date_from")), parse_day(plan.get("date_to"))
+    ids: List[int] = []
+    for entry in database.get("schedule", []):
+        if entry.get("class_id") != plan.get("class_id") or entry.get("user_id") is None:
+            continue
+        valid_from, valid_to = _explicit_bounds(entry)
+        if (valid_to and start and valid_to < start) or (valid_from and end and valid_from > end):
+            continue
+        if entry["user_id"] not in ids:
+            ids.append(entry["user_id"])
+    return ids
+
+
+def plans_overlap(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    """Пересекаются ли периоды двух планов (даты включительно)."""
+    return str(a["date_from"]) <= str(b["date_to"]) and str(b["date_from"]) <= str(a["date_to"])
 
 
 # ── Статистика школы ──────────────────────────────────────────────────────────

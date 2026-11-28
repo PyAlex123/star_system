@@ -204,6 +204,7 @@ function homeLessonMeta(item, { withNumber = true } = {}) {
 async function loadHome() {
   renderHome();
   loadDeskHome();                   // «Задачи» на «Главной» — своим запросом, не ждёт отметок
+  loadPlans();                      // план занятий школы — «По плану» в «Итогах месяца»
   const month = homeMonthKey(new Date());
   const fresh = homeCheckin && homeCheckin.month === month && Date.now() - homeCheckin.at < 5 * 60000;
   if (fresh || homeCheckinLoading) return;
@@ -268,7 +269,8 @@ function renderHome() {
 
   renderHomeQuick(waiting);
   renderHomeCounters(occurrences, missed, { today, minutes, now });
-  renderHomeTodo(missed, waiting);
+  if (!schoolPlans()) loadPlans();  // сменили школу — план занятий этой школы
+  renderHomeTodo(missed, waiting, today);
   renderHomeTasks();
   renderHomeDay($("homeToday"), occurrences.filter((o) => o.date === today), { today, minutes, open: true });
   $("homeNextTitle").textContent = nextDay === shiftDay(today, 1)
@@ -335,8 +337,9 @@ function homeHoursTile(now) {
   </div>`;
 }
 
-function renderHomeTodo(missed, waiting) {
-  const rows = homeDeskTodo();      // задачи на сегодня и просроченные; руководству — новые просьбы
+function renderHomeTodo(missed, waiting, today) {
+  // Задачи на сегодня и просроченные (руководству — новые просьбы); где не успеваем по плану занятий
+  const rows = [...homeDeskTodo(), ...homePlanTodo(today)];
   if (waiting) {
     rows.push(`<div class="home-todo">
       <span class="home-todo-ic">${icon("gift")}</span>
@@ -404,6 +407,8 @@ function renderHomeMonth(now, withStars) {
     tiles.push(`<div class="tile"><span>Выдано звёзд</span><b class="nw">${fmt(work.stars)}&nbsp;★</b>
       <small>за отмеченные уроки</small></div>`);
   }
+  // План занятий — по действующим планам на сегодня (не зависит от выбранного месяца)
+  if (homeMonthOffset === 0) tiles.push(homePlanTile(homeNow().today));
   $("homeMonth").innerHTML = tiles.join("");
 }
 

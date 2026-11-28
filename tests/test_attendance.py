@@ -148,7 +148,7 @@ def test_old_lessons_get_empty_attendance():
     data["lessons"] = [{"id": 1, "class_id": 1, "date": DAY, "total_stars": 0, "awards": {}, "undone": {}}]
     config.DB_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     migrated = db.load_db()
-    assert migrated["lessons"][0]["attendance"] == {} and migrated["version"] == 14
+    assert migrated["lessons"][0]["attendance"] == {} and migrated["version"] == 15
 
 
 def test_attendance_counts(teacher):

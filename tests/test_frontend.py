@@ -668,3 +668,56 @@ def test_desk_rights_and_words():
     assert eval_common('deskDueValue("2026-11-30", "")', DESK) == "2026-11-30"
     assert eval_common('deskDueValue("2026-11-30", "15:00")', DESK) == "2026-11-30T15:00"
     assert eval_common('deskDueValue("", "15:00")', DESK) is None
+
+
+# ── План занятий (static/js/plans.js) ────────────────────────────────────────
+
+PLANS = ("plans.js",)
+
+
+def plan_js(status, date_from="2026-11-02", date_to="2026-12-27"):
+    return json.dumps({"date_from": date_from, "date_to": date_to, "status": status})
+
+
+def test_plan_dates_and_state():
+    assert eval_common('planDates("2026-09-01", "2026-10-31")', PLANS) == "01.09 – 31.10.2026"
+    assert eval_common('planDates("2026-12-01", "2027-01-31")', PLANS) == "01.12.2026 – 31.01.2027"
+    assert eval_common('planStateLabel({state: "full", diff: 0})', PLANS) == {"text": "Полный", "cls": "tag-ok"}
+    assert eval_common('planStateLabel({state: "short", diff: 3})', PLANS)["text"] == "Не хватает 3 в расписании"
+    assert eval_common('planStateLabel({state: "over", diff: 2})', PLANS)["text"] == "Больше расписания на 2"
+
+
+@pytest.mark.parametrize("status,today,text,late", [
+    ({"planned": 16, "scheduled": 16, "held": 9, "ahead": 7, "on_track": True, "behind": 0}, "2026-11-28",
+     "До конца периода ещё 7 уроков — успеваем", False),
+    ({"planned": 16, "scheduled": 14, "held": 9, "ahead": 5, "on_track": False, "behind": 2}, "2026-11-28",
+     "До конца периода ещё 5 уроков — не успеваем на 2", True),
+    ({"planned": 16, "scheduled": 16, "held": 16, "ahead": 2, "on_track": True, "behind": 0}, "2026-11-28",
+     "План выполнен", False),
+    ({"planned": 16, "scheduled": 16, "held": 0, "ahead": 16, "on_track": True, "behind": 0}, "2026-10-30",
+     "Начнётся 02.11 · по расписанию выйдет 16 уроков", False),
+    ({"planned": 16, "scheduled": 16, "held": 14, "ahead": 0, "on_track": False, "behind": 2}, "2026-12-28",
+     "Период закончился — проведено 14 из 16, на 2 урока меньше плана", True),
+    ({"planned": 16, "scheduled": 16, "held": 16, "ahead": 0, "on_track": True, "behind": 0}, "2026-12-28",
+     "Период закончился — проведено 16 из 16", False),
+])
+def test_plan_progress_text(status, today, text, late):
+    assert eval_common(f'planProgressText({plan_js(status)}, "{today}")', PLANS) == {"text": text, "late": late}
+
+
+def test_plan_summary_and_groups():
+    plans = json.dumps([
+        {"id": 1, "class_id": 1, "date_from": "2026-11-02", "date_to": "2026-12-27", "teachers": [7, 8],
+         "status": {"planned": 16, "held": 9, "on_track": True}},
+        {"id": 2, "class_id": 2, "date_from": "2026-11-02", "date_to": "2026-12-27", "teachers": [],
+         "status": {"planned": 10, "held": 12, "on_track": True}},
+        {"id": 3, "class_id": 3, "date_from": "2026-11-02", "date_to": "2026-12-27", "teachers": [8],
+         "status": {"planned": 12, "held": 2, "on_track": False}},
+        {"id": 4, "class_id": 1, "date_from": "2026-09-01", "date_to": "2026-10-31", "teachers": [7],
+         "status": {"planned": 16, "held": 3, "on_track": False}},
+    ])
+    got = eval_common(f'(() => {{ const s = planSummary({plans}, "2026-11-28"); '
+                      f'return [s.held, s.planned, s.count, s.behind.map((p) => p.id)]; }})()', PLANS)
+    assert got == [9 + 10 + 2, 16 + 10 + 12, 3, [3]], "прошедший план — не в сводке; сверх плана не считается"
+    groups = eval_common(f"planGroupsByTeacher({plans}).map((g) => [g.teacher, g.plans.map((p) => p.id)])", PLANS)
+    assert groups == [[7, [1, 4]], [8, [1, 3]], [None, [2]]], "план — у каждого учителя класса, без учителя — в конце"

@@ -360,23 +360,42 @@
       <h1 class="page-title">Расписание</h1>
       <p class="page-sub" id="scheduleHint">Нажмите на клетку, чтобы поставить класс на урок. Журнал подсказывает, какие уроки сегодня, а ученик видит свой следующий урок.</p>
     </div>
-    <div class="week-nav" role="group" aria-label="Неделя">
+    <div class="seg sched-views" id="scheduleViews" role="radiogroup" aria-label="Вид">
+      <button type="button" role="radio" data-view="table" aria-checked="true" onclick="setScheduleView('table')">Таблица</button>
+      <button type="button" role="radio" data-view="plan" aria-checked="false" onclick="setScheduleView('plan')">План занятий</button>
+    </div>
+    <div class="week-nav sched-table-only" role="group" aria-label="Неделя">
       <button class="icon-btn boxed" onclick="shiftScheduleWeek(-1)" title="Предыдущая неделя" aria-label="Предыдущая неделя">
         <svg class="ic ic-sm"><use href="#i-chevron-left"></use></svg></button>
       <button class="btn btn-ghost btn-sm" id="weekLabel" onclick="shiftScheduleWeek(0)" title="К этой неделе">Эта неделя</button>
       <button class="icon-btn boxed" onclick="shiftScheduleWeek(1)" title="Следующая неделя" aria-label="Следующая неделя">
         <svg class="ic ic-sm"><use href="#i-chevron-right"></use></svg></button>
     </div>
-    <div class="seg class-seg" id="scheduleClasses" role="tablist" aria-label="Класс"></div>
-    <button class="btn btn-ghost" onclick="openScheduleLog()">
+    <div class="seg class-seg sched-table-only" id="scheduleClasses" role="tablist" aria-label="Класс"></div>
+    <button class="btn btn-ghost sched-table-only" onclick="openScheduleLog()">
       <svg class="ic"><use href="#i-history"></use></svg>Изменения
     </button>
-    <button class="btn btn-ghost" onclick="openBells()">
+    <button class="btn btn-ghost sched-table-only" onclick="openBells()">
       <svg class="ic"><use href="#i-clock"></use></svg>Время уроков
     </button>
   </div>
-  <div class="card sched" id="weekGrid" role="table" aria-label="Расписание по урокам"></div>
-  <section class="sched-extra" id="schedExtra">
+  <!-- План занятий (plans.js): фильтры и карточки по классам или по учителям -->
+  <div class="sched-plan-only">
+    <div class="plan-filters">
+      <select id="planClassFilter" class="input-sm" onchange="onPlansFilter()" aria-label="Класс"></select>
+      <div class="seg" id="planViewSeg" role="radiogroup" aria-label="Группировка">
+        <button type="button" role="radio" data-view="class" aria-checked="true" onclick="setPlansView('class')">По классам</button>
+        <button type="button" role="radio" data-view="teacher" aria-checked="false" onclick="setPlansView('teacher')">По учителям</button>
+      </div>
+      <input type="search" id="planQuery" placeholder="Класс, учитель, название" autocomplete="off" oninput="onPlansFilter()" aria-label="Поиск">
+      <button class="btn" id="planAdd" onclick="openPlanNew()" hidden>
+        <svg class="ic"><use href="#i-plus"></use></svg>Задать план
+      </button>
+    </div>
+    <div id="planHost"></div>
+  </div>
+  <div class="card sched sched-table-only" id="weekGrid" role="table" aria-label="Расписание по урокам"></div>
+  <section class="sched-extra sched-table-only" id="schedExtra">
     <div class="sched-extra-head">
       <h2 class="sched-extra-title">Занятия в другое время</h2>
       <button class="btn btn-ghost btn-sm" onclick="openScheduleEntry()">
@@ -908,6 +927,42 @@
   </div>
 </div>
 
+<!-- План занятий: задать нескольким классам или изменить (руководство центра) -->
+<div class="backdrop" id="modalPlan" onclick="if(event.target===this) closeModal('modalPlan')">
+  <div class="modal plan-modal" role="dialog" aria-labelledby="planModalTitle">
+    <div>
+      <div class="modal-title" id="planModalTitle">Задать план</div>
+      <p class="modal-sub">Сколько уроков должно пройти у класса за период. Темы не нужны — только число.</p>
+    </div>
+    <div class="field" id="planClassesField">
+      <div class="plan-pick-top">
+        <span class="field-label">Классы</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="planAllBtn" aria-pressed="false" onclick="togglePlanSchool()">Вся школа</button>
+      </div>
+      <div class="plan-pick" id="planPickList"></div>
+      <p class="field-hint" id="planPickHint"></p>
+    </div>
+    <p class="plan-class-name" id="planClassName" hidden></p>
+    <div class="desk-due-row">
+      <div class="field"><label for="planFrom">С</label><input type="date" id="planFrom" onchange="updatePlanHint()"></div>
+      <div class="field"><label for="planTo">по</label><input type="date" id="planTo" onchange="updatePlanHint()"></div>
+    </div>
+    <div class="field">
+      <label for="planLessons">Уроков по плану</label>
+      <input type="number" id="planLessons" min="1" max="400" step="1" inputmode="numeric" placeholder="16">
+      <p class="field-hint" id="planLessonsHint">Сколько уроков должно пройти за период — от 1 до 400.</p>
+    </div>
+    <div class="field">
+      <label for="planNote">Название</label>
+      <input type="text" id="planNote" maxlength="80" placeholder="1-я четверть, курс «Электроника»" autocomplete="off">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalPlan')">Отмена</button>
+      <button class="btn" id="planSave" onclick="savePlan()">Задать план</button>
+    </div>
+  </div>
+</div>
+
 <div class="backdrop" id="modalClasses" onclick="if(event.target===this) closeModal('modalClasses')">
   <div class="modal" style="max-width:460px;">
     <div>
@@ -1402,5 +1457,6 @@
 <script src="{{BASE}}/static/js/overview.js"></script>
 <script src="{{BASE}}/static/js/home.js"></script>
 <script src="{{BASE}}/static/js/desk.js"></script>
+<script src="{{BASE}}/static/js/plans.js"></script>
 </body>
 </html>

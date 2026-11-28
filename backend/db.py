@@ -56,7 +56,10 @@ _lock = threading.RLock()
 #         нет в системе (head_name, head_phone); у сотрудника телефон (phone). Пустые строки.
 #         У записи урока — посещаемость attendance {"<id ученика>": "absent" | "late" | "excused"}
 #         (кто был, не хранится; у старых уроков — {}).
-DB_VERSION = 14
+# 14 -> 15: план занятий plans: [{id, class_id, date_from, date_to, lessons, note, created_by,
+#         created_at}] — сколько уроков должно пройти у класса за период (периоды одного класса
+#         не пересекаются). Номера не повторяются (settings.last_plan_id).
+DB_VERSION = 15
 
 # Категории призов как в макетах: небольшой, средний, большой
 PRIZE_CATEGORIES = ("small", "medium", "large")
@@ -184,6 +187,7 @@ DEFAULT_DB: Dict[str, Any] = {
     "lessons": [],
     "schedule": [],
     "orders": [],
+    "plans": [],
     "settings": {},
 }
 
@@ -286,6 +290,13 @@ def drop_orders_of(database: Dict[str, Any], student_ids) -> None:
     gone = set(student_ids)
     if gone and database.get("orders"):
         database["orders"] = [o for o in database["orders"] if o.get("student_id") not in gone]
+
+
+def drop_plans_of(database: Dict[str, Any], class_ids) -> None:
+    """Классы удалены — их план занятий тоже."""
+    gone = set(class_ids)
+    if gone and database.get("plans"):
+        database["plans"] = [p for p in database["plans"] if p.get("class_id") not in gone]
 
 
 def is_superadmin(user: Optional[Dict[str, Any]]) -> bool:
@@ -414,6 +425,7 @@ def public_state(db: Dict[str, Any], user: Optional[Dict[str, Any]] = None) -> D
     copy["lessons"] = [lesson for lesson in copy.get("lessons", [])
                        if lesson.get("class_id") in class_ids]
     copy["schedule"] = [e for e in copy.get("schedule", []) if e.get("class_id") in class_ids]
+    copy["plans"] = [p for p in copy.get("plans", []) if p.get("class_id") in class_ids]
     copy["prizes"] = [p for p in copy.get("prizes", []) if prize_for_school(p, schools)]
     # Журнал изменений расписания — своих школ, последние 200
     copy["schedule_log"] = [r for r in copy.get("schedule_log", []) if r.get("school_id") in schools][:200]
@@ -574,7 +586,7 @@ def next_id(items: Any) -> int:
 # Номера, которые нельзя выдавать повторно: к ним привязаны отметки и уроки
 # в data/checkin.sqlite. Иначе новый сотрудник унаследовал бы чужие опоздания.
 COUNTED_IDS = {"users": "last_user_id", "schools": "last_school_id", "schedule": "last_schedule_id",
-               "orders": "last_order_id"}
+               "orders": "last_order_id", "plans": "last_plan_id"}
 
 
 def next_counted_id(db: Dict[str, Any], collection: str) -> int:
@@ -668,7 +680,7 @@ def migrate(db: Dict[str, Any]) -> bool:
         changed = True
 
     for key, default in (("classes", []), ("students", []), ("lessons", []), ("schedule", []),
-                         ("orders", []), ("settings", {})):
+                         ("orders", []), ("plans", []), ("settings", {})):
         if key not in db:
             db[key] = default
             changed = True
