@@ -348,7 +348,7 @@ function renderCheckinLesson(lesson) {
     + ` — ${escapeHtml(lesson.school)}, ${escapeHtml(lesson.class)}${lesson.room ? `, каб. ${escapeHtml(lesson.room)}` : ""}`;
   const facts = [
     ["Статус", `<span class="ck-chip ${lesson.state}">${escapeHtml(lesson.status_label)}</span>`],
-    ["Часы", `${ckHours(lesson.hours)} ч${lesson.hours_override !== null && lesson.hours_override !== undefined ? " (вручную)" : ` из ${ckHours(lesson.duration_minutes / 60)} ч по расписанию`}`],
+    ["Часы", `${ckHours(lesson.hours)} ч${lesson.hours_override !== null && lesson.hours_override !== undefined ? " (вручную)" : ` · урок ${lesson.duration_minutes} мин`}`],
   ];
   if (lesson.late_minutes) facts.push(["Опоздание", `${lesson.late_minutes} мин`]);
   if (lesson.flag_labels.length) facts.push(["На проверке", escapeHtml(lesson.flag_labels.join(", "))]);

@@ -533,6 +533,11 @@ def test_counted_minutes_and_hours():
         assert d.counted_minutes(lesson(1, MON, "09:00", "09:45", status=status)) == 0, status
     override = lesson(1, MON, "09:00", "09:45", status="rejected", hours_override=1.5)
     assert d.counted_minutes(override) == 90, "ручная правка главнее статуса"
+    # Правило «урок = час»: засчитанный урок — 60 минут; незасчитанный — 0; правка — как задана
+    assert d.counted_minutes(fifty, lesson_as_hour=True) == 60
+    assert d.counted_minutes(lesson(1, MON, "09:00", "09:30", status="approved"), lesson_as_hour=True) == 60
+    assert d.counted_minutes(lesson(1, MON, "09:00", "09:45", status="rejected"), lesson_as_hour=True) == 0
+    assert d.counted_minutes(override, lesson_as_hour=True) == 90
 
 
 def test_money():

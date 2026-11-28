@@ -366,7 +366,7 @@ def test_menu_today_and_month():
     today = chat.text("📅 Мои уроки сегодня", at("10:00"))[0]
     assert today.startswith("📅 Сегодня, 23 ноября:") and "09:00–09:45" in today and "отмечен" in today
     month = chat.text("⏱ Мои часы за месяц", at("10:00"))[0]
-    assert "ноябрь 2026" in month and "Подтверждено: 1" in month and "Часы: 0.75" in month
+    assert "ноябрь 2026" in month and "Подтверждено: 1" in month and "Часы: 1" in month
     assert "сум" not in month
 
 

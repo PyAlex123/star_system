@@ -35,6 +35,9 @@
   </div>
 
   <nav class="nav" aria-label="Разделы">
+    <button data-page="overview" class="admin-only" title="Обзор" onclick="switchPage('overview')">
+      <svg class="ic"><use href="#i-grid"></use></svg><span>Обзор</span>
+    </button>
     <button data-page="home" class="editor-only" aria-current="page" title="Главная" onclick="switchPage('home')">
       <svg class="ic"><use href="#i-home"></use></svg><span>Главная</span>
     </button>
@@ -87,6 +90,46 @@
 </aside>
 
 <div class="shell-main">
+
+<!-- ── Обзор (только администратор): кто сейчас на занятии и табель за месяц ── -->
+<main class="page" id="page-overview">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Обзор</h1>
+      <p class="page-sub" id="ovSub"></p>
+    </div>
+  </div>
+  <div class="tiles stat-tiles" id="ovTiles"></div>
+
+  <section class="ov-sec" aria-labelledby="ovNowTitle">
+    <h2 class="caps j-sec-title" id="ovNowTitle">Сейчас на занятии</h2>
+    <div id="ovNow"></div>
+  </section>
+
+  <section class="ov-sec" aria-labelledby="ovSheetTitle">
+    <div class="ov-head">
+      <h2 class="caps j-sec-title" id="ovSheetTitle">Табель</h2>
+      <div class="week-nav" role="group" aria-label="Месяц">
+        <button class="icon-btn boxed" onclick="shiftOverviewMonth(-1)" title="Предыдущий месяц" aria-label="Предыдущий месяц">
+          <svg class="ic ic-sm"><use href="#i-chevron-left"></use></svg></button>
+        <button class="btn btn-ghost btn-sm" id="ovMonthLabel" onclick="shiftOverviewMonth(0)" title="К текущему месяцу">—</button>
+        <button class="icon-btn boxed" onclick="shiftOverviewMonth(1)" title="Следующий месяц" aria-label="Следующий месяц">
+          <svg class="ic ic-sm"><use href="#i-chevron-right"></use></svg></button>
+      </div>
+      <span class="grow"></span>
+      <a class="btn btn-ghost btn-sm" id="ovExcel" href="#" title="Отчёт по часам из раздела «Отметки»">
+        <svg class="ic ic-sm"><use href="#i-export"></use></svg>Скачать Excel</a>
+    </div>
+    <div id="ovSheet"></div>
+    <p class="ov-legend" aria-label="Обозначения">
+      <span><i class="lg done"></i>засчитано</span>
+      <span><i class="lg bad"></i>нет отметки или на проверке</span>
+      <span><i class="lg ahead"></i>впереди по плану</span>
+      <span><i class="lg soft"></i>по расписанию, без отметок в боте</span>
+      <span class="muted">В клетке — часы за день: урок = час. Нажмите на клетку — уроки этого дня.</span>
+    </p>
+  </section>
+</main>
 
 <!-- ── Главная: рабочий стол учителя (static/js/home.js) ────── -->
 <main class="page active" id="page-home">
@@ -1184,6 +1227,7 @@
 <script src="{{BASE}}/static/js/checkin-page.js"></script>
 <script src="{{BASE}}/static/js/schools.js"></script>
 <script src="{{BASE}}/static/js/cabinet.js"></script>
+<script src="{{BASE}}/static/js/overview.js"></script>
 <script src="{{BASE}}/static/js/home.js"></script>
 </body>
 </html>

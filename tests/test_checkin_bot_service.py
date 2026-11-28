@@ -86,7 +86,7 @@ def test_today_and_month_for_teacher():
     assert today["date"] == MON
     assert [(l["start"], l["status"]) for l in today["lessons"]] == [("09:00", "checked_in"), ("11:00", "planned")]
     month = service.month_for(2)
-    assert (month["year"], month["month"], month["confirmed"], month["minutes"]) == (2026, 11, 1, 45)
+    assert (month["year"], month["month"], month["confirmed"], month["minutes"]) == (2026, 11, 1, 60)
     assert "amount" not in month, "сумму преподаватель в боте не видит"
     assert service.month_for(1)["planned"] == 0
 

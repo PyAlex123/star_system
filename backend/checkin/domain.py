@@ -453,11 +453,15 @@ def video_problem(kind: str, forwarded: bool, received_at: datetime,
 
 # ── Часы и деньги ─────────────────────────────────────────────────────────────
 
-def counted_minutes(lesson: Lesson) -> int:
-    """Засчитанные минуты урока. Ручная правка (hours_override) — главнее статуса."""
+def counted_minutes(lesson: Lesson, lesson_as_hour: bool = False) -> int:
+    """Засчитанные минуты урока. Ручная правка (hours_override) — главнее статуса.
+    lesson_as_hour — правило учебного центра «урок = час»: засчитанный урок даёт 60 минут,
+    сколько бы он ни шёл (настройка раздела «Отметки»)."""
     if lesson.get("hours_override") is not None:
         return int(round(float(lesson["hours_override"]) * 60))
-    return duration_minutes(lesson) if lesson["status"] in COUNTED else 0
+    if lesson["status"] not in COUNTED:
+        return 0
+    return 60 if lesson_as_hour else duration_minutes(lesson)
 
 
 def hours(minutes: int) -> float:
@@ -472,7 +476,7 @@ def money(minutes: int, rate: Optional[int]) -> Optional[int]:
 
 
 def report(lessons: Iterable[Lesson], users: Iterable[Dict[str, Any]], start: date, end: date,
-           now: datetime, grace_minutes: int) -> Dict[str, Any]:
+           now: datetime, grace_minutes: int, lesson_as_hour: bool = False) -> Dict[str, Any]:
     """Отчёт за период: по преподавателям (часы и деньги) и по школам (часы для счёта школе).
 
     Имена — из снимков урока, ставка — текущая у сотрудника.
@@ -492,7 +496,7 @@ def report(lessons: Iterable[Lesson], users: Iterable[Dict[str, Any]], start: da
             "pending": 0, "ahead": 0, "cancelled": 0, "minutes": 0,
         })
         status = lesson["status"]
-        minutes = counted_minutes(lesson)
+        minutes = counted_minutes(lesson, lesson_as_hour)
         row["minutes"] += minutes
         if status == CANCELLED:
             row["cancelled"] += 1

@@ -236,7 +236,8 @@ def test_full_flow_through_api(teacher):
     assert teacher.get("/api/checkin/queue").json()["lessons"] == []
 
     report = teacher.get("/api/checkin/report?month=2026-11").json()
-    assert report["teachers"][0]["hours"] == 0.75 and report["teachers"][0]["amount"] == 45000
+    # Урок = час (настройка «Отметок» по умолчанию): 45 минут урока — 1 час, сумма — час × ставку
+    assert report["teachers"][0]["hours"] == 1 and report["teachers"][0]["amount"] == 60000
     xlsx = teacher.get("/api/checkin/report.xlsx?month=2026-11")
     assert xlsx.status_code == 200 and "hours-2026-11.xlsx" in xlsx.headers["content-disposition"]
     assert load_workbook(io.BytesIO(xlsx.content))["Преподаватели"]["J2"].value == 60000

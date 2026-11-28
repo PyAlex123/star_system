@@ -233,8 +233,9 @@ function isSchoolAdmin() { return managesHere(); }
 function rewardsHere(school = activeSchool) { return schoolById(school)?.rewards !== false; }
 const REWARD_PAGES = ["prizes", "cards", "lessons", "stats"];
 /** Стартовый раздел и куда уводить с раздела, которого в этой школе у человека нет:
- *  тому, кто учит, — «Главная»; администрации школы без уроков — статистика или расписание. */
-function homePage() { return canEdit() ? "home" : rewardsHere() ? "stats" : "schedule"; }
+ *  администратору — «Обзор»; тому, кто учит, — «Главная»; администрации школы без уроков —
+ *  статистика или расписание. */
+function homePage() { return isAdmin() ? "overview" : canEdit() ? "home" : rewardsHere() ? "stats" : "schedule"; }
 /** Менять журнал (звёзды, учеников, классы) — учитель этой школы. */
 function canEdit() { return teachesHere(); }
 /** «учитель · завуч нач.» — должности в школе; у администратора — «администратор». */
@@ -272,7 +273,7 @@ function applyRole() {
   document.body.classList.toggle("can-checkin", canManageCheckins());
   document.body.classList.toggle("no-rewards", !rewardsHere());
   renderMe();
-  if (!isAdmin() && ["users", "schools"].includes(currentPage())) showPage(homePage());
+  if (!isAdmin() && ["users", "schools", "overview"].includes(currentPage())) showPage(homePage());
   // showPage, а не switchPage: адрес не трогаем — иначе ссылка #prizes или #cards
   // при загрузке перезаписалась бы на #stats раньше, чем её прочитает applyRoute()
   if (!canManageCheckins() && currentPage() === "checkin") showPage(homePage());
@@ -297,7 +298,7 @@ function renderAll() {
   else refreshCheckinBadge();
   if (currentPage() === "monitor") loadMonitor();
   if (currentPage() === "lessons") loadLessonRuns();
-  if (isAdmin()) { renderUsers(); renderSchoolsPage(); }
+  if (isAdmin()) { renderUsers(); renderSchoolsPage(); ovSheets = {}; renderOverview(); }
   if (currentPage() === "me") renderCabinet();
   if (currentPage() === "home") renderHome();
   if (isSchoolAdmin()) renderCardsPage();
@@ -2612,7 +2613,7 @@ function showPage(name) {
   if (!rewardsHere() && REWARD_PAGES.includes(name)) name = homePage();
   if (!canEdit() && (name === "journal" || name === "home")) name = rewardsHere() ? "stats" : "schedule";
   if (!isSchoolAdmin() && name === "cards") name = homePage();
-  if (!isAdmin() && (name === "users" || name === "schools")) name = homePage();
+  if (!isAdmin() && (name === "users" || name === "schools" || name === "overview")) name = homePage();
   closeMenus();
   document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${name}`));
   document.querySelectorAll(".nav button[data-page]").forEach((button) => {
@@ -2627,6 +2628,7 @@ function showPage(name) {
   if (name === "cards") renderCardsPage();
   if (name === "schools") renderSchoolsPage();
   if (name === "users") loadPresence();
+  if (name === "overview") { renderOverview(); loadOverview(); }
   if (name === "me") loadCabinet();
   if (name === "stats") loadStats();
   if (name === "schedule") renderSchedule();
@@ -2769,12 +2771,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   }, 60000);
   startBellClock();          // звонок — каждую секунду, «Сотрудники» — раз в 30 секунд
   setInterval(pollOrders, 60000);   // покупки учеников — раз в минуту
+  startOverviewClock();             // «Обзор» администратора: сколько осталось до конца урока
 
   // Кнопка «Открыть в панели» из группы «Отметки» ведёт на /teacher#checkin-lesson-<номер>
   window.addEventListener("hashchange", openCheckinFromHash);
 
   try {
     await loadState();
+    // Администратор без адреса раздела начинает с «Обзора»: кто сейчас на занятии и табель
+    if (!location.hash.slice(1) && isAdmin()) showPage("overview");
     applyRoute();
     setRoute(true);
     reportSwitchedLogin();
