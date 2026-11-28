@@ -1830,3 +1830,112 @@ a.class-tile { text-decoration: none; }
   .users-now .seg { width: 100%; }
   .users-now .seg > button { flex: 1; min-height: 44px; }
 }
+
+/* ── «Обзор» (администратор): кто сейчас на занятии и табель ── */
+
+.ov-sec { margin-bottom: 28px; }
+.tile-btn { text-align: left; color: var(--text); cursor: pointer; font: inherit; }
+.tile-btn:hover { border-color: var(--accent); }
+.tile-btn.warn > b { color: var(--danger); }
+
+/* Сейчас на занятии: фото · кто и часы · где · отметка · до скольки и сколько осталось */
+.ov-list { overflow: hidden; }
+.ov-row { display: grid; grid-template-columns: 40px minmax(160px, 1.1fr) minmax(180px, 1.6fr) auto minmax(132px, auto);
+  align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; }
+.ov-row + .ov-row { border-top: 1px solid var(--line-soft); }
+.ov-row .av-staff { width: 40px; height: 40px; }
+.ov-who { display: flex; flex-direction: column; min-width: 0; }
+.ov-who b, .ov-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-who small { color: var(--muted); font-size: 13px; line-height: 18px; }
+.ov-where { font-weight: 500; }
+.ov-mark { justify-self: end; }
+.ov-end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.ov-left { font: var(--nw) 22px/26px var(--font-num); font-variant-numeric: tabular-nums; color: var(--accent-text); }
+.ov-fold { margin-top: 8px; }
+.ov-fold summary { cursor: pointer; padding: 6px 2px; color: var(--muted); font-weight: 600; font-size: 14px; }
+.ov-mini { display: flex; flex-direction: column; gap: 2px; padding: 4px 2px 6px; }
+.ov-mini-row { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; line-height: 20px; }
+.ov-mini-row span, .ov-names { color: var(--muted); }
+.ov-names { margin: 4px 2px 6px; font-size: 14px; line-height: 20px; }
+
+/* Табель: имена и «Итого» закреплены, дни прокручиваются внутри рамки */
+.ov-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.ov-head .j-sec-title { margin: 0; }
+.ov-sheet-wrap { overflow-x: auto; max-width: 100%; }
+.ov-sheet { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
+.ov-sheet th, .ov-sheet td { height: 36px; padding: 0; border-bottom: 1px solid var(--line-soft); text-align: center; font-weight: 400; }
+.ov-sheet thead th { height: 44px; background: var(--surface-3); border-bottom: 1px solid var(--line); color: var(--muted);
+  font: 600 11px/14px var(--font-ui); letter-spacing: .06em; text-transform: uppercase; }
+.ov-sheet th.d { min-width: 34px; }
+.ov-sheet th.d span, .ov-sheet th.d b { display: block; }
+.ov-sheet th.d b { font: var(--nw) 14px/16px var(--font-num); letter-spacing: 0; color: var(--text); }
+.ov-sheet .ov-name { position: sticky; left: 0; z-index: 2; min-width: 208px; max-width: 208px; padding: 0 12px 0 16px;
+  background: var(--surface); text-align: left; border-right: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-sheet thead .ov-name, .ov-sheet thead .ov-sum { background: var(--surface-3); }
+.ov-sheet .ov-sum { position: sticky; right: 0; z-index: 2; min-width: 84px; padding: 0 16px 0 10px; background: var(--surface);
+  text-align: right; border-left: 1px solid var(--line); white-space: nowrap; color: var(--muted); }
+.ov-sheet .ov-sum b { color: var(--text); font: var(--nw) 15px/18px var(--font-num); }
+.ov-sheet .ov-sum small { display: block; font-size: 11px; line-height: 13px; }
+/* Строка учителя — итог по человеку; под ней школы и замены */
+.ov-t th, .ov-t td { border-top: 1px solid var(--line); }
+.ov-sheet tbody tr:first-child th, .ov-sheet tbody tr:first-child td { border-top: 0; }
+.ov-t .ov-name { height: 44px; }
+.ov-t .ov-name b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.ov-t .ov-name small { display: block; color: var(--muted); font-size: 12px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
+.ov-s th, .ov-s td { height: 28px; font-size: 13px; color: var(--muted); }
+.ov-s .ov-name { padding-left: 28px; }
+.ov-s.sub .ov-name { font-style: italic; }
+.ov-sheet tfoot th, .ov-sheet tfoot td { border-top: 1px solid var(--line); border-bottom: 0; background: var(--surface-2); font-weight: 600; }
+.ov-sheet tfoot .ov-name, .ov-sheet tfoot .ov-sum { background: var(--surface-2); }
+/* Клетки: засчитано · нет отметки · впереди · по расписанию */
+.ov-sheet td.c { min-width: 34px; font: var(--nw) 14px/1 var(--font-num); color: var(--text); }
+.ov-sheet td.c button { width: 100%; height: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ov-sheet td.c button:hover { box-shadow: inset 0 0 0 2px var(--accent); }
+.ov-sheet td.we, .ov-sheet th.we { background-color: color-mix(in srgb, var(--surface-2) 70%, var(--surface)); }
+.ov-sheet td.done { background-color: var(--star-bg); }
+.ov-sheet td.bad { background-color: var(--danger-bg); color: var(--danger); }
+.ov-sheet td.ahead, .ov-sheet td.soft { color: var(--muted); }
+.ov-sheet td.soft { font-style: italic; }
+.ov-s td.done { background-color: color-mix(in srgb, var(--star-bg) 55%, var(--surface)); color: var(--text); }
+.ov-sheet td.today, .ov-sheet th.today { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }
+.ov-sheet th.today b { color: var(--accent-text); }
+.ov-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 2px 0; font-size: 13px; line-height: 18px; }
+.ov-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface); }
+.lg.done { background: var(--star-bg); border-color: var(--star-line); }
+.lg.bad { background: var(--danger-bg); border-color: var(--danger); }
+.lg.ahead { border-style: dashed; }
+.lg.soft { border-style: dotted; background: var(--surface-2); }
+/* Окошко «уроки дня» */
+.ov-day { display: flex; flex-direction: column; margin-bottom: 12px; }
+.ov-day-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto 44px; align-items: center; gap: 10px; min-height: 48px; padding: 6px 0; }
+.ov-day-row + .ov-day-row { border-top: 1px solid var(--line-soft); }
+.ov-day-time { font: var(--nw) 14px/1 var(--font-num); white-space: nowrap; }
+.ov-day-what { display: flex; flex-direction: column; min-width: 0; }
+.ov-day-what small { color: var(--muted); font-size: 12px; line-height: 16px; }
+.ov-day-h { text-align: right; font: var(--nw) 14px/1 var(--font-num); white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .ov-row { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "av who end" "av where where" "av mark mark"; row-gap: 4px; padding: 12px; }
+  .ov-row .av-staff { grid-area: av; align-self: start; }
+  .ov-who { grid-area: who; }
+  .ov-where { grid-area: where; white-space: normal; }
+  .ov-mark { grid-area: mark; justify-self: start; }
+  .ov-mark:empty { display: none; }
+  .ov-end { grid-area: end; }
+  .ov-left { font-size: 20px; }
+}
+@media (max-width: 700px) {
+  .ov-sheet .ov-name { min-width: 124px; max-width: 124px; padding: 0 8px 0 10px; }
+  .ov-s .ov-name { padding-left: 16px; }
+  .ov-sheet .ov-sum { min-width: 64px; padding: 0 10px 0 6px; }
+  .ov-day-row { grid-template-columns: 84px minmax(0, 1fr) 40px; grid-template-areas: "time what h" "time chip chip"; }
+  .ov-day-time { grid-area: time; }
+  .ov-day-what { grid-area: what; }
+  .ov-day-h { grid-area: h; }
+  .ov-day-row .ck-chip { grid-area: chip; justify-self: start; }
+}
+@media (max-width: 700px) {
+  /* У администратора в нижней панели шесть разделов — подписи чуть мельче, чтобы не обрезались */
+  body.is-admin .nav > button { padding: 0; font-size: 10.5px; }
+}

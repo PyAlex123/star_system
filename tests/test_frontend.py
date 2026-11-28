@@ -364,3 +364,100 @@ def test_popups_start_from_top_on_wide_screens():
     r = run_node(script=script)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == [0, 763], "широкий экран — от верха окна; телефон — под строкой с названием"
+
+
+# ── «Обзор» администратора: табель за месяц (static/js/overview.js) ───────────
+
+OVERVIEW = ("schedule.js", "checkin.js", "bell.js", "overview.js")
+OV_BASE = """
+const users = [
+  {id: 2, name: "Усмонов Жахонгир", role: "teacher", checkin_tracked: true, posts: {"1": ["teacher"], "2": ["teacher"]}},
+  {id: 3, name: "Бобур", role: "teacher", checkin_tracked: false, posts: {"1": ["teacher"]}},
+  {id: 4, name: "Директор", role: "school_admin", checkin_tracked: false, posts: {"1": ["director"]}},
+  {id: 1, name: "Администратор", role: "superadmin", posts: {}},
+];
+const schools = [{id: 1, name: "Hello Kids"}, {id: 2, name: "Mezon School"}];
+const classes = [{id: 10, school_id: 1, name: "5-А"}, {id: 11, school_id: 1, name: "5-Б"}, {id: 20, school_id: 2, name: "6-А"}];
+const L = (date, user_id, school_id, state, hours, extra = {}) => ({date, user_id, school_id, state, hours,
+  school: schools.find((s) => s.id === school_id).name, class: "5-А", start: "09:00", end: "09:45",
+  duration_minutes: 45, teacher: "", original_teacher: "", ...extra});
+const sheet = (o) => timesheet({users, schools, classes, schedule: [], lessons: [], month: "2026-11", today: "2026-11-18", ...o});
+const row = (t, id) => t.rows.find((r) => r.user_id === id);
+"""
+
+
+def ov(expression: str):
+    return eval_common(f"(() => {{ {OV_BASE} return {expression}; }})()", OVERVIEW)
+
+
+def test_month_days():
+    days = eval_common("monthDays('2026-11')", OVERVIEW)
+    assert len(days) == 30 and days[0] == {"iso": "2026-11-01", "d": 1, "wd": 7} and days[1]["wd"] == 1
+    assert len(eval_common("monthDays('2028-02')", OVERVIEW)) == 29
+
+
+def test_timesheet_rows_are_teachers_only():
+    names = ov("sheet({}).rows.map((r) => r.name)")
+    assert names == ["Бобур", "Усмонов Жахонгир"], "директор без уроков и администратор в табель не попадают"
+
+
+def test_timesheet_counts_lessons_from_checkins():
+    """Засчитанный урок — его часы; без отметки — «плохая» клетка; впереди — план; отменённый не считается."""
+    result = ov("""(() => { const t = sheet({lessons: [
+        L("2026-11-16", 2, 1, "ok", 1), L("2026-11-16", 2, 1, "late", 1), L("2026-11-16", 2, 2, "ok", 1),
+        L("2026-11-17", 2, 1, "missing", 0), L("2026-11-17", 2, 1, "cancelled", 0),
+        L("2026-11-19", 2, 1, "ahead", 0), L("2026-11-18", 2, 1, "now", 0)]});
+      const r = row(t, 2);
+      return {d16: [r.cells[15].done, ovCellKind(r.cells[15])], d17: [r.cells[16].bad, ovCellKind(r.cells[16])],
+              d18: ovCellKind(r.cells[17]), d19: [r.cells[18].ahead, ovCellKind(r.cells[18])],
+              total: r.total, schools: r.schools.map((s) => [s.name, s.total.done]), grand: t.grand.done,
+              dayTotal: t.totals[15].done}; })()""")
+    assert result["d16"] == [3, "done"] and result["d17"] == [1, "bad"]
+    assert result["d18"] == "ahead" and result["d19"] == [1, "ahead"]
+    assert result["total"] == {"done": 3, "ahead": 2, "bad": 1, "soft": 0}
+    assert result["schools"] == [["Hello Kids", 2], ["Mezon School", 1]], "строки по школам"
+    assert result["grand"] == 3 and result["dayTotal"] == 3
+
+
+def test_timesheet_substitution_is_a_separate_row():
+    result = ov("""(() => { const t = sheet({lessons: [
+        L("2026-11-16", 2, 1, "ok", 1), L("2026-11-16", 2, 2, "ok", 1, {original_teacher: "Спартак"})]});
+      const r = row(t, 2);
+      return {total: r.total.done, schools: r.schools.map((s) => [s.name, s.total.done]), subs: r.subs.total.done}; })()""")
+    assert result == {"total": 2, "schools": [["Hello Kids", 1]], "subs": 1}, "замена — своей строкой, не в школе"
+
+
+def test_timesheet_manual_hours_and_duration_mode():
+    result = ov("""(() => {
+      const manual = row(sheet({lessons: [L("2026-11-16", 2, 1, "missing", 1.5)]}), 2).cells[15];
+      const byMinutes = row(sheet({asHour: false, lessons: [L("2026-11-19", 2, 1, "ahead", 0)]}), 2).cells[18];
+      return [manual.done, ovCellKind(manual), byMinutes.ahead]; })()""")
+    assert result == [1.5, "done", 0.75], "ручные часы засчитаны; без правила «урок = час» — по длительности"
+
+
+def test_timesheet_schedule_for_untracked_and_future():
+    """Без отметок в боте — весь месяц по расписанию (soft); у отмечающегося расписание — только на будущие дни."""
+    result = ov("""(() => {
+      const schedule = [
+        {id: 1, user_id: 3, class_id: 10, weekday: 1, start: "09:00", end: "09:45", lesson: 1, valid_from: null, valid_to: null},
+        {id: 2, user_id: 3, class_id: 11, weekday: 1, start: "09:00", end: "09:45", lesson: 1, valid_from: null, valid_to: null},
+        {id: 3, user_id: 3, class_id: 10, weekday: 3, start: "10:00", end: "10:45", lesson: 2, valid_from: "2026-11-20", valid_to: null},
+        {id: 4, user_id: 2, class_id: 20, weekday: 5, start: "11:00", end: "11:45", lesson: 3, valid_from: null, valid_to: null},
+      ];
+      const t = sheet({schedule});
+      const b = row(t, 3), u = row(t, 2);
+      return {mondays: [1, 8, 15, 22, 29].map((d) => b.cells[d].soft), joint: b.cells[1].lessons.map((l) => l.cls),
+              wed: [b.cells[17].soft, b.cells[24].soft], soft: b.total.soft, kind: ovCellKind(b.cells[1]),
+              tracked: [u.cells[12].ahead, u.cells[19].ahead, u.cells[26].ahead],
+              todayToo: row(sheet({schedule, today: "2026-11-20"}), 2).cells[19].ahead, hours: ovMonthHours(b, "2026-11-18")}; })()""")
+    assert result["mondays"] == [1, 1, 1, 1, 1], "объединённые классы одной клетки — один урок"
+    assert result["joint"] == ["5-А + 5-Б"]
+    assert result["wed"] == [0, 1], "занятие со сроком — только с его даты"
+    assert result["soft"] == 6 and result["kind"] == "soft"
+    assert result["tracked"] == [0, 1, 1], "прошедшая пятница отмечающегося без уроков из «Отметок» — пусто"
+    assert result["todayToo"] == 1, "сегодня — тоже по расписанию, пока «Отметки» не разложили уроки"
+    assert result["hours"] == {"hours": 3, "soft": True}, "часы «на сегодня» — по прошедшим дням"
+
+
+def test_timesheet_numbers():
+    assert eval_common("[ovNum(5), ovNum(3.75), ovNum(0), ovNum(1.5)]", OVERVIEW) == ["5", "3,75", "0", "1,5"]
