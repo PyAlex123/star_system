@@ -707,6 +707,7 @@ location /stars/ {
 |---|---|
 | GET | `/api/students/{id}/qr.png?size=` — PNG, `Cache-Control: no-store`; что в нём — `qr_target()` |
 | GET | `/cards/{class_id}` — печатная страница A4 |
+| GET | `/api/schools/{id}/cards.zip` — все карточки учеников школы: архив, по PDF на класс (листы А4 по 8, ч/б 300 dpi). Администратор и руководство этой школы; учителю 403, школа без наград — 400. Рисует `backend/cards_pdf.py` (Pillow, наши woff2-шрифты; `Dockerfile` проверяет, что Pillow их читает). Кнопки — «Карточки» → «Скачать все карточки (PDF)» и «Школы» → школа → «Карточки учеников (PDF)» |
 
 **Без бота** (`settings.telegram_login = false`, галочка «QR и вход через Telegram-бота» над листами —
 меняет суперадмин): QR ведёт на `/enter?login=<логин>` (страница подставляет логин, остаётся пароль),

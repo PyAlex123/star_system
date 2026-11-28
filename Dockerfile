@@ -13,6 +13,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./backend/
 COPY static/ ./static/
 COPY app.py ./
+# Карточки в PDF рисует Pillow нашими шрифтами woff2. Не читает их — сборка остановится здесь,
+# а работающий контейнер останется прежним
+RUN python -c "from PIL import ImageFont; ImageFont.truetype('static/fonts/golos-cyrillic.woff2', 12); ImageFont.truetype('static/fonts/jetbrains-mono-latin.woff2', 12)"
 # Из scripts/ серверу нужен только сброс пароля панели; генераторы картинок — нет
 COPY scripts/reset_user_password.py ./scripts/
 

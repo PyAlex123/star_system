@@ -481,6 +481,9 @@ function renderCardsPage() {
   const host = $("cardsTiles");
   if (!host) return;
   const classes = sortedClasses(activeSchool);
+  const withKids = state.students.some((s) => classById(s.class_id)?.school_id === activeSchool);
+  $("cardsZipBtn").disabled = !withKids;
+  $("cardsZipBtn").title = withKids ? "Архив: по PDF на каждый класс, листы А4 по 8 карточек" : "В школе пока нет учеников";
   if (!classes.length) {
     host.innerHTML = `<div class="card empty">${icon("users", "ic ic-xl")}<b>В школе пока нет классов</b></div>`;
     return;
@@ -2223,6 +2226,35 @@ function anyPopOpen() {
 }
 
 /** Скачивание файла с сервера: cookie сессии уходит сама, как у обычной ссылки. */
+/** Все карточки учеников школы — архив ZIP, по PDF на класс. Собирается на сервере несколько секунд. */
+async function downloadSchoolCards(schoolId = activeSchool) {
+  const school = schoolById(schoolId);
+  const count = state.students.filter((s) => classById(s.class_id)?.school_id === schoolId).length;
+  if (!school || !count) return toast("В школе пока нет учеников — карточек нет", "error");
+  const buttons = document.querySelectorAll(".cards-zip-btn, #cardsZipBtn");
+  buttons.forEach((b) => { b.disabled = true; });
+  toast(`Готовим карточки: ${count} ${kids(count)} — архив скачается через несколько секунд`);
+  try {
+    const response = await fetch(`${BASE}/api/schools/${schoolId}/cards.zip`);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(typeof data.detail === "string" ? data.detail : "Не удалось собрать архив");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Карточки — ${school.name} — ${localToday()}.zip`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
 function downloadFile(path) {
   closeMenus();
   const link = document.createElement("a");
