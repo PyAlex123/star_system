@@ -323,7 +323,7 @@ def test_monthly_summary_once():
     result, calls = drain(teacher)
     assert result["summary"] is True
     summary = sent_to(calls, GROUP)[-1]
-    assert "Итоги: ноябрь 2026" in summary.text and "Учитель — 0.75 ч" in summary.text
+    assert "Итоги: ноябрь 2026" in summary.text and "Учитель — 1 ч" in summary.text
     (document,) = [c for c in calls if isinstance(c, SendDocument)]
     assert document.document.filename == "hours-2026-11.xlsx"
     assert drain(teacher)[0]["summary"] is False, "раз в месяц"

@@ -440,7 +440,26 @@ def test_overview_warns_about_tracked_teacher_without_lessons():
 
 # ── Отчёт и Excel ────────────────────────────────────────────────────────────
 
+def test_lesson_counts_as_hour_by_default():
+    """Правило центра: засчитанный урок — 1 час, сколько бы он ни шёл; сумма — час × ставку."""
+    morning(entry(1, end="09:50"), entry(2, start="10:00", end="10:45"))
+    checkin(now_at(MON, "08:55"))
+    video(now_at(MON, "08:56"))
+    now_at(MON, "11:00")
+    service.tick()
+    report = service.month_report(2026, 11)
+    (row,) = report["teachers"]
+    assert row["confirmed"] == 2 and row["minutes"] == 120 and row["hours"] == 2
+    assert [l["hours"] for l in report["lessons"][:2]] == [1, 1]
+    # Ручная правка часов урока по-прежнему главнее
+    first = lessons()[0]["id"]
+    service.set_hours(ADMIN, first, 1.5, "Сдвоенный")
+    assert service.month_report(2026, 11)["teachers"][0]["minutes"] == 150
+
+
 def test_month_report_and_excel():
+    with store.tx() as conn:
+        store.set_setting(conn, "lesson_as_hour", False)      # часы по длительности урока
     morning(entry(1, end="09:50"), entry(2, start="10:00", end="10:45"))
     checkin(now_at(MON, "08:55"))
     video(now_at(MON, "08:56"))

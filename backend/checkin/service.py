@@ -545,10 +545,10 @@ def _state(lesson: Dict[str, Any], now: datetime) -> str:
 
 
 def present(lesson: Dict[str, Any], checkin: Optional[Dict[str, Any]], names: Dict[int, str],
-            star_days: set, now: datetime) -> Dict[str, Any]:
+            star_days: set, now: datetime, lesson_as_hour: bool = False) -> Dict[str, Any]:
     """Урок для панели и Excel: время по Ташкенту строками, подписи по-русски."""
     flags = [f for f in (lesson.get("flag") or "").split(",") if f]
-    minutes = d.counted_minutes(lesson)
+    minutes = d.counted_minutes(lesson, lesson_as_hour)
     item = dict(_summary(lesson))
     item.update({
         "status_label": STATUS_LABELS.get(lesson["status"], lesson["status"]),
@@ -585,7 +585,8 @@ def _present_many(conn, lessons: List[Dict[str, Any]], database: Dict[str, Any],
         part = ids[chunk:chunk + 500]
         for row in conn.execute(f"SELECT * FROM checkins WHERE id IN ({', '.join('?' * len(part))})", part):
             checkins[row["id"]] = dict(row)
-    return [present(l, checkins.get(l.get("checkin_id")), names, stars, now) for l in lessons]
+    as_hour = bool(store.get_settings(conn)["lesson_as_hour"])
+    return [present(l, checkins.get(l.get("checkin_id")), names, stars, now, as_hour) for l in lessons]
 
 
 def day_view(day: date, now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -812,7 +813,8 @@ def month_report(year: int, month: int, now: Optional[datetime] = None) -> Dict[
             "SELECT * FROM planned_lessons WHERE date >= ? AND date <= ? ORDER BY starts_at, id",
             (first.isoformat(), last.isoformat())))
         items = _present_many(conn, lessons, database, now)
-    report = d.report(lessons, database.get("users", []), first, last, now, settings["grace_minutes"])
+    report = d.report(lessons, database.get("users", []), first, last, now, settings["grace_minutes"],
+                      settings["lesson_as_hour"])
     report["month"] = f"{year:04d}-{month:02d}"
     report["lessons"] = items
     return report
@@ -967,7 +969,7 @@ def teacher_cabinet(user_id: int, year: int, month: int, now: Optional[datetime]
         shown = _present_many(conn, lessons, database, now)
         shown_today = _present_many(conn, todays, database, now)
     mine = [u for u in database.get("users", []) if u["id"] == user_id]
-    report = d.report(lessons, mine, first, last, now, settings["grace_minutes"])
+    report = d.report(lessons, mine, first, last, now, settings["grace_minutes"], settings["lesson_as_hour"])
     row = report["teachers"][0] if report["teachers"] else {}
     summary = {k: int(row.get(k) or 0) for k in CABINET_SUMMARY_FIELDS}
     summary["hours"] = d.hours(summary["minutes"])
@@ -992,7 +994,8 @@ def month_for(user_id: int, now: Optional[datetime] = None) -> Dict[str, Any]:
         lessons = store.rows(conn.execute(
             "SELECT * FROM planned_lessons WHERE user_id = ? AND date >= ? AND date <= ?",
             (user_id, first.isoformat(), last.isoformat())))
-    report = d.report(lessons, database.get("users", []), first, last, now, settings["grace_minutes"])
+    report = d.report(lessons, database.get("users", []), first, last, now, settings["grace_minutes"],
+                      settings["lesson_as_hour"])
     row = report["teachers"][0] if report["teachers"] else {
         "planned": 0, "confirmed": 0, "late": 0, "pending": 0, "minutes": 0, "hours": 0.0}
     return {"year": today.year, "month": today.month, **{k: row[k] for k in

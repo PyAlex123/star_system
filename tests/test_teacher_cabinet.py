@@ -33,7 +33,7 @@ def test_cabinet_shows_own_lessons_hours_and_lateness(teacher):
     today = data["today_lessons"][0]
     assert today["state"] == "late" and today["late_minutes"] == 7 and today["checkin_at"] == "09:07"
     assert data["summary"]["late"] == 1 and data["summary"]["late_minutes"] == 7
-    assert data["summary"]["confirmed"] == 1 and data["summary"]["hours"] == 0.75
+    assert data["summary"]["confirmed"] == 1 and data["summary"]["hours"] == 1, "урок = час"
 
     text = json.dumps(data, ensure_ascii=False)
     for secret in ("90000", "rate", "money", "сум"):
