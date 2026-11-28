@@ -14,8 +14,8 @@ from .bot.bot import start_bot, stop_bot
 from .bot import bot as bot_module
 from .checkin import scheduler as checkin_scheduler, store as checkin_store
 from .monitoring import store as monitoring_store
-from .routers import (auth, cards, checkin, excel, lessons, m_public, me, monitoring, orders, prizes, schedule,
-                      schools, settings, stats, students, telegram, users)
+from .routers import (auth, cards, chats, checkin, desk, excel, lessons, m_public, me, monitoring, orders,
+                      plans, prizes, schedule, schools, settings, stats, students, telegram, users)
 from .security import panel_user, require_superadmin_page, require_teacher_page
 
 logging.basicConfig(
@@ -50,7 +50,7 @@ def _startup_banner() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    for directory in (config.AVATARS_UPLOAD_DIR, config.PRIZES_UPLOAD_DIR):
+    for directory in (config.AVATARS_UPLOAD_DIR, config.PRIZES_UPLOAD_DIR, config.CHAT_UPLOAD_DIR):
         directory.mkdir(parents=True, exist_ok=True)
     _startup_banner()
     checkin_store.restore_if_missing()
@@ -221,6 +221,9 @@ app.include_router(excel.router)
 app.include_router(checkin.router)
 app.include_router(checkin.my_router)
 app.include_router(monitoring.router)
+app.include_router(desk.router)
+app.include_router(plans.router)
+app.include_router(chats.router)
 app.include_router(monitoring.pages)
 app.include_router(m_public.router)
 app.include_router(telegram.router)

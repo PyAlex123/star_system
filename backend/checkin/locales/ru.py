@@ -108,4 +108,18 @@ TEXTS = {
     "admin_bound": "Telegram привязан, {name}. Вы — администратор отметок: добавьте этого бота в закрытую "
                    "группу «Отметки» и отправьте там команду /setchat. Туда будут приходить отметки "
                    "и карточки уроков с кнопками.",
+    # «Задачи» в панели (MDs/08-teacher-desk.md, этап 4): уведомления через общую очередь
+    "desk_task_new": "📋 Новая задача от {author}: «{title}». Срок: {due}.",
+    "desk_request_new": "🙋 Новая просьба от {author}: «{title}». Ответить можно в панели, раздел «Задачи».",
+    "desk_request_reply": "💬 Ваша просьба «{title}»: {status}.{reply}",
+    "desk_task_done": "✅ {who} выполнил(а) задачу «{title}».{comment}",
+    "desk_no_due": "без срока",
+    "desk_status_in_work": "взята в работу",
+    "desk_status_done": "выполнена",
+    "desk_status_declined": "отклонена",
+    "desk_reply": "\nОтвет: {text}",
+    "desk_comment": "\nКомментарий: {text}",
+    # Чаты сотрудников (этап 6): личное сообщение, пока человека нет в панели
+    "chat_direct": "💬 {author}: {text}",
+    "chat_image": "📷 картинка",
 }

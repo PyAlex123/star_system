@@ -20,7 +20,8 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters
 
-from .. import config, excel
+from .. import config, db, excel
+from ..desk import store as desk_store
 from . import clock, service
 from .locales import lang_of, month_title, t
 
@@ -264,6 +265,35 @@ async def _send_summary(bot: Bot, chat_id: int) -> bool:
     return True
 
 
+DESK_MAX_AGE_SEC = 12 * 3600        # «Задачи»: старше — не шлём, как карточки уроков
+
+
+async def _send_desk(bot: Bot) -> int:
+    """«Задачи и просьбы»: сообщения из очереди data/desk.sqlite3 — каждое с кнопкой «Открыть панель».
+    Текст и язык записаны при постановке в очередь; Telegram сотрудника проверяем ещё раз."""
+    from .handlers import panel_markup        # handlers импортирует бота — не тянем его при загрузке модуля
+    items = await _to_thread(desk_store.pending, DESK_MAX_AGE_SEC)
+    if not items:
+        return 0
+    users = {u["id"]: u for u in (await _to_thread(db.load_db)).get("users", [])}
+    sent = 0
+    for item in items:
+        person = users.get(item["user_id"])
+        if not person or not person.get("tg_id") or person.get("tg_blocked_at"):
+            await _to_thread(desk_store.mark_sent, item["id"], "skipped")
+            continue
+        try:
+            await bot.send_message(person["tg_id"], item["text"], reply_markup=panel_markup(item["lang"]))
+        except TelegramForbiddenError:
+            await _to_thread(service.mark_blocked_by_user_id, person["id"])
+            await _to_thread(desk_store.mark_sent, item["id"], "failed")
+            continue
+        await _to_thread(desk_store.mark_sent, item["id"], "sent")
+        sent += 1
+        await asyncio.sleep(SEND_PAUSE_SEC)
+    return sent
+
+
 async def drain(bot: Optional[Bot]) -> Dict[str, Any]:
     """Отправить всё, что накопилось. Без бота — ничего: очередь подождёт (и устареет)."""
     if bot is None:
@@ -271,11 +301,12 @@ async def drain(bot: Optional[Bot]) -> Dict[str, Any]:
     async with _lock():
         box = await _to_thread(service.outbox)
         chat_id = box["chat_id"]
-        result = {"reports": 0, "notifications": 0, "closed": 0, "summary": False}
+        result = {"reports": 0, "notifications": 0, "closed": 0, "summary": False, "desk": 0}
         try:
             # Сначала личные напоминания — они не зависят от группы
             personal = [i for i in box["notifications"] if i["note"]["kind"] != "review"]
             result["notifications"] += await _send_notifications(bot, chat_id, personal)
+            result["desk"] = await _send_desk(bot)
             if chat_id:
                 try:
                     result["reports"] = await _send_reports(bot, chat_id, box["reports"])

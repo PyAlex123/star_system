@@ -1,4 +1,4 @@
-"""Панель учителя: начисление звёзд за урок и списание при выдаче приза."""
+"""Панель учителя: урок (звёзды и посещаемость) и списание при выдаче приза."""
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends
@@ -53,6 +53,11 @@ def complete_lesson(payload: schemas.LessonComplete, user: Dict[str, Any] = Depe
     ids = [a.student_id for a in payload.awards]
     if len(ids) != len(set(ids)):
         raise bad_request("Ученик указан в уроке дважды")
+    marked = [m.student_id for m in payload.attendance]
+    if len(marked) != len(set(marked)):
+        raise bad_request("Ученик отмечен в уроке дважды")
+    marks = {m.student_id: m.status for m in payload.attendance}
+    given = {a.student_id: a.stars for a in payload.awards if a.stars > 0}
 
     class_ids = list(dict.fromkeys([payload.class_id, *(payload.class_ids or [])]))
 
@@ -60,10 +65,24 @@ def complete_lesson(payload: schemas.LessonComplete, user: Dict[str, Any] = Depe
         classes = [class_or_404(database, class_id, user, need=TEACH) for class_id in class_ids]
         if len({c["school_id"] for c in classes}) > 1:
             raise bad_request("Общий урок — только для классов одной школы")
-        rewards_or_400(database, classes[0]["school_id"])
+        # Школа без системы наград: урок отмечается только посещаемостью
+        if total_stars and not db.rewards_on(db.find_school(database, classes[0]["school_id"])):
+            raise bad_request("В этой школе система наград выключена — звёзд здесь нет, "
+                              "урок отмечается только посещаемостью")
         joint = len(classes) > 1
         title = " + ".join(c["name"] for c in classes)
         in_lesson = {c["id"] for c in classes}
+
+        # Посещаемость: только ученики этого урока; кого не было — без звёзд
+        attendance: Dict[int, Dict[str, str]] = {c["id"]: {} for c in classes}
+        for student_id, status in marks.items():
+            student = db.find_student(database, student_id)
+            if not student or student.get("class_id") not in in_lesson:
+                raise bad_request(f"{student['name'] if student else 'Этот ученик'} учится не в "
+                                  f"{'классах' if joint else 'классе'} {title}")
+            if status in ABSENT and given.get(student_id):
+                raise bad_request(f"{student['name']} отмечен(а) как отсутствующий — звёзды поставить нельзя")
+            attendance[student["class_id"]][str(student_id)] = status
 
         # Сначала проверяем всех, потом начисляем: урок либо проходит целиком, либо никак
         students = []
@@ -116,6 +135,7 @@ def complete_lesson(payload: schemas.LessonComplete, user: Dict[str, Any] = Depe
                 "students_rewarded": len(mine),
                 "awards": {str(student["id"]): stars for student, stars in mine},
                 "undone": {},
+                "attendance": attendance[cls["id"]],
             }
             if joint:
                 record["group"] = records[0]["id"] if records else record["id"]
@@ -125,6 +145,38 @@ def complete_lesson(payload: schemas.LessonComplete, user: Dict[str, Any] = Depe
         return len(students)
 
     return {"ok": True, "students_rewarded": db.transaction(_apply)}
+
+
+# Отметки, при которых звёзд за урок нет: не был, уважительная причина
+ABSENT = ("absent", "excused")
+
+
+@router.put("/lessons/{lesson_id}/attendance")
+def set_attendance(lesson_id: int, payload: schemas.AttendanceUpdate,
+                   user: Dict[str, Any] = Depends(require_teacher)):
+    """Поправить отметку после урока (раздел «Уроки»). status = null — ученик был.
+    «Не был» и «уважительная» — только если звёзд за этот урок у ученика нет."""
+    def _apply(database: Dict[str, Any]):
+        lesson = _lesson_or_404(database, lesson_id, user, stars=False)
+        student = db.find_student(database, payload.student_id)
+        if not student or student.get("class_id") != lesson.get("class_id"):
+            raise bad_request("Этот ученик не из класса урока")
+        key = str(student["id"])
+        marks = lesson.setdefault("attendance", {})
+        if payload.status in ABSENT and (lesson.get("awards") or {}).get(key):
+            raise bad_request("Сначала отмените звёзды за этот урок")
+        if marks.get(key) == payload.status:
+            return db.NO_SAVE
+        if payload.status:
+            marks[key] = payload.status
+        else:
+            marks.pop(key, None)
+        return dict(marks)
+
+    result = db.transaction(_apply)
+    if result is db.NO_SAVE:
+        return {"ok": True, "unchanged": True}
+    return {"ok": True, "attendance": result}
 
 
 @router.post("/students/deduct")
@@ -160,11 +212,16 @@ def deduct_stars(payload: schemas.DeductRequest, user: Dict[str, Any] = Depends(
 
 # ── Отмена ошибочного начисления ──────────────────────────────────────────────
 
-def _lesson_or_404(database: Dict[str, Any], lesson_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
+def _lesson_or_404(database: Dict[str, Any], lesson_id: int, user: Dict[str, Any],
+                   stars: bool = True) -> Dict[str, Any]:
+    """Урок, который можно править. stars=False — для посещаемости: она есть и в школе
+    без наград, и у старых уроков без раскладки звёзд."""
     lesson = next((x for x in database.get("lessons", []) if x.get("id") == lesson_id), None)
     if not lesson:
         raise not_found("Урок не найден")
     cls = class_or_404(database, lesson.get("class_id"), user, need=TEACH)   # чужой урок — как несуществующий
+    if not stars:
+        return lesson
     rewards_or_400(database, cls["school_id"])
     if "awards" not in lesson:
         raise bad_request("Этот урок проведён до обновления: в нём не записано, кому сколько "

@@ -55,6 +55,8 @@ function renderStats() {
       <div class="tile"><span>Уроков со звёздами</span><b>${fmt(t.lessons)}</b><small>${t.planned
         ? `по расписанию: ${t.held} из ${t.planned}` : "расписание не заполнено"}</small></div>
       <div class="tile"><span>Заходили в кабинет</span><b>${fmt(t.seen)}</b><small>учеников ${periodWord()}</small></div>
+      <div class="tile"><span>Посещаемость</span><b>${t.attendance === null || t.attendance === undefined ? "—" : `${t.attendance}%`}</b>
+        <small>${t.attendance === null || t.attendance === undefined ? "уроков не было" : `на уроках ${periodWord()}`}</small></div>
     </div>
 
     <section class="card stat-card">
@@ -112,12 +114,14 @@ function classTable(classes) {
     return `${head}<div class="st-row">
       <button class="link" onclick="openStatsClass(${c.id})">${escapeHtml(c.name)}</button>
       <span class="r num">${c.students}</span><span class="r num">${fmt(c.stars)}</span>
-      <span class="r num">${c.avg}</span><span class="r num">${lessons}</span><span class="r num">${plan}</span></div>`;
+      <span class="r num">${c.avg}</span><span class="r num">${lessons}</span><span class="r num">${plan}</span>
+      <span class="r num" title="${c.missed ? `пропусков: ${c.missed}` : ""}">${c.attendance === null || c.attendance === undefined ? "—" : `${c.attendance}%`}</span></div>`;
   }).join("");
   return `<div class="st-table cls">
     <div class="st-row st-headrow"><span>Класс</span><span class="r">Учеников</span><span class="r">Звёзд</span>
       <span class="r" title="Звёзд в среднем на ученика">В среднем</span><span class="r">Уроков</span>
-      <span class="r" title="Проведено уроков из запланированных по расписанию">План</span></div>${rows}</div>`;
+      <span class="r" title="Проведено уроков из запланированных по расписанию">План</span>
+      <span class="r" title="Доля уроков, на которых ученики были (опоздавшие — были)">Посещ.</span></div>${rows}</div>`;
 }
 
 function idleList(students) {

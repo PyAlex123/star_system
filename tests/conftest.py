@@ -54,8 +54,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 from backend import config, db, passwords, ratelimit  # noqa: E402
 from backend.checkin import clock as checkin_clock, store as checkin_store  # noqa: E402
 from backend.main import app  # noqa: E402
+from backend.desk import store as desk_store  # noqa: E402
 from backend.monitoring import store as monitoring_store  # noqa: E402
-from backend.routers import m_public  # noqa: E402
+from backend.routers import chats as chat_routes, m_public  # noqa: E402
 
 # Боевые 120 000 итераций делают каждый тест на полсекунды дольше.
 # Проверка хеша читает число итераций из самой записи, поэтому совместимость
@@ -71,7 +72,7 @@ def fresh_state():
     if config.DB_FILE.exists():
         config.DB_FILE.unlink()
     shutil.rmtree(config.UPLOADS_DIR, ignore_errors=True)
-    for directory in (config.AVATARS_UPLOAD_DIR, config.PRIZES_UPLOAD_DIR):
+    for directory in (config.AVATARS_UPLOAD_DIR, config.PRIZES_UPLOAD_DIR, config.CHAT_UPLOAD_DIR):
         directory.mkdir(parents=True, exist_ok=True)
     ratelimit._failures.clear()
     checkin_store.reset_for_tests()
@@ -80,7 +81,12 @@ def fresh_state():
     for suffix in ("", "-wal", "-shm"):
         Path(f"{monitoring_store.db_file()}{suffix}").unlink(missing_ok=True)
     monitoring_store.forget()
+    # «Задачи и просьбы»: своя SQLite — тоже чистая
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{desk_store.db_file()}{suffix}").unlink(missing_ok=True)
+    desk_store.forget()
     m_public._roster.update(stamp=None, by_class={})
+    chat_routes._seen.clear()           # «кто сейчас в панели» для сообщений в Telegram
     yield
     checkin_clock.freeze(None)
 

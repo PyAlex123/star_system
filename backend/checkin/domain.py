@@ -150,6 +150,22 @@ def _matches(exception: Dict[str, Any], entry_id: int, user_ids: Iterable[Option
     return True
 
 
+def cancelled_by_calendar(entry: Dict[str, Any], day: date, school_id: int,
+                          exceptions: Iterable[Dict[str, Any]]) -> bool:
+    """Снят ли урок занятия в этот день праздником или отменой — по тем же правилам, что и в сверке
+    (_expected_one): отмена касается и исходного преподавателя, и заменяющего. Замена урок не снимает.
+    Для плана занятий (stats.plan_status): там не важно, отмечается ли преподаватель в боте."""
+    original = entry.get("user_id")
+    rules = sorted((e for e in exceptions if _covers(e, day)), key=_id)
+    teacher = original
+    substitutes = [e for e in rules if e.get("kind") == SUBSTITUTE and e.get("substitute_user_id")
+                   and _matches(e, entry.get("id"), [original], school_id)]
+    if substitutes:
+        teacher = substitutes[-1]["substitute_user_id"]
+    return any(e.get("kind") in (HOLIDAY, CANCEL) and _matches(e, entry.get("id"), [original, teacher], school_id)
+               for e in rules)
+
+
 def _valid_clock(value: Any) -> bool:
     try:
         datetime.strptime(str(value), "%H:%M")

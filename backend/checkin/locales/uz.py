@@ -106,4 +106,18 @@ TEXTS = {
     "admin_bound": "Telegram bogʻlandi, {name}. Siz davomat administratorisiz: bu botni yopiq «Отметки» "
                    "guruhiga qoʻshing va u yerda /setchat buyrugʻini yuboring. U yerga belgilar va "
                    "tugmali dars kartochkalari keladi.",
+    # «Vazifalar» paneli: umumiy navbat orqali xabarlar
+    "desk_task_new": "📋 {author}dan yangi vazifa: «{title}». Muddat: {due}.",
+    "desk_request_new": "🙋 {author}dan yangi so‘rov: «{title}». Javobni panelning «Vazifalar» bo‘limida berish mumkin.",
+    "desk_request_reply": "💬 «{title}» so‘rovingiz: {status}.{reply}",
+    "desk_task_done": "✅ {who} «{title}» vazifasini bajardi.{comment}",
+    "desk_no_due": "muddatsiz",
+    "desk_status_in_work": "ishga olindi",
+    "desk_status_done": "bajarildi",
+    "desk_status_declined": "rad etildi",
+    "desk_reply": "\nJavob: {text}",
+    "desk_comment": "\nIzoh: {text}",
+    # Xodimlar chatlari (6-bosqich): shaxsiy xabar, inson panelda bo'lmaganda
+    "chat_direct": "💬 {author}: {text}",
+    "chat_image": "📷 rasm",
 }

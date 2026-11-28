@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends
 
 from .. import db, images, schemas
 from .. import themes
+from ..desk import store as desk_store
 from ..monitoring import store as monitoring_store
 from ..security import require_panel, require_superadmin, require_teacher
-from .common import TEACH, bad_request, class_or_404, clean_name, drop_photos, not_found, school_or_404
+from .common import (TEACH, bad_request, class_or_404, clean_name, clean_phone, drop_photos, not_found,
+                     school_or_404)
 
 router = APIRouter(prefix="/api", tags=["schools"], dependencies=[Depends(require_teacher)])
 # Оформление школы меняет и администрация школы — у неё нет прав «учителя» на остальное
@@ -128,6 +130,7 @@ def delete_school(school_id: int):
         database["lessons"] = [lesson for lesson in database["lessons"]
                                if lesson.get("class_id") not in class_ids]
         database["schedule"] = [e for e in database.get("schedule", []) if e.get("class_id") not in class_ids]
+        db.drop_plans_of(database, class_ids)
         database["schedule_log"] = [r for r in database.get("schedule_log", []) if r.get("school_id") != school_id]
         database["schools"] = [s for s in database["schools"] if s["id"] != school_id]
         db.drop_school_posts(database, school_id)
@@ -136,6 +139,8 @@ def delete_school(school_id: int):
     db.transaction(_apply)
     drop_photos(removed.get("photos"))
     monitoring_store.drop_school(school_id)
+    desk_store.unlink(school_id=school_id)        # задачи остаются, ссылка на школу обнуляется
+    drop_photos(desk_store.drop_school_chat(school_id))   # группа школы — с сообщениями и картинками
     return {"ok": True}
 
 
@@ -149,7 +154,8 @@ def add_class(item: schemas.ClassCreate, user: Dict[str, Any] = Depends(require_
         school_or_404(database, item.school_id, user, need=TEACH)
         if db.find_class_by_name(database, item.school_id, name):
             raise bad_request("В этой школе такой класс уже есть")
-        cls = {"id": db.next_id(database["classes"]), "school_id": item.school_id, "name": name}
+        cls = {"id": db.next_id(database["classes"]), "school_id": item.school_id, "name": name,
+               **db.CLASS_PROFILE_DEFAULTS}
         database["classes"].append(cls)
         return cls
 
@@ -173,7 +179,8 @@ def add_classes(item: schemas.ClassBulkCreate, user: Dict[str, Any] = Depends(re
         for name in names:
             if db.find_class_by_name(database, item.school_id, name):
                 continue
-            cls = {"id": db.next_id(database["classes"]), "school_id": item.school_id, "name": name}
+            cls = {"id": db.next_id(database["classes"]), "school_id": item.school_id, "name": name,
+                   **db.CLASS_PROFILE_DEFAULTS}
             database["classes"].append(cls)
             created.append(cls)
         return created if created else db.NO_SAVE
@@ -186,9 +193,18 @@ def add_classes(item: schemas.ClassBulkCreate, user: Dict[str, Any] = Depends(re
 @router.patch("/classes/{class_id}")
 def update_class(class_id: int, item: schemas.ClassUpdate,
                  user: Dict[str, Any] = Depends(require_teacher)):
-    """Переименовать класс или перенести его в другую школу (из своих)."""
+    """Переименовать класс, перенести его в другую школу (из своих), задать кабинет
+    и классного руководителя (учитель школы — для связи, в систему он не входит)."""
+    head_phone = clean_phone(item.head_phone) if item.head_phone is not None else None
+
     def _apply(database: Dict[str, Any]):
         cls = class_or_404(database, class_id, user, need=TEACH)
+        if item.room is not None:
+            cls["room"] = item.room.strip()
+        if item.head_name is not None:
+            cls["head_name"] = " ".join(item.head_name.split())
+        if head_phone is not None:
+            cls["head_phone"] = head_phone
 
         if item.school_id is not None:
             school_or_404(database, item.school_id, user, need=TEACH)
@@ -217,6 +233,7 @@ def clear_class(class_id: int, user: Dict[str, Any] = Depends(require_teacher)):
         if not gone:
             return db.NO_SAVE
         removed["photos"] = [images.avatar_upload_url(s) for s in gone]
+        removed["ids"] = [s["id"] for s in gone]
         db.drop_orders_of(database, [s["id"] for s in gone])
         database["students"] = [s for s in database["students"] if s.get("class_id") != class_id]
         return len(gone)
@@ -225,6 +242,7 @@ def clear_class(class_id: int, user: Dict[str, Any] = Depends(require_teacher)):
     if result is db.NO_SAVE:
         return {"ok": True, "removed": 0}
     drop_photos(removed["photos"])
+    desk_store.unlink(student_ids=removed.get("ids", []))
     return {"ok": True, "removed": result}
 
 
@@ -239,13 +257,17 @@ def delete_class(class_id: int, user: Dict[str, Any] = Depends(require_teacher))
         class_or_404(database, class_id, user, need=TEACH)
         removed["photos"] = [images.avatar_upload_url(s) for s in database["students"]
                              if s.get("class_id") == class_id]
+        removed["ids"] = [s["id"] for s in database["students"] if s.get("class_id") == class_id]
         db.drop_orders_of(database, [s["id"] for s in database["students"] if s.get("class_id") == class_id])
         database["students"] = [s for s in database["students"]
                                 if s.get("class_id") != class_id]
         database["classes"] = [c for c in database["classes"] if c["id"] != class_id]
         database["schedule"] = [e for e in database.get("schedule", []) if e.get("class_id") != class_id]
+        db.drop_plans_of(database, [class_id])
         return None
 
     db.transaction(_apply)
     drop_photos(removed.get("photos"))
+    if "ids" in removed:
+        desk_store.unlink(class_ids=[class_id], student_ids=removed["ids"])
     return {"ok": True}

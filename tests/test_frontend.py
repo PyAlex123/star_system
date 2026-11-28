@@ -343,6 +343,102 @@ def test_initials():
     assert eval_common('initials("— Учитель")') == "У", "знаки без букв пропускаются"
 
 
+# ── «Главная»: рабочий стол учителя (static/js/home.js) ──────────────────────
+
+HOME = ("schedule.js", "checkin.js", "checkin-page.js", "bell.js", "home.js")
+# Занятие расписания и запись урока; 23.11.2026 — понедельник, 26.11 — четверг
+HOME_DATA = """
+const E = (id, c, wd, s, e, x = {}) => ({id, class_id: c, weekday: wd, start: s, end: e, lesson: null, room: "",
+  user_id: 2, created_at: "2026-09-01", valid_from: null, valid_to: null, ...x});
+const L = (id, c, date, x = {}) => ({id, class_id: c, date, user_id: 2, total_stars: 5, ...x});
+const occ = (entries, lessons, to = "2026-11-30") => homeOccurrences(entries, lessons, "2026-10-26", to);
+"""
+
+
+def home(body):
+    return eval_common(f"(() => {{ {HOME_DATA} {body} }})()", HOME)
+
+
+def test_home_missed_lessons():
+    """Не отмечены: прошедшие уроки без записи. Общий урок двух классов — одна строка;
+    занятие, внесённое в среду, не «пропущено» раньше; сегодняшний — только когда закончился."""
+    rows = home("""
+      const entries = [E(1, 1, 1, "08:00", "08:45", {lesson: 1}), E(2, 2, 1, "08:00", "08:45", {lesson: 1}),
+                       E(3, 3, 3, "10:00", "10:45", {created_at: "2026-11-25"}),
+                       E(4, 1, 4, "09:00", "09:45"), E(5, 2, 4, "14:00", "14:45")];
+      return missedLessons(occ(entries, []), "2026-11-26", 12 * 60).map((o) => [o.date, o.start, o.classIds]);""")
+    assert rows == [
+        ["2026-11-26", "09:00", [1]],           # сегодня закончился; 14:00 ещё впереди
+        ["2026-11-25", "10:00", [3]],           # внесли 25.11 — 18.11 не «пропущено»
+        ["2026-11-23", "08:00", [1, 2]],        # общий урок — одна строка
+        ["2026-11-19", "14:00", [2]],
+        ["2026-11-19", "09:00", [1]],
+        ["2026-11-16", "08:00", [1, 2]],
+    ]
+
+
+def test_home_missed_window_validity_and_marks():
+    rows = home("""
+      const entries = [E(1, 1, 2, "11:00", "11:45", {valid_to: "2026-11-20"}), E(2, 2, 4, "09:00", "09:45")];
+      return missedLessons(occ(entries, []), "2026-11-26", 12 * 60).map((o) => o.date);""")
+    assert rows == ["2026-11-26", "2026-11-19", "2026-11-17"], "14 дней (12.11 — уже нет), срок «по» 20.11"
+    joint = """const entries = [E(1, 1, 1, "08:00", "08:45", {lesson: 1}), E(2, 2, 1, "08:00", "08:45", {lesson: 1})];
+               const day = (lessons) => missedLessons(occ(entries, lessons, "2026-11-23"), "2026-11-23", 600)
+                 .map((o) => o.date);"""
+    assert home(joint + 'return day([L(1, 1, "2026-11-23")]);')[0] == "2026-11-23", "отмечен один класс из двух"
+    assert "2026-11-23" not in home(joint + 'return day([L(1, 1, "2026-11-23"), L(2, 2, "2026-11-23")]);')
+
+
+def test_home_week_progress():
+    """X из Y — с понедельника по сейчас; разница — с прошлой неделей к тому же дню и часу."""
+    body = """
+      const entries = [E(1, 1, 1, "08:00", "08:45"), E(2, 1, 3, "08:00", "08:45"),
+                       E(3, 1, 4, "09:00", "09:45"), E(4, 1, 5, "09:00", "09:45")];
+      const lessons = [L(1, 1, "2026-11-23"), L(2, 1, "2026-11-16"), L(3, 1, "2026-11-18")];
+      return weekProgress(occ(entries, lessons), "2026-11-26", MINUTES);"""
+    assert home(body.replace("MINUTES", "9 * 60")) == {"done": 1, "due": 2, "prevDone": 2, "prevDue": 2, "delta": -1}
+    assert home(body.replace("MINUTES", "10 * 60"))["due"] == 3, "урок четверга закончился — уже считается"
+
+
+def test_home_mark_streak():
+    """Серия: учебные дни подряд, где отмечено всё; выходные не прерывают; сегодня не обрывает."""
+    body = """
+      const entries = [E(1, 1, 1, "08:00", "08:45"), E(2, 1, 3, "08:00", "08:45"), E(3, 1, 5, "08:00", "08:45")];
+      const lessons = [MARKED].map((d, i) => L(i + 1, 1, d));
+      return markStreak(occ(entries, lessons, "2026-11-25"), "2026-11-25");"""
+    week = '"2026-11-23", "2026-11-20", "2026-11-18"'
+    assert home(body.replace("MARKED", week)) == 3, "среда ещё идёт — не обрывает; 16.11 не отмечен — обрыв"
+    assert home(body.replace("MARKED", week + ', "2026-11-25"')) == 4, "сегодня отмечено всё — засчитан"
+    assert home(body.replace("MARKED", '"2026-11-23", "2026-11-18"')) == 1, "пятница 20.11 не отмечена"
+    assert home(body.replace("MARKED", "")) == 0
+
+
+def test_home_activity_grid():
+    """Колонки — недели с понедельника; подпись месяца у недели с 1-м числом, в том числе через год;
+    будущие дни; общий урок — один; ступени от самого насыщенного дня."""
+    grid = home("""
+      const lessons = [L(10, 1, "2027-01-05", {group: 10}), L(11, 2, "2027-01-05", {group: 10}),
+                       L(12, 1, "2027-01-05"), L(13, 1, "2026-12-01"), L(14, 1, "2026-11-29"), L(15, 1, "2027-01-08")];
+      const g = activityGrid(lessons, "2027-01-06", 6);
+      const day = (iso) => g.columns.flatMap((c) => c.days).find((d) => d.date === iso);
+      return {mondays: g.columns.map((c) => c.monday), months: g.columns.map((c) => c.month),
+              future: g.columns[5].days.map((d) => d.future), jan5: day("2027-01-05"), dec1: day("2026-12-01"),
+              jan8: day("2027-01-08"), total: g.total, max: g.max};""")
+    assert grid["mondays"] == ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04"]
+    assert grid["months"] == ["2026-12", None, None, None, "2027-01", None]
+    assert grid["future"] == [False, False, False, True, True, True, True]
+    assert (grid["jan5"]["count"], grid["jan5"]["level"]) == (2, 4), "общий урок двух классов — один урок"
+    assert (grid["dec1"]["count"], grid["dec1"]["level"]) == (1, 2)
+    assert grid["jan8"]["count"] == 0, "будущий день пустой"
+    assert (grid["total"], grid["max"]) == (3, 2), "29.11 — до начала сетки"
+
+
+def test_next_school_day():
+    assert home('return [nextSchoolDay("2026-11-27", 5), nextSchoolDay("2026-11-27", 6), '
+                'nextSchoolDay("2026-11-28", 6), nextSchoolDay("2026-11-25", 5), nextSchoolDay("2026-11-27")];') == \
+        ["2026-11-30", "2026-11-28", "2026-11-30", "2026-11-26", "2026-11-30"]
+
+
 def test_popups_start_from_top_on_wide_screens():
     """Меню разделов на широком экране — колонка слева во всю высоту. Её нижний край — низ экрана:
     если принять его за «верх», окошки клеток расписания и меню «⋯» уезжают за экран."""
@@ -461,3 +557,223 @@ def test_timesheet_schedule_for_untracked_and_future():
 
 def test_timesheet_numbers():
     assert eval_common("[ovNum(5), ovNum(3.75), ovNum(0), ovNum(1.5)]", OVERVIEW) == ["5", "3,75", "0", "1,5"]
+
+
+def test_tel_href():
+    """Ссылка для звонка — цифры и ведущий «+»; текст телефона остаётся как ввели."""
+    assert eval_common('[telHref("+998 (90) 123-45-67"), telHref("90 123 45 67"), telHref(""), telHref("доб.")]') == \
+        ["tel:+998901234567", "tel:901234567", "", ""]
+    link = eval_common('phoneLink("+998 90 <b>1</b>", "x")')
+    assert link.startswith('<a class="x" href="tel:+998901">') and "<b>" not in link, "текст экранируется"
+
+
+# ── Посещаемость (static/js/attendance.js) ───────────────────────────────────
+
+ATT = ("attendance.js",)
+
+
+def test_mark_draft_drops_stars_for_absent_and_excused():
+    """Н и У снимают звёзды ученика из черновика урока, О — нет; повторное нажатие снимает отметку."""
+    step = eval_common("""(() => {
+      let s = { draft: {101: 3, 102: 2, 103: 1}, marks: {} };
+      const out = [];
+      s = toggleMark(s.draft, s.marks, 101, "absent"); out.push(s);
+      s = toggleMark(s.draft, s.marks, 102, "late"); out.push(s);
+      s = toggleMark(s.draft, s.marks, 103, "excused"); out.push(s);
+      s = toggleMark(s.draft, s.marks, 102, "late"); out.push(s);
+      s = toggleMark(s.draft, s.marks, 101, "late"); out.push(s);
+      return out;
+    })()""", ATT)
+    assert step[0] == {"draft": {"102": 2, "103": 1}, "marks": {"101": "absent"}}
+    assert step[1]["draft"] == {"102": 2, "103": 1}, "опоздавшему звёзды можно"
+    assert step[2] == {"draft": {"102": 2}, "marks": {"101": "absent", "102": "late", "103": "excused"}}
+    assert step[3]["marks"] == {"101": "absent", "103": "excused"}, "повторное нажатие — снять"
+    assert step[4]["marks"]["101"] == "late", "другая отметка заменяет прежнюю"
+
+
+def test_marks_counts_and_text():
+    marks = '{101: "absent", 102: "absent", 103: "late", 104: "excused"}'
+    assert eval_common(f"countMarks({marks})", ATT) == {"absent": 2, "late": 1, "excused": 1}
+    assert eval_common(f"countMarks({marks}, [101, 103])", ATT) == {"absent": 1, "late": 1, "excused": 0}
+    assert eval_common(f"marksText(countMarks({marks}))", ATT) == "не было 2 · опоздал 1 · уважительная 1"
+    assert eval_common("marksText(countMarks({}))", ATT) == ""
+
+
+def test_student_attendance_like_server():
+    lessons = ('[{class_id: 1, date: "2026-11-02", attendance: {101: "absent"}},'
+               ' {class_id: 1, date: "2026-11-09", attendance: {101: "late", 102: "excused"}},'
+               ' {class_id: 1, date: "2026-11-16", attendance: {}},'
+               ' {class_id: 2, date: "2026-11-16", attendance: {101: "absent"}}]')
+    got = eval_common(f"studentAttendance({lessons}, {{id: 101, class_id: 1}})", ATT)
+    assert got == {"lessons": 3, "absent": 1, "late": 1, "excused": 0, "missed": 1, "rate": 67}
+    within = eval_common(f'studentAttendance({lessons}, {{id: 101, class_id: 1}}, "2026-11-09", "2026-11-16")', ATT)
+    assert (within["lessons"], within["rate"]) == (2, 100)
+    assert eval_common(f'studentAttendance({lessons}, {{id: 101, class_id: 1}}, "2026-12-01").rate', ATT) is None
+    # Средняя по урокам: 2 урока в классе из 4 учеников — 8 мест, не было 2 (Н и У), опоздание — был
+    rate = eval_common(f"averageAttendance({lessons}.slice(0, 2), {{1: 4}})", ATT)
+    assert rate == 75
+    assert eval_common("averageAttendance([], {1: 4})", ATT) is None
+
+
+def test_mark_buttons_escape_name():
+    html = eval_common('markButtons(7, "late", "setLessonMark", "<b>Иван</b>", "12, ")', ATT)
+    assert "<b>" not in html and 'onclick="setLessonMark(12, 7, \'absent\')"' in html
+    assert html.count('aria-pressed="true"') == 1
+
+
+# ── «Задачи» (static/js/desk.js) ─────────────────────────────────────────────
+
+DESK = ("desk.js",)
+
+
+@pytest.mark.parametrize("due,now,text,late", [
+    (None, "2026-11-26T11:00", "без срока", False),
+    ("2026-11-26T15:00", "2026-11-26T11:00", "сегодня до 15:00", False),
+    ("2026-11-26T23:59", "2026-11-26T11:00", "сегодня", False),
+    ("2026-11-27T09:00", "2026-11-26T11:00", "завтра до 09:00", False),
+    ("2026-11-30T15:00", "2026-11-26T11:00", "до 30.11, 15:00", False),
+    ("2026-12-01T23:59", "2026-11-26T11:00", "до 01.12", False),
+    ("2027-01-05T10:00", "2026-11-26T11:00", "до 05.01.2027, 10:00", False),
+    ("2026-11-26T10:30", "2026-11-26T11:00", "просрочено с 10:30", True),
+    ("2026-11-26T11:00", "2026-11-26T11:00", "просрочено с 11:00", True),
+    ("2026-11-24T15:00", "2026-11-26T11:00", "просрочено на 2 дня", True),
+    ("2026-11-21T15:00", "2026-11-26T11:00", "просрочено на 5 дней", True),
+    ("2026-11-25T23:59", "2026-11-26T00:10", "просрочено на 1 день", True),
+])
+def test_desk_due_text(due, now, text, late):
+    y, mo, d, h, mi = (int(x) for x in now.replace("T", "-").replace(":", "-").split("-"))
+    got = eval_common(f"deskDueText({json.dumps(due)}, new Date({y}, {mo - 1}, {d}, {h}, {mi}))", DESK)
+    assert got == {"text": text, "late": late}
+
+
+def test_desk_rights_and_words():
+    assert eval_common('canDesk({role: "superadmin", posts: {}})', DESK) is True
+    assert eval_common('canDesk({role: "teacher", posts: {"1": ["director"], "2": ["teacher"]}})', DESK) is True
+    assert eval_common('canDesk({role: "teacher", posts: {"1": ["director", "head_primary"]}})', DESK) is False, \
+        "администрация школы без уроков раздела не видит"
+    assert eval_common("canDesk(null)", DESK) is False
+    task = '{kind: "task", status: "open", author_name: "Администратор", assignee_name: "Петрова Анна",' \
+           ' school_name: "Школа № 1", class_name: "5-Б", student_name: ""}'
+    assert eval_common(f"deskWho({task}, true)", DESK) == "исполнитель: Петрова Анна"
+    assert eval_common(f"deskWho({task}, false)", DESK) == "от Администратор"
+    assert eval_common(f"deskLinksText({task})", DESK) == "Школа № 1 · 5-Б"
+    assert eval_common(f"deskStatusText({task})", DESK) == "в работе"
+    request = '{kind: "request", status: "declined", author_name: "Учитель"}'
+    assert eval_common(f"deskWho({request}, true)", DESK) == "от Учитель"
+    assert eval_common(f"deskWho({request}, false)", DESK) == "руководству центра"
+    assert eval_common(f"deskStatusText({request})", DESK) == "отклонена"
+    users = ('[{id: 1, name: "Админ", role: "superadmin", posts: {}}, {id: 3, name: "Яковлев", posts: {"1": ["teacher"]}},'
+             ' {id: 4, name: "Директор", posts: {"1": ["director"]}}, {id: 2, name: "Алиева", posts: {"2": ["teacher"]}}]')
+    assert eval_common(f"deskTeachers({users}).map((u) => u.id)", DESK) == [2, 3], "только учителя, по имени"
+    assert eval_common('deskDueValue("2026-11-30", "")', DESK) == "2026-11-30"
+    assert eval_common('deskDueValue("2026-11-30", "15:00")', DESK) == "2026-11-30T15:00"
+    assert eval_common('deskDueValue("", "15:00")', DESK) is None
+
+
+# ── План занятий (static/js/plans.js) ────────────────────────────────────────
+
+PLANS = ("plans.js",)
+
+
+def plan_js(status, date_from="2026-11-02", date_to="2026-12-27"):
+    return json.dumps({"date_from": date_from, "date_to": date_to, "status": status})
+
+
+def test_plan_dates_and_state():
+    assert eval_common('planDates("2026-09-01", "2026-10-31")', PLANS) == "01.09 – 31.10.2026"
+    assert eval_common('planDates("2026-12-01", "2027-01-31")', PLANS) == "01.12.2026 – 31.01.2027"
+    assert eval_common('planStateLabel({state: "full", diff: 0})', PLANS) == {"text": "Полный", "cls": "tag-ok"}
+    assert eval_common('planStateLabel({state: "short", diff: 3})', PLANS)["text"] == "Не хватает 3 в расписании"
+    assert eval_common('planStateLabel({state: "over", diff: 2})', PLANS)["text"] == "Больше расписания на 2"
+
+
+@pytest.mark.parametrize("status,today,text,late", [
+    ({"planned": 16, "scheduled": 16, "held": 9, "ahead": 7, "on_track": True, "behind": 0}, "2026-11-28",
+     "До конца периода ещё 7 уроков — успеваем", False),
+    ({"planned": 16, "scheduled": 14, "held": 9, "ahead": 5, "on_track": False, "behind": 2}, "2026-11-28",
+     "До конца периода ещё 5 уроков — не успеваем на 2", True),
+    ({"planned": 16, "scheduled": 16, "held": 16, "ahead": 2, "on_track": True, "behind": 0}, "2026-11-28",
+     "План выполнен", False),
+    ({"planned": 16, "scheduled": 16, "held": 0, "ahead": 16, "on_track": True, "behind": 0}, "2026-10-30",
+     "Начнётся 02.11 · по расписанию выйдет 16 уроков", False),
+    ({"planned": 16, "scheduled": 16, "held": 14, "ahead": 0, "on_track": False, "behind": 2}, "2026-12-28",
+     "Период закончился — проведено 14 из 16, на 2 урока меньше плана", True),
+    ({"planned": 16, "scheduled": 16, "held": 16, "ahead": 0, "on_track": True, "behind": 0}, "2026-12-28",
+     "Период закончился — проведено 16 из 16", False),
+])
+def test_plan_progress_text(status, today, text, late):
+    assert eval_common(f'planProgressText({plan_js(status)}, "{today}")', PLANS) == {"text": text, "late": late}
+
+
+def test_plan_summary_and_groups():
+    plans = json.dumps([
+        {"id": 1, "class_id": 1, "date_from": "2026-11-02", "date_to": "2026-12-27", "teachers": [7, 8],
+         "status": {"planned": 16, "held": 9, "on_track": True}},
+        {"id": 2, "class_id": 2, "date_from": "2026-11-02", "date_to": "2026-12-27", "teachers": [],
+         "status": {"planned": 10, "held": 12, "on_track": True}},
+        {"id": 3, "class_id": 3, "date_from": "2026-11-02", "date_to": "2026-12-27", "teachers": [8],
+         "status": {"planned": 12, "held": 2, "on_track": False}},
+        {"id": 4, "class_id": 1, "date_from": "2026-09-01", "date_to": "2026-10-31", "teachers": [7],
+         "status": {"planned": 16, "held": 3, "on_track": False}},
+    ])
+    got = eval_common(f'(() => {{ const s = planSummary({plans}, "2026-11-28"); '
+                      f'return [s.held, s.planned, s.count, s.behind.map((p) => p.id)]; }})()', PLANS)
+    assert got == [9 + 10 + 2, 16 + 10 + 12, 3, [3]], "прошедший план — не в сводке; сверх плана не считается"
+    groups = eval_common(f"planGroupsByTeacher({plans}).map((g) => [g.teacher, g.plans.map((p) => p.id)])", PLANS)
+    assert groups == [[7, [1, 4]], [8, [1, 3]], [None, [2]]], "план — у каждого учителя класса, без учителя — в конце"
+
+
+# ── «Сообщения» (static/js/chats.js) ─────────────────────────────────────────
+
+CHATS = ("chats.js",)
+
+
+def chat_msg(**kw):
+    base = {"id": 7, "chat_id": 1, "author_id": 2, "author_name": "Петрова Анна", "body": "Привет",
+            "image": None, "created_at": 1795000000, "deleted": False, "can_delete": False}
+    return json.dumps({**base, **kw})
+
+
+def test_chat_message_does_not_run_html():
+    evil = '<img src=x onerror="alert(1)"><script>alert(2)</script> https://example.com'
+    html = eval_common(f"chatMessageHtml({chat_msg(body=evil, author_name='<b>Злой</b>')}, 1, {{group: true}})", CHATS)
+    assert "<img src=x" not in html and "<script>" not in html and "<b>Злой</b>" not in html
+    assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&lt;script&gt;" in html and "&lt;b&gt;Злой&lt;/b&gt;" in html
+    assert "<a " not in html, "ссылки из текста в HTML не превращаются"
+    picture = eval_common(f"chatMessageHtml({chat_msg(body='', image='/static/uploads/chat/chat-1.webp')}, 1)", CHATS)
+    assert 'src="/stars/static/uploads/chat/chat-1.webp"' in picture and "chat-text" not in picture
+
+
+def test_chat_message_states():
+    mine = eval_common(f"chatMessageHtml({chat_msg(author_id=1, can_delete=True)}, 1, {{group: true}})", CHATS)
+    assert 'class="chat-msg mine"' in mine and "chat-author" not in mine and "deleteChatMessage(7)" in mine
+    other = eval_common(f"chatMessageHtml({chat_msg()}, 1, {{group: true}})", CHATS)
+    assert "Петрова Анна" in other and "deleteChatMessage" not in other
+    assert "chat-author" not in eval_common(f"chatMessageHtml({chat_msg()}, 1, {{group: false}})", CHATS), "в личном — без имени"
+    gone = eval_common(f"chatMessageHtml({chat_msg(deleted=True, body='', can_delete=True)}, 1)", CHATS)
+    assert "Сообщение удалено" in gone and "deleteChatMessage" not in gone
+
+
+def test_chat_day_labels_and_preview():
+    now = "new Date(2026, 10, 28, 15, 0)"
+    at = lambda y, mo, d, h=10: f"Math.floor(new Date({y}, {mo - 1}, {d}, {h}, 0) / 1000)"  # noqa: E731
+    assert eval_common(f"chatDayLabel({at(2026, 11, 28)}, {now})", CHATS) == "Сегодня"
+    assert eval_common(f"chatDayLabel({at(2026, 11, 27, 23)}, {now})", CHATS) == "Вчера"
+    assert eval_common(f"chatDayLabel({at(2026, 11, 3)}, {now})", CHATS) == "3 ноября"
+    assert eval_common(f"chatDayLabel({at(2025, 12, 30)}, {now})", CHATS) == "30 декабря 2025"
+    assert eval_common(f"chatTime({at(2026, 11, 28, 9)})", CHATS) == "09:00"
+    assert eval_common(f"chatPreview({chat_msg(author_id=1, body=chr(10).join(['Добрый', '  день']))}, 1)", CHATS) == "Вы: Добрый день"
+    assert eval_common(f"chatPreview({chat_msg(body='', image='x.webp')}, 1)", CHATS) == "Петрова Анна: Картинка"
+    assert eval_common(f"chatPreview({chat_msg(deleted=True, body='')}, 1)", CHATS) == "Петрова Анна: Сообщение удалено"
+
+
+def test_chat_filter_and_feed():
+    chats = json.dumps([{"id": 1, "kind": "all", "title": "Все преподаватели", "unread": 0},
+                        {"id": 2, "kind": "school", "title": "Школа № 1", "unread": 3},
+                        {"id": 3, "kind": "direct", "title": "Петрова Анна", "unread": 1}])
+    ids = lambda tab, q="": eval_common(f'chatFilter({chats}, "{tab}", "{q}").map((c) => c.id)', CHATS)  # noqa: E731
+    assert (ids("all"), ids("unread"), ids("direct"), ids("groups")) == ([1, 2, 3], [2, 3], [3], [1, 2])
+    assert ids("all", "петров") == [3]
+    feed = eval_common(f"chatFeedHtml([{chat_msg(id=1)}, {chat_msg(id=2, created_at=1795000060)}, "
+                       f"{chat_msg(id=3, created_at=1795000060 + 86400)}], 1, true, new Date(1795000060 * 1000 + 86400000))", CHATS)
+    assert feed.count("chat-day") == 2 and feed.count("chat-author") == 2, "подряд одного автора — имя один раз; новый день — снова"

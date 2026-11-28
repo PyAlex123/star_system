@@ -4,6 +4,7 @@ from typing import Annotated, Any, Dict, List, Tuple
 from fastapi import APIRouter, Body, Depends
 
 from .. import db, images, passwords, schemas
+from ..desk import store as desk_store
 from ..security import require_teacher
 from .common import (TEACH, bad_request, class_or_404, clean_name, drop_photos, school_or_404,
                      student_or_404)
@@ -126,7 +127,8 @@ def delete_student(student_id: int, user: Dict[str, Any] = Depends(require_teach
         db.drop_orders_of(database, [student_id])
         return None
 
-    db.transaction(_apply)
+    if db.transaction(_apply) is not db.NO_SAVE:
+        desk_store.unlink(student_ids=[student_id])
     drop_photos(removed.get("photos"))
     return {"ok": True}
 

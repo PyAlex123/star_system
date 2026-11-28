@@ -38,7 +38,10 @@
     <button data-page="overview" class="admin-only" title="Обзор" onclick="switchPage('overview')">
       <svg class="ic"><use href="#i-grid"></use></svg><span>Обзор</span>
     </button>
-    <button data-page="journal" class="editor-only" aria-current="page" title="Журнал" onclick="switchPage('journal')">
+    <button data-page="home" class="editor-only" aria-current="page" title="Главная" onclick="switchPage('home')">
+      <svg class="ic"><use href="#i-home"></use></svg><span>Главная</span>
+    </button>
+    <button data-page="journal" class="editor-only" title="Журнал" onclick="switchPage('journal')">
       <svg class="ic"><use href="#i-book"></use></svg><span>Журнал</span>
     </button>
     <button data-page="schedule" title="Расписание" onclick="switchPage('schedule')">
@@ -50,11 +53,17 @@
     <button data-page="cards" class="sadmin-only rewards-only" title="Карточки учеников" onclick="switchPage('cards')">
       <svg class="ic"><use href="#i-printer"></use></svg><span>Карточки</span>
     </button>
-    <button data-page="lessons" class="rewards-only" title="Уроки" onclick="switchPage('lessons')">
-      <svg class="ic"><use href="#i-calendar"></use></svg><span>Уроки</span>
-    </button>
-    <!-- На телефоне эта группа — лист «Ещё» над нижней панелью -->
+    <!-- На телефоне эта группа — лист «Ещё» над нижней панелью (на компьютере порядок тот же) -->
     <div class="nav-rest" id="navRest">
+      <button data-page="tasks" class="desk-only" title="Задачи" onclick="switchPage('tasks')">
+        <svg class="ic"><use href="#i-clipboard"></use></svg><span>Задачи</span><span class="nav-count" id="tasksNavCount" data-desk-count hidden></span>
+      </button>
+      <button data-page="chats" class="desk-only" title="Сообщения" onclick="switchPage('chats')">
+        <svg class="ic"><use href="#i-message"></use></svg><span>Сообщения</span><span class="nav-count" id="chatsNavCount" data-chat-count hidden></span>
+      </button>
+      <button data-page="lessons" title="Уроки" onclick="switchPage('lessons')">
+        <svg class="ic"><use href="#i-calendar"></use></svg><span>Уроки</span>
+      </button>
       <button data-page="monitor" class="editor-only" title="Мониторинг" onclick="switchPage('monitor')">
         <svg class="ic"><use href="#i-activity"></use></svg><span>Мониторинг</span>
       </button>
@@ -81,7 +90,7 @@
       </button>
     </div>
     <button class="nav-more" id="navMore" onclick="toggleNavMore(event)" aria-haspopup="menu" aria-expanded="false">
-      <svg class="ic"><use href="#i-more"></use></svg><span>Ещё</span>
+      <svg class="ic"><use href="#i-more"></use></svg><span>Ещё</span><span class="nav-count" id="navMoreCount" hidden></span>
     </button>
   </nav>
 </aside>
@@ -128,8 +137,66 @@
   </section>
 </main>
 
+<!-- ── Главная: рабочий стол учителя (static/js/home.js) ────── -->
+<main class="page active" id="page-home">
+  <section class="card home-hello" aria-labelledby="homeGreeting">
+    <div class="home-hello-main">
+      <span class="caps" id="homeDate"></span>
+      <h1 class="page-title" id="homeGreeting">Здравствуйте</h1>
+    </div>
+    <div class="home-hello-side">
+      <b id="homeSchool"></b>
+      <span id="homePosts"></span>
+    </div>
+  </section>
+  <div class="bell-host" id="homeBell" hidden></div>
+  <nav class="home-quick" id="homeQuick" aria-label="Быстрый переход"></nav>
+  <div class="tiles stat-tiles home-counters" id="homeCounters"></div>
+
+  <section class="j-sec" aria-labelledby="homeTodoTitle">
+    <h2 class="caps j-sec-title" id="homeTodoTitle">Что осталось сделать</h2>
+    <div class="card home-list" id="homeTodo"></div>
+  </section>
+
+  <section class="j-sec desk-only" id="homeTasksSec" aria-labelledby="homeTasksTitle">
+    <div class="home-sec-head">
+      <h2 class="caps j-sec-title" id="homeTasksTitle">Задачи</h2>
+      <button type="button" class="btn btn-link btn-sm" onclick="openDeskList()">Все задачи<svg class="ic ic-sm"><use href="#i-chevron-right"></use></svg></button>
+    </div>
+    <div class="card home-list" id="homeTasks"></div>
+  </section>
+
+  <div class="home-grid">
+    <section class="j-sec" aria-labelledby="homeTodayTitle">
+      <h2 class="caps j-sec-title" id="homeTodayTitle">Уроки сегодня</h2>
+      <div class="card home-list" id="homeToday"></div>
+    </section>
+    <section class="j-sec" aria-labelledby="homeNextTitle">
+      <h2 class="caps j-sec-title" id="homeNextTitle">Уроки завтра</h2>
+      <div class="card home-list" id="homeNext"></div>
+    </section>
+  </div>
+
+  <div class="home-grid">
+    <section class="j-sec" aria-labelledby="homeMonthTitle">
+      <div class="home-sec-head">
+        <h2 class="caps j-sec-title" id="homeMonthTitle">Итоги месяца</h2>
+        <div class="seg" id="homeMonthSeg" role="radiogroup" aria-label="Месяц">
+          <button type="button" role="radio" aria-checked="true" onclick="pickHomeMonth(0)">Этот месяц</button>
+          <button type="button" role="radio" aria-checked="false" onclick="pickHomeMonth(-1)">Прошлый</button>
+        </div>
+      </div>
+      <div class="tiles home-month" id="homeMonth"></div>
+    </section>
+    <section class="j-sec" id="homeActivitySec" aria-labelledby="homeActivityTitle">
+      <div class="home-sec-head"><h2 class="caps j-sec-title" id="homeActivityTitle">Активность</h2></div>
+      <div class="card home-activity" id="homeActivity"></div>
+    </section>
+  </div>
+</main>
+
 <!-- ── Журнал: «Сегодня» (плитки уроков и классов) и журнал класса (T1) ── -->
-<main class="page active" id="page-journal">
+<main class="page" id="page-journal">
 
   <div class="j-head">
     <div class="j-title" id="journalTitle"></div>
@@ -226,15 +293,15 @@
     </div>
   </section>
 
-  <div class="lesson-bar rewards-only" id="lessonBar">
+  <div class="lesson-bar" id="lessonBar">
     <div class="lesson-bar-in">
       <span class="caps">Итог урока</span>
-      <span class="lesson-sum"><span id="sumStars">0</span><svg class="ic ic-lg ic-star"><use href="#i-star"></use></svg></span>
+      <span class="lesson-sum rewards-only"><span id="sumStars">0</span><svg class="ic ic-lg ic-star"><use href="#i-star"></use></svg></span>
       <span class="lesson-who" id="sumText">пока никому не поставлено</span>
       <span class="grow"></span>
       <button class="btn btn-quiet" id="resetLessonBtn" onclick="resetLesson()" hidden>Сбросить</button>
-      <button class="btn finish-btn" id="finishBtn" onclick="openFinish()" disabled>
-        <svg class="ic"><use href="#i-check"></use></svg>Завершить урок и начислить
+      <button class="btn finish-btn" id="finishBtn" onclick="openFinish()">
+        <svg class="ic"><use href="#i-check"></use></svg><span id="finishLabel">Завершить урок и начислить</span>
       </button>
     </div>
   </div>
@@ -266,7 +333,8 @@
   <div class="page-head">
     <div>
       <h1 class="page-title">Уроки</h1>
-      <p class="page-sub">Все начисления по датам. Ошибку можно отменить — звёзды вернутся с баланса ученика.</p>
+      <p class="page-sub rewards-only">Проведённые уроки по датам: звёзды и посещаемость. Ошибку можно отменить — звёзды вернутся с баланса ученика.</p>
+      <p class="page-sub no-rewards-only">Проведённые уроки по датам с посещаемостью. Отметку можно поправить.</p>
     </div>
     <div class="seg class-seg" id="lessonClasses" role="tablist" aria-label="Класс"></div>
   </div>
@@ -295,23 +363,42 @@
       <h1 class="page-title">Расписание</h1>
       <p class="page-sub" id="scheduleHint">Нажмите на клетку, чтобы поставить класс на урок. Журнал подсказывает, какие уроки сегодня, а ученик видит свой следующий урок.</p>
     </div>
-    <div class="week-nav" role="group" aria-label="Неделя">
+    <div class="seg sched-views" id="scheduleViews" role="radiogroup" aria-label="Вид">
+      <button type="button" role="radio" data-view="table" aria-checked="true" onclick="setScheduleView('table')">Таблица</button>
+      <button type="button" role="radio" data-view="plan" aria-checked="false" onclick="setScheduleView('plan')">План занятий</button>
+    </div>
+    <div class="week-nav sched-table-only" role="group" aria-label="Неделя">
       <button class="icon-btn boxed" onclick="shiftScheduleWeek(-1)" title="Предыдущая неделя" aria-label="Предыдущая неделя">
         <svg class="ic ic-sm"><use href="#i-chevron-left"></use></svg></button>
       <button class="btn btn-ghost btn-sm" id="weekLabel" onclick="shiftScheduleWeek(0)" title="К этой неделе">Эта неделя</button>
       <button class="icon-btn boxed" onclick="shiftScheduleWeek(1)" title="Следующая неделя" aria-label="Следующая неделя">
         <svg class="ic ic-sm"><use href="#i-chevron-right"></use></svg></button>
     </div>
-    <div class="seg class-seg" id="scheduleClasses" role="tablist" aria-label="Класс"></div>
-    <button class="btn btn-ghost" onclick="openScheduleLog()">
+    <div class="seg class-seg sched-table-only" id="scheduleClasses" role="tablist" aria-label="Класс"></div>
+    <button class="btn btn-ghost sched-table-only" onclick="openScheduleLog()">
       <svg class="ic"><use href="#i-history"></use></svg>Изменения
     </button>
-    <button class="btn btn-ghost" onclick="openBells()">
+    <button class="btn btn-ghost sched-table-only" onclick="openBells()">
       <svg class="ic"><use href="#i-clock"></use></svg>Время уроков
     </button>
   </div>
-  <div class="card sched" id="weekGrid" role="table" aria-label="Расписание по урокам"></div>
-  <section class="sched-extra" id="schedExtra">
+  <!-- План занятий (plans.js): фильтры и карточки по классам или по учителям -->
+  <div class="sched-plan-only">
+    <div class="plan-filters">
+      <select id="planClassFilter" class="input-sm" onchange="onPlansFilter()" aria-label="Класс"></select>
+      <div class="seg" id="planViewSeg" role="radiogroup" aria-label="Группировка">
+        <button type="button" role="radio" data-view="class" aria-checked="true" onclick="setPlansView('class')">По классам</button>
+        <button type="button" role="radio" data-view="teacher" aria-checked="false" onclick="setPlansView('teacher')">По учителям</button>
+      </div>
+      <input type="search" id="planQuery" placeholder="Класс, учитель, название" autocomplete="off" oninput="onPlansFilter()" aria-label="Поиск">
+      <button class="btn" id="planAdd" onclick="openPlanNew()" hidden>
+        <svg class="ic"><use href="#i-plus"></use></svg>Задать план
+      </button>
+    </div>
+    <div id="planHost"></div>
+  </div>
+  <div class="card sched sched-table-only" id="weekGrid" role="table" aria-label="Расписание по урокам"></div>
+  <section class="sched-extra sched-table-only" id="schedExtra">
     <div class="sched-extra-head">
       <h2 class="sched-extra-title">Занятия в другое время</h2>
       <button class="btn btn-ghost btn-sm" onclick="openScheduleEntry()">
@@ -372,6 +459,80 @@
   <div id="checkinHost"></div>
 </main>
 
+<!-- ── Задачи и просьбы (учитель и руководство центра) ─────── -->
+<main class="page" id="page-tasks">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Задачи</h1>
+      <p class="page-sub" id="deskSub">Что вам поручили и о чём вы просили</p>
+    </div>
+    <button class="btn" id="deskAdd" onclick="openDeskNew()">Написать просьбу</button>
+  </div>
+  <div class="seg desk-kinds" id="deskKinds" role="radiogroup" aria-label="Что показать"></div>
+  <div class="tiles desk-tiles" id="deskTiles" role="group" aria-label="Срок"></div>
+  <div class="desk-filters">
+    <input type="search" id="deskQuery" placeholder="Название, ученик, класс" autocomplete="off" oninput="onDeskQuery()" aria-label="Поиск">
+    <div class="seg" id="deskStateSeg" role="radiogroup" aria-label="Открытые или выполненные">
+      <button type="button" role="radio" data-state="open" aria-checked="true" onclick="setDeskState('open')">Открытые</button>
+      <button type="button" role="radio" data-state="closed" aria-checked="false" onclick="setDeskState('closed')">Выполненные</button>
+    </div>
+    <select id="deskSchoolFilter" class="admin-only input-sm" onchange="onDeskFilter()" aria-label="Школа"></select>
+    <select id="deskPersonFilter" class="admin-only input-sm" onchange="onDeskFilter()" aria-label="Исполнитель"></select>
+  </div>
+  <div class="card home-list desk-list" id="deskList"></div>
+</main>
+
+<!-- ── Сообщения: переписка сотрудников (учитель и руководство центра) ── -->
+<main class="page" id="page-chats">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Сообщения</h1>
+      <p class="page-sub">Переписка учителей и руководства центра. Ученики и родители сюда не попадают.</p>
+    </div>
+  </div>
+  <div class="card chat-shell">
+    <aside class="chat-side" aria-label="Чаты">
+      <div class="chat-side-top">
+        <input type="search" id="chatSearch" placeholder="Найти чат" autocomplete="off" oninput="onChatSearch()" aria-label="Поиск чата">
+        <button type="button" class="icon-btn boxed" title="Новый личный чат" aria-label="Новый личный чат" onclick="openChatNew()">
+          <svg class="ic ic-sm"><use href="#i-plus"></use></svg></button>
+      </div>
+      <div class="seg chat-tabs" id="chatTabs" role="radiogroup" aria-label="Какие чаты"></div>
+      <div class="chat-list" id="chatList"></div>
+    </aside>
+    <section class="chat-main" aria-label="Переписка">
+      <div class="chat-empty" id="chatEmpty">
+        <svg class="ic ic-xl"><use href="#i-message"></use></svg>
+        <span>Выберите чат слева или начните личный</span>
+      </div>
+      <div class="chat-pane" id="chatPane" hidden>
+        <header class="chat-head">
+          <button type="button" class="icon-btn chat-back" onclick="closeChat()" aria-label="Назад к чатам">
+            <svg class="ic"><use href="#i-arrow-left"></use></svg></button>
+          <span id="chatHeadAv"></span>
+          <div class="chat-head-text"><b id="chatTitle"></b><small id="chatSub"></small></div>
+        </header>
+        <div class="chat-feed" id="chatFeed" onscroll="onChatScroll()" role="log" aria-live="polite"></div>
+        <div class="chat-attach" id="chatAttach" hidden>
+          <svg class="ic ic-sm"><use href="#i-image"></use></svg><span id="chatAttachName"></span>
+          <button type="button" class="icon-btn" onclick="clearChatImage()" aria-label="Убрать картинку" title="Убрать картинку">
+            <svg class="ic ic-sm"><use href="#i-close"></use></svg></button>
+        </div>
+        <div class="chat-compose">
+          <button type="button" class="icon-btn boxed" onclick="pickChatImage()" title="Добавить картинку" aria-label="Добавить картинку">
+            <svg class="ic ic-sm"><use href="#i-image"></use></svg></button>
+          <input type="file" id="chatFile" accept="image/*" hidden onchange="onChatFile()">
+          <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Сообщение" aria-label="Сообщение"
+            onkeydown="onChatKey(event)" oninput="growChatInput()"></textarea>
+          <button type="button" class="btn" id="chatSend" onclick="sendChatMessage()" aria-label="Отправить">
+            <svg class="ic ic-sm"><use href="#i-send"></use></svg><span>Отправить</span></button>
+        </div>
+        <p class="chat-hint">Enter — отправить, Shift+Enter — новая строка</p>
+      </div>
+    </section>
+  </div>
+</main>
+
 <!-- ── Сотрудники (только администратор) ───────────────────── -->
 <main class="page narrow" id="page-users">
   <div class="page-head">
@@ -395,6 +556,8 @@
       <h1 class="page-title" id="profileName">—</h1>
       <p class="page-sub" id="profileRole"></p>
       <p class="me-login">Логин <span class="mono" id="profileLogin">—</span></p>
+      <p class="me-login me-phone">Телефон <span id="profilePhone">—</span>
+        <button class="btn btn-link btn-sm" onclick="openMyPhone()">Изменить</button></p>
     </div>
     <div class="me-acts">
       <label class="btn btn-ghost btn-sm">
@@ -694,18 +857,177 @@
 </div>
 
 <div class="backdrop" id="modalClass" onclick="if(event.target===this) closeModal('modalClass')">
-  <div class="modal" style="max-width:440px;">
+  <div class="modal" style="max-width:460px;" role="dialog" aria-labelledby="classModalTitle">
     <div>
-      <div class="modal-title">Переименовать класс</div>
+      <div class="modal-title" id="classModalTitle">Изменить класс</div>
       <p class="modal-sub">Звёзды и ученики останутся на месте.</p>
     </div>
     <div class="field">
       <label for="classNameInput">Название класса</label>
-      <input type="text" id="classNameInput" placeholder="5-А">
+      <input type="text" id="classNameInput" placeholder="5-А" maxlength="120">
+    </div>
+    <div class="field">
+      <label for="classRoomInput">Кабинет</label>
+      <input type="text" id="classRoomInput" placeholder="12" maxlength="20">
+      <p class="field-hint">Если у занятия в расписании свой кабинет не указан, в плитках покажем этот.</p>
+    </div>
+    <div class="field">
+      <label for="classHeadInput">Классный руководитель</label>
+      <input type="text" id="classHeadInput" placeholder="Иванова Анна Петровна" maxlength="80">
+    </div>
+    <div class="field">
+      <label for="classHeadPhone">Телефон классного руководителя</label>
+      <input type="tel" id="classHeadPhone" placeholder="+998 90 123-45-67" maxlength="30" autocomplete="off">
+      <p class="field-hint">Учитель школы — для связи. В систему он не входит.</p>
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modalClass')">Отмена</button>
-      <button class="btn" onclick="saveClassName()">Сохранить</button>
+      <button class="btn" onclick="saveClass()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- «Задачи»: новая задача или правка (руководство центра) -->
+<div class="backdrop" id="modalDeskTask" onclick="if(event.target===this) closeModal('modalDeskTask')">
+  <div class="modal desk-modal" role="dialog" aria-labelledby="deskTaskTitle">
+    <div>
+      <div class="modal-title" id="deskTaskTitle">Новая задача</div>
+      <p class="modal-sub">Исполнитель увидит её в разделе «Задачи», а если привязан Telegram — получит сообщение.</p>
+    </div>
+    <div class="field">
+      <label for="deskTaskName">Что сделать</label>
+      <input type="text" id="deskTaskName" maxlength="140" placeholder="Проверить тетради 5-А" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="deskTaskBody">Описание</label>
+      <textarea id="deskTaskBody" rows="3" maxlength="2000" placeholder="Подробности — необязательно"></textarea>
+    </div>
+    <div class="field">
+      <label for="deskPickQuery">Исполнители</label>
+      <input type="search" id="deskPickQuery" placeholder="Найти учителя" autocomplete="off" oninput="renderDeskPick()">
+      <div class="check-list desk-pick-list" id="deskPickList" role="group" aria-label="Исполнители"></div>
+      <p class="field-hint" id="deskPickHint">Можно выбрать нескольких — каждому своя задача</p>
+    </div>
+    <div class="desk-links">
+      <div class="field"><label for="deskTaskSchool">Школа</label>
+        <select id="deskTaskSchool" onchange="onDeskLinks('deskTask', 'school')"></select></div>
+      <div class="field"><label for="deskTaskClass">Класс</label>
+        <select id="deskTaskClass" onchange="onDeskLinks('deskTask', 'class')"></select></div>
+      <div class="field"><label for="deskTaskStudent">Ученик</label>
+        <select id="deskTaskStudent"></select></div>
+    </div>
+    <div class="desk-due-row">
+      <div class="field"><label for="deskDueDate">Срок: день</label><input type="date" id="deskDueDate"></div>
+      <div class="field"><label for="deskDueTime">время</label><input type="time" id="deskDueTime"></div>
+    </div>
+    <p class="field-hint desk-due-hint">Пусто — без срока. Без времени — до конца дня.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalDeskTask')">Отмена</button>
+      <button class="btn" id="deskTaskSave" onclick="saveDeskTask()">Поставить задачу</button>
+    </div>
+  </div>
+</div>
+
+<!-- «Задачи»: просьба учителя руководству центра -->
+<div class="backdrop" id="modalDeskRequest" onclick="if(event.target===this) closeModal('modalDeskRequest')">
+  <div class="modal desk-modal" role="dialog" aria-labelledby="deskReqTitle">
+    <div>
+      <div class="modal-title" id="deskReqTitle">Просьба руководству центра</div>
+      <p class="modal-sub">Ответ придёт сюда, в «Мои просьбы», и в Telegram, если он привязан.</p>
+    </div>
+    <div class="field">
+      <label for="deskReqName">О чём просите</label>
+      <input type="text" id="deskReqName" maxlength="140" placeholder="Нужны карточки для 5-Б" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="deskReqBody">Подробности</label>
+      <textarea id="deskReqBody" rows="3" maxlength="2000" placeholder="Необязательно"></textarea>
+    </div>
+    <div class="desk-links">
+      <div class="field"><label for="deskReqSchool">Школа</label>
+        <select id="deskReqSchool" onchange="onDeskLinks('deskReq', 'school')"></select></div>
+      <div class="field"><label for="deskReqClass">Класс</label>
+        <select id="deskReqClass" onchange="onDeskLinks('deskReq', 'class')"></select></div>
+      <div class="field"><label for="deskReqStudent">Ученик</label>
+        <select id="deskReqStudent"></select></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalDeskRequest')">Отмена</button>
+      <button class="btn" id="deskReqSave" onclick="saveDeskRequest()">Отправить</button>
+    </div>
+  </div>
+</div>
+
+<!-- «Задачи»: задача или просьба целиком, комментарии и действия -->
+<div class="backdrop" id="modalDeskView" data-focus="dialog" onclick="if(event.target===this) closeModal('modalDeskView')">
+  <div class="modal desk-modal" role="dialog" aria-labelledby="deskViewTitle">
+    <div class="desk-view-head">
+      <span class="caps" id="deskViewKind">Задача</span>
+      <span class="tag" id="deskViewStatus"></span>
+    </div>
+    <div class="modal-title desk-view-title" id="deskViewTitle"></div>
+    <dl class="desk-meta" id="deskViewMeta"></dl>
+    <p class="desk-text" id="deskViewBody" hidden></p>
+    <div class="desk-reply-box" id="deskViewReply" hidden></div>
+    <div class="desk-feed">
+      <span class="field-label">Комментарии</span>
+      <ul class="desk-comments-list" id="deskViewComments"></ul>
+      <div class="desk-comment-box" id="deskCommentBox">
+        <textarea id="deskComment" rows="2" maxlength="1000" placeholder="Комментарий" aria-label="Комментарий"></textarea>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="sendDeskComment()"><svg class="ic ic-sm"><use href="#i-send"></use></svg>Отправить</button>
+      </div>
+    </div>
+    <div class="modal-actions desk-actions" id="deskViewActions"></div>
+  </div>
+</div>
+
+<!-- План занятий: задать нескольким классам или изменить (руководство центра) -->
+<div class="backdrop" id="modalPlan" onclick="if(event.target===this) closeModal('modalPlan')">
+  <div class="modal plan-modal" role="dialog" aria-labelledby="planModalTitle">
+    <div>
+      <div class="modal-title" id="planModalTitle">Задать план</div>
+      <p class="modal-sub">Сколько уроков должно пройти у класса за период. Темы не нужны — только число.</p>
+    </div>
+    <div class="field" id="planClassesField">
+      <div class="plan-pick-top">
+        <span class="field-label">Классы</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="planAllBtn" aria-pressed="false" onclick="togglePlanSchool()">Вся школа</button>
+      </div>
+      <div class="plan-pick" id="planPickList"></div>
+      <p class="field-hint" id="planPickHint"></p>
+    </div>
+    <p class="plan-class-name" id="planClassName" hidden></p>
+    <div class="desk-due-row">
+      <div class="field"><label for="planFrom">С</label><input type="date" id="planFrom" onchange="updatePlanHint()"></div>
+      <div class="field"><label for="planTo">по</label><input type="date" id="planTo" onchange="updatePlanHint()"></div>
+    </div>
+    <div class="field">
+      <label for="planLessons">Уроков по плану</label>
+      <input type="number" id="planLessons" min="1" max="400" step="1" inputmode="numeric" placeholder="16">
+      <p class="field-hint" id="planLessonsHint">Сколько уроков должно пройти за период — от 1 до 400.</p>
+    </div>
+    <div class="field">
+      <label for="planNote">Название</label>
+      <input type="text" id="planNote" maxlength="80" placeholder="1-я четверть, курс «Электроника»" autocomplete="off">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalPlan')">Отмена</button>
+      <button class="btn" id="planSave" onclick="savePlan()">Задать план</button>
+    </div>
+  </div>
+</div>
+
+<!-- «Сообщения»: новый личный чат -->
+<div class="backdrop" id="modalChatNew" onclick="if(event.target===this) closeModal('modalChatNew')">
+  <div class="modal" style="max-width:440px;" role="dialog" aria-labelledby="chatNewTitle">
+    <div>
+      <div class="modal-title" id="chatNewTitle">Новый личный чат</div>
+      <p class="modal-sub">С учителем или руководством центра. Если чат уже есть — откроется он.</p>
+    </div>
+    <input type="search" id="chatPeopleSearch" placeholder="Найти сотрудника" autocomplete="off" oninput="renderChatPeople()" aria-label="Поиск сотрудника">
+    <div class="chat-people" id="chatPeople"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalChatNew')">Закрыть</button>
     </div>
   </div>
 </div>
@@ -741,6 +1063,11 @@
     <div class="field">
       <label for="userLogin">Логин</label>
       <input type="text" id="userLogin" class="input-mono" placeholder="ivanova" autocapitalize="none" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="userPhone">Телефон</label>
+      <input type="tel" id="userPhone" placeholder="+998 90 123-45-67" maxlength="30" autocomplete="off">
+      <p class="field-hint">Видят сам сотрудник и администратор. Можно оставить пустым.</p>
     </div>
     <div class="field" id="userPassInfo" hidden>
       <span class="field-label">Пароль</span>
@@ -1067,6 +1394,24 @@
   </div>
 </div>
 
+<div class="backdrop" id="modalMyPhone" onclick="if(event.target===this) closeModal('modalMyPhone')">
+  <div class="modal" style="max-width:420px;" role="dialog" aria-labelledby="myPhoneTitle">
+    <div>
+      <div class="modal-title" id="myPhoneTitle">Мой телефон</div>
+      <p class="modal-sub">Его видят только администратор и вы.</p>
+    </div>
+    <div class="field">
+      <label for="myPhone">Телефон</label>
+      <input type="tel" id="myPhone" placeholder="+998 90 123-45-67" maxlength="30" autocomplete="tel">
+      <p class="field-hint">Пусто — убрать телефон.</p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modalMyPhone')">Отмена</button>
+      <button class="btn" onclick="saveMyPhone()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
 <div class="backdrop" id="modalInfo" onclick="if(event.target===this) closeModal('modalInfo')">
   <div class="modal" style="max-width:460px;">
     <div class="modal-title" id="infoTitle"></div>
@@ -1166,6 +1511,7 @@
 
 <script>window.APP_BASE = "{{BASE}}";</script>
 <script src="{{BASE}}/static/js/common.js"></script>
+<script src="{{BASE}}/static/js/attendance.js"></script>
 <script src="{{BASE}}/static/js/teacher.js"></script>
 <script src="{{BASE}}/static/js/schedule.js"></script>
 <script src="{{BASE}}/static/js/bell.js"></script>
@@ -1178,5 +1524,9 @@
 <script src="{{BASE}}/static/js/schools.js"></script>
 <script src="{{BASE}}/static/js/cabinet.js"></script>
 <script src="{{BASE}}/static/js/overview.js"></script>
+<script src="{{BASE}}/static/js/home.js"></script>
+<script src="{{BASE}}/static/js/desk.js"></script>
+<script src="{{BASE}}/static/js/plans.js"></script>
+<script src="{{BASE}}/static/js/chats.js"></script>
 </body>
 </html>

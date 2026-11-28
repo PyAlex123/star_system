@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends
 
 from .. import config, db, images, passwords, schemas
 from ..checkin import service as checkin
+from ..desk import store as desk_store
 from ..security import require_superadmin
-from .common import bad_request, clean_name, not_found
+from .common import bad_request, clean_name, clean_phone, not_found
 from .schedule import release_teacher
 
 router = APIRouter(prefix="/api/users", tags=["users"], dependencies=[Depends(require_superadmin)])
@@ -71,15 +72,19 @@ def create_user(item: schemas.UserCreate):
         raise bad_request("Логин: латинские буквы, цифры, точка, дефис; от 3 до 31 символа")
     name = clean_name(item.name, "Введите имя учителя")
     password = _password(item.password)
+    phone = clean_phone(item.phone)
 
     def _apply(database: Dict[str, Any]):
         if db.find_user_by_login(database, login):
             raise bad_request("Такой логин уже занят")
         if item.posts is not None:
-            return db.make_user(database, login, name, item.role, password,
+            user = db.make_user(database, login, name, item.role, password,
                                 posts=_clean_posts(database, item.posts))
-        schools = _clean_schools(database, item.school_ids)
-        return db.make_user(database, login, name, item.role, password, schools)
+        else:
+            user = db.make_user(database, login, name, item.role, password,
+                                _clean_schools(database, item.school_ids))
+        user["phone"] = phone
+        return user
 
     user = db.transaction(_apply)
     return {"ok": True, "user": db.public_user(user, with_password=True), "password": password}
@@ -87,15 +92,18 @@ def create_user(item: schemas.UserCreate):
 
 @router.patch("/{user_id}")
 def update_user(user_id: int, item: schemas.UserUpdate, me: Dict[str, Any] = Depends(require_superadmin)):
-    """Имя и должности в школах. Снятая школа пропадает у него сразу, без повторного входа.
+    """Имя, телефон и должности в школах. Снятая школа пропадает у него сразу, без повторного входа.
     Здесь же поля отметок: ставка и «отмечается в боте»."""
     before: Dict[str, Any] = {}
+    phone = clean_phone(item.phone) if item.phone is not None else None
 
     def _apply(database: Dict[str, Any]):
         user = _user_or_404(database, user_id)
         before.update(user)
         if item.name is not None:
             user["name"] = clean_name(item.name, "Введите имя учителя")
+        if phone is not None:
+            user["phone"] = phone
         if item.role is not None and item.role != user.get("role") and db.is_superadmin(user):
             raise bad_request("Роль администратора не меняется")
         if not db.is_superadmin(user) and (item.posts is not None or item.school_ids is not None
@@ -227,6 +235,7 @@ def delete_user(user_id: int, me: Dict[str, Any] = Depends(require_superadmin)):
                 entry["user_id"] = None
         return None
 
-    db.transaction(_apply)
+    if db.transaction(_apply) is not db.NO_SAVE:
+        desk_store.drop_user(user_id)        # открытые задачи сотрудника уходят, его просьбы остаются
     images.drop_upload(removed.get("url"))
     return {"ok": True}

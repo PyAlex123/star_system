@@ -52,7 +52,14 @@ _lock = threading.RLock()
 # 12 -> 13: у школы rewards (участвует ли в системе наград) и self_buy (ученики покупают
 #         призы сами); список orders — покупки учеников: звёзды списаны сразу, приз ждёт
 #         выдачи (waiting) → выдан (issued) или покупка отменена (cancelled, звёзды вернулись).
-DB_VERSION = 13
+# 13 -> 14: у класса кабинет (room) и классный руководитель — учитель школы-партнёра, которого
+#         нет в системе (head_name, head_phone); у сотрудника телефон (phone). Пустые строки.
+#         У записи урока — посещаемость attendance {"<id ученика>": "absent" | "late" | "excused"}
+#         (кто был, не хранится; у старых уроков — {}).
+# 14 -> 15: план занятий plans: [{id, class_id, date_from, date_to, lessons, note, created_by,
+#         created_at}] — сколько уроков должно пройти у класса за период (периоды одного класса
+#         не пересекаются). Номера не повторяются (settings.last_plan_id).
+DB_VERSION = 15
 
 # Категории призов как в макетах: небольшой, средний, большой
 PRIZE_CATEGORIES = ("small", "medium", "large")
@@ -83,6 +90,11 @@ STAFF_CHECKIN_DEFAULTS: Dict[str, Any] = {
     "checkin_tracked": False,
 }
 SCHOOL_CHECKIN_DEFAULTS: Dict[str, Any] = {"address": "", "lat": None, "lon": None, "radius_m": 150}
+# Класс (схема 14): кабинет и классный руководитель — учитель школы, в систему он не входит.
+# Телефон руководителя видят все, у кого класс есть в панели; ученику он не отдаётся.
+CLASS_PROFILE_DEFAULTS: Dict[str, Any] = {"room": "", "head_name": "", "head_phone": ""}
+# Сотрудник (схема 14): телефон видят сам сотрудник и администратор; коллегам (staff) — нет.
+STAFF_PROFILE_DEFAULTS: Dict[str, Any] = {"phone": ""}
 # Система наград в школе (схема 13). rewards=False — школа работает только с расписанием,
 # опросами и отметками: звёзд, призов, рейтинга и кабинета ученика у неё нет.
 # self_buy — ученик покупает приз в кабинете сам; выдают учителя (orders).
@@ -157,9 +169,9 @@ DEFAULT_DB: Dict[str, Any] = {
     "version": DB_VERSION,
     "schools": [{"id": 1, "name": "Наша школа", "theme": "notebook"}],
     "classes": [
-        {"id": 1, "school_id": 1, "name": "5-А"},
-        {"id": 2, "school_id": 1, "name": "5-Б"},
-        {"id": 3, "school_id": 1, "name": "6-А"},
+        {"id": 1, "school_id": 1, "name": "5-А", **CLASS_PROFILE_DEFAULTS},
+        {"id": 2, "school_id": 1, "name": "5-Б", **CLASS_PROFILE_DEFAULTS},
+        {"id": 3, "school_id": 1, "name": "6-А", **CLASS_PROFILE_DEFAULTS},
     ],
     "prizes": DEFAULT_PRIZES,
     "students": [
@@ -175,6 +187,7 @@ DEFAULT_DB: Dict[str, Any] = {
     "lessons": [],
     "schedule": [],
     "orders": [],
+    "plans": [],
     "settings": {},
 }
 
@@ -277,6 +290,13 @@ def drop_orders_of(database: Dict[str, Any], student_ids) -> None:
     gone = set(student_ids)
     if gone and database.get("orders"):
         database["orders"] = [o for o in database["orders"] if o.get("student_id") not in gone]
+
+
+def drop_plans_of(database: Dict[str, Any], class_ids) -> None:
+    """Классы удалены — их план занятий тоже."""
+    gone = set(class_ids)
+    if gone and database.get("plans"):
+        database["plans"] = [p for p in database["plans"] if p.get("class_id") not in gone]
 
 
 def is_superadmin(user: Optional[Dict[str, Any]]) -> bool:
@@ -405,6 +425,7 @@ def public_state(db: Dict[str, Any], user: Optional[Dict[str, Any]] = None) -> D
     copy["lessons"] = [lesson for lesson in copy.get("lessons", [])
                        if lesson.get("class_id") in class_ids]
     copy["schedule"] = [e for e in copy.get("schedule", []) if e.get("class_id") in class_ids]
+    copy["plans"] = [p for p in copy.get("plans", []) if p.get("class_id") in class_ids]
     copy["prizes"] = [p for p in copy.get("prizes", []) if prize_for_school(p, schools)]
     # Журнал изменений расписания — своих школ, последние 200
     copy["schedule_log"] = [r for r in copy.get("schedule_log", []) if r.get("school_id") in schools][:200]
@@ -473,6 +494,7 @@ def make_user(db: Dict[str, Any], login: str, name: str, role: str,
         "session_key": new_session_key(),
         "created_at": now_iso(),
         **json.loads(json.dumps(STAFF_CHECKIN_DEFAULTS)),
+        **STAFF_PROFILE_DEFAULTS,
     }
     user["bot_code"] = new_staff_code(db)
     set_posts(user, posts if posts is not None else posts_from_role(role, school_ids))
@@ -564,7 +586,7 @@ def next_id(items: Any) -> int:
 # Номера, которые нельзя выдавать повторно: к ним привязаны отметки и уроки
 # в data/checkin.sqlite. Иначе новый сотрудник унаследовал бы чужие опоздания.
 COUNTED_IDS = {"users": "last_user_id", "schools": "last_school_id", "schedule": "last_schedule_id",
-               "orders": "last_order_id"}
+               "orders": "last_order_id", "plans": "last_plan_id"}
 
 
 def next_counted_id(db: Dict[str, Any], collection: str) -> int:
@@ -658,7 +680,7 @@ def migrate(db: Dict[str, Any]) -> bool:
         changed = True
 
     for key, default in (("classes", []), ("students", []), ("lessons", []), ("schedule", []),
-                         ("orders", []), ("settings", {})):
+                         ("orders", []), ("plans", []), ("settings", {})):
         if key not in db:
             db[key] = default
             changed = True
@@ -695,6 +717,13 @@ def migrate(db: Dict[str, Any]) -> bool:
                 school[field] = default
                 changed = True
 
+    # Схема 14: у класса кабинет и классный руководитель
+    for cls in db["classes"]:
+        for field, default in CLASS_PROFILE_DEFAULTS.items():
+            if field not in cls:
+                cls[field] = default
+                changed = True
+
     # Расписание таблицей: занятие, совпавшее по времени с уроком школы, встаёт в его ячейку
     fresh = [e for e in db["schedule"] if "lesson" not in e]
     for entry in fresh:
@@ -704,7 +733,7 @@ def migrate(db: Dict[str, Any]) -> bool:
         changed = True
 
     for user in db.get("users", []):
-        for field, default in STAFF_CHECKIN_DEFAULTS.items():
+        for field, default in {**STAFF_CHECKIN_DEFAULTS, **STAFF_PROFILE_DEFAULTS}.items():
             if field not in user:
                 user[field] = default
                 changed = True
@@ -748,6 +777,9 @@ def migrate(db: Dict[str, Any]) -> bool:
             changed = True
         if "undone" not in lesson:
             lesson["undone"] = {}
+            changed = True
+        if "attendance" not in lesson:
+            lesson["attendance"] = {}
             changed = True
     if settings.get("last_lesson_id", 0) != last_lesson:
         settings["last_lesson_id"] = last_lesson
@@ -898,7 +930,7 @@ def ensure_class(db: Dict[str, Any], school_id: int, name: str) -> Dict[str, Any
     existing = find_class_by_name(db, school_id, name)
     if existing:
         return existing
-    cls = {"id": next_id(db["classes"]), "school_id": school_id, "name": name.strip()}
+    cls = {"id": next_id(db["classes"]), "school_id": school_id, "name": name.strip(), **CLASS_PROFILE_DEFAULTS}
     db["classes"].append(cls)
     return cls
 

@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import Response
 
-from .. import db, excel
+from .. import db, excel, stats
 from ..security import require_teacher
 from .common import TEACH, bad_request, school_or_404
 from .students import import_rows
@@ -72,8 +72,10 @@ def download_journal(school_id: Optional[int] = None,
         cls = classes.get(student.get("class_id"))
         if not cls:
             continue
+        visits = stats.attendance_of(database, student)
         rows.append((school_names.get(cls["school_id"], ""), cls["name"], student["name"],
-                     student.get("total_stars", 0), student.get("login") or "",
-                     student.get("token") or "", "привязан" if student.get("tg_id") else ""))
+                     student.get("total_stars", 0), visits["lessons"], visits["missed"], visits["rate"],
+                     student.get("login") or "", student.get("token") or "",
+                     "привязан" if student.get("tg_id") else ""))
     rows.sort(key=lambda r: (r[0].lower(), r[1].lower(), r[2].lower()))
     return _xlsx(excel.build_export(rows), f"Журнал звёзд {db.today()}.xlsx")

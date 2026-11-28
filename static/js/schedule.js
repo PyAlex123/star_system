@@ -21,6 +21,7 @@ let cellPick = null;          // открытая ячейка: { school, weekda
                               // draft — отмеченные id
 let bellsDraft = [];          // время уроков в окне «Время уроков»
 let scheduleWeek = 0;         // 0 — эта неделя, −1 — прошлая, 1 — следующая
+let scheduleView = "table";   // "table" — таблица уроков, "plan" — план занятий (plans.js), адрес #schedule/plan
 let scheduleSplit = false;    // окно занятия в режиме «новое время с даты»
 
 /** День недели ISO-даты: 1 — понедельник … 7 — воскресенье. */
@@ -145,6 +146,13 @@ function entriesName(entries) {
   return combinedName(entries.map((e) => classById(e.class_id)?.name || ""));
 }
 
+/** Кабинет урока: свой у занятия, иначе — кабинет класса (у объединённых — первый указанный).
+ *  В базу занятия кабинет класса не копируется. */
+function lessonRoom(entries) {
+  return entries.find((e) => e.room)?.room
+    || entries.map((e) => classById(e.class_id)?.room).find(Boolean) || "";
+}
+
 function lessonHeld(classId, day) {
   return (state.lessons || []).some((l) => l.class_id === classId && l.date === day);
 }
@@ -153,9 +161,8 @@ function lessonHeld(classId, day) {
  *  уже было в расписании (добавленное в среду не «пропущено» в понедельник). */
 function entryState(entry, date, today) {
   const done = date <= today && lessonHeld(entry.class_id, date);
-  // «Не отмечен» — по журналу звёзд; в школе без системы наград его не ведут
-  const missed = !done && date < today && date >= String(entry.created_at || "").slice(0, 10) &&
-    (typeof rewardsHere !== "function" || rewardsHere());
+  // «Не отмечен» — нет записи урока; в школе без наград урок отмечается посещаемостью
+  const missed = !done && date < today && date >= String(entry.created_at || "").slice(0, 10);
   return { done, missed };
 }
 
@@ -210,7 +217,7 @@ function renderTodayStrip() {
   host.innerHTML = `<span class="caps">По расписанию на ${escapeHtml(dotted(day))}</span>` + todayLessons(entries).map((group) => {
     const ids = group.map((e) => e.class_id);
     const done = ids.every((id) => lessonHeld(id, day));
-    const room = group.find((e) => e.room)?.room || "";
+    const room = lessonRoom(group);
     const together = ids.length > 1;
     const inClass = typeof journalView === "undefined" || journalView === "class";
     const on = inClass && (together ? joint?.join() === ids.join() : !joint && ids[0] === activeClass);
@@ -247,9 +254,28 @@ function todayLessons(entries) {
 
 /* ── Вкладка «Расписание» ─────────────────────────────────── */
 
+/** «Таблица · План занятий» вверху страницы «Расписание». */
+function setScheduleView(view) {
+  if (view === scheduleView) return;
+  scheduleView = view;
+  closeMenus();
+  if (view === "plan" && plansData) plansData.at = 0;    // расписание могли поменять — пересчитать
+  renderSchedule();
+  setRoute();
+}
+
 function renderSchedule() {
   const grid = $("weekGrid");
   if (!grid) return;
+  const page = $("page-schedule");
+  page.dataset.view = scheduleView;
+  $("scheduleViews").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.view === scheduleView)));
+  if (scheduleView === "plan") {
+    $("scheduleHint").textContent = "Сколько уроков должно пройти у класса за период, хватает ли расписания и успеваем ли.";
+    closeCellPop();
+    renderPlans();
+    return;
+  }
   const classes = sortedClasses(activeSchool);
   if (scheduleClass && !classes.some((c) => c.id === scheduleClass)) scheduleClass = null;
   if (cellPick && cellPick.school !== activeSchool) cellPick = null;

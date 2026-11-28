@@ -61,9 +61,16 @@ class ClassBulkCreate(BaseModel):
     names: List[Name] = Field(max_length=100)
 
 
+Phone = Annotated[str, Field(max_length=30)]
+
+
 class ClassUpdate(BaseModel):
+    """Название, школа и (схема 14) кабинет и классный руководитель — учитель школы для связи."""
     name: Optional[Name] = None
     school_id: Optional[int] = None
+    room: Optional[Annotated[str, Field(max_length=20)]] = None
+    head_name: Optional[Annotated[str, Field(max_length=80)]] = None
+    head_phone: Optional[Phone] = None
 
 
 class StudentCreate(BaseModel):
@@ -89,13 +96,25 @@ class LessonAward(BaseModel):
     stars: int
 
 
+# Посещаемость (схема 14): по умолчанию ученик был; отмечаются только отклонения
+AttendanceStatus = Annotated[str, Field(pattern="^(absent|late|excused)$")]
+
+
+class AttendanceMark(BaseModel):
+    """absent — не был (Н), late — опоздал (О), excused — уважительная причина (У)."""
+    student_id: int
+    status: AttendanceStatus
+
+
 class LessonComplete(BaseModel):
-    """Звёзды за урок. class_ids — общий урок объединённых классов: один банк на всех,
-    а запись урока — у каждого класса своя. Без class_ids урок одного класса class_id."""
+    """Звёзды и посещаемость за урок. class_ids — общий урок объединённых классов: один банк
+    на всех, а запись урока — у каждого класса своя. Без class_ids урок одного класса class_id.
+    Урок без звёзд — тоже урок: запись создаётся, по ней живут «проведён» и посещаемость."""
     class_id: int
     class_ids: Optional[List[int]] = Field(default=None, max_length=12)
     date: str
-    awards: List[LessonAward] = Field(max_length=200)
+    awards: List[LessonAward] = Field(default_factory=list, max_length=200)
+    attendance: List[AttendanceMark] = Field(default_factory=list, max_length=200)
 
     @field_validator("date")
     @classmethod
@@ -112,6 +131,12 @@ class DeductRequest(BaseModel):
     amount: int
     reason: Text = ""
     prize_id: Optional[int] = None      # выдан приз с витрины — для «Мои призы» у ребёнка
+
+
+class AttendanceUpdate(BaseModel):
+    """Правка отметки после урока. status = null — ученик был."""
+    student_id: int
+    status: Optional[AttendanceStatus] = None
 
 
 class LessonUndo(BaseModel):
@@ -164,6 +189,7 @@ class UserCreate(BaseModel):
     password: Optional[Secret] = None
     role: StaffRole = "teacher"
     posts: Optional[Dict[int, PostList]] = Field(default=None, max_length=200)
+    phone: Optional[Phone] = None
 
 
 class UserUpdate(BaseModel):
@@ -174,6 +200,12 @@ class UserUpdate(BaseModel):
     # Отметки преподавателей. hourly_rate: null — снять ставку (отчёт только в часах)
     hourly_rate: Optional[int] = Field(default=None, ge=0, le=10_000_000)
     checkin_tracked: Optional[bool] = None     # отмечается в боте
+    phone: Optional[Phone] = None
+
+
+class StaffProfile(BaseModel):
+    """Сотрудник правит свои данные сам (пока — телефон)."""
+    phone: Phone = ""
 
 
 class StaffPosts(BaseModel):
@@ -392,3 +424,83 @@ class OrderCancel(BaseModel):
 
 class MonitorToken(BaseModel):
     token: Annotated[str, Field(max_length=64)]
+
+
+# ── Задачи и просьбы (MDs/08-teacher-desk.md, этап 4) ────────────────────────
+
+DeskTitle = Annotated[str, Field(max_length=140)]
+DeskBody = Annotated[str, Field(max_length=2000)]
+DeskDue = Annotated[str, Field(max_length=16)]     # «ГГГГ-ММ-ДДTЧЧ:ММ» по часам школ; пусто — без срока
+
+
+class DeskTaskCreate(BaseModel):
+    """Задача от руководства центра: каждому исполнителю — своя."""
+    title: DeskTitle
+    body: DeskBody = ""
+    assignee_ids: List[int] = Field(min_length=1, max_length=50)
+    school_id: Optional[int] = None
+    class_id: Optional[int] = None
+    student_id: Optional[int] = None
+    due: Optional[DeskDue] = None
+
+
+class DeskRequestCreate(BaseModel):
+    """Просьба учителя руководству центра."""
+    title: DeskTitle
+    body: DeskBody = ""
+    school_id: Optional[int] = None
+    class_id: Optional[int] = None
+    student_id: Optional[int] = None
+
+
+class DeskTaskUpdate(BaseModel):
+    """Правка руководством: у задачи — текст, исполнитель, ссылки, срок; у просьбы — состояние и ответ."""
+    title: Optional[DeskTitle] = None
+    body: Optional[DeskBody] = None
+    assignee_id: Optional[int] = None
+    school_id: Optional[int] = None
+    class_id: Optional[int] = None
+    student_id: Optional[int] = None
+    due: Optional[DeskDue] = None
+    status: Optional[Annotated[str, Field(max_length=10)]] = None
+    reply: Optional[Annotated[str, Field(max_length=1000)]] = None
+
+
+class DeskDone(BaseModel):
+    comment: Annotated[str, Field(max_length=1000)] = ""
+
+
+class DeskComment(BaseModel):
+    body: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+# ── План занятий (этап 5): сколько уроков должно пройти у класса за период ──
+
+PlanLessons = Annotated[int, Field(ge=1, le=400)]
+PlanNote = Annotated[str, Field(max_length=80)]
+
+
+class PlanCreate(BaseModel):
+    """Один план на каждый класс; даты — ГГГГ-ММ-ДД, включительно."""
+    class_ids: Annotated[List[int], Field(min_length=1, max_length=300)]
+    date_from: IsoDate
+    date_to: IsoDate
+    lessons: PlanLessons
+    note: PlanNote = ""
+
+
+class PlanUpdate(BaseModel):
+    date_from: Optional[IsoDate] = None
+    date_to: Optional[IsoDate] = None
+    lessons: Optional[PlanLessons] = None
+    note: Optional[PlanNote] = None
+
+
+# ── Чаты сотрудников (этап 6); текст сообщения приходит формой — проверка длины в маршруте ──
+
+class ChatDirect(BaseModel):
+    user_id: int
+
+
+class ChatRead(BaseModel):
+    last_id: Annotated[int, Field(ge=0)]

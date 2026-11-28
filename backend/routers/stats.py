@@ -4,6 +4,7 @@
 (директор, завуч). Маршруты, которые меняют данные, живут в других роутерах на
 require_teacher и администрации школы недоступны.
 """
+from datetime import timedelta
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends
@@ -47,5 +48,9 @@ def student_stats(student_id: int, user: Dict[str, Any] = Depends(require_panel)
                     "class_name": db.class_name(database, student.get("class_id")),
                     "total_stars": student.get("total_stars", 0), "avatar": student.get("avatar")},
         "activity": stats.student_activity(database, student),
+        # Посещаемость — только в панели: ученику в кабинете её не показываем
+        "attendance": {"all": stats.attendance_of(database, student),
+                       "month": stats.attendance_of(database, student, stats.today() - timedelta(days=29),
+                                                    stats.today())},
         "history": history,
     }

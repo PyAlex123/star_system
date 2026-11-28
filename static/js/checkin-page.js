@@ -137,6 +137,7 @@ async function refreshCheckinBadge() {
     $(id).textContent = count > 99 ? "99+" : String(count);
     $(id).hidden = !count;
   }
+  if (typeof syncMoreCount === "function") syncMoreCount();
 }
 
 function setCheckinTab(tab) {
