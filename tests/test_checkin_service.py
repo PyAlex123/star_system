@@ -263,6 +263,19 @@ def test_transfer_and_void_schedule_lesson():
     assert {r["user_id"]: r["hours"] for r in report["teachers"]}[2] == 2.0, "убранный урок не считается"
 
 
+def test_holidays_remove_schedule_hours():
+    """Каникулы 3–10 ноября: уроки по расписанию в эти дни не считаются; убрали каникулы — снова считаются."""
+    prepare(entry(1))                                   # понедельники: 2, 9, 16, 23 ноября
+    _since(NEXT_MON.isoformat())
+    holiday = service.add_exception(ADMIN, {"kind": "holiday", "date_from": "2026-11-03", "date_to": "2026-11-10",
+                                            "reason": "Осенние каникулы"})
+    report = service.month_report(2026, 11, now_at(MON, "12:00"))
+    assert report["teachers"][0]["hours"] == 3.0, "9 ноября — каникулы"
+    assert any(l["date"] == "2026-11-09" and l["state"] == "cancelled" for l in report["lessons"])
+    service.delete_exception(ADMIN, holiday["id"])
+    assert service.month_report(2026, 11, now_at(MON, "12:00"))["teachers"][0]["hours"] == 4.0
+
+
 def test_void_checkin_lesson():
     morning(entry(1))
     lesson_id = lessons()[0]["id"]

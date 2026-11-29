@@ -123,6 +123,8 @@
           <svg class="ic ic-sm"><use href="#i-chevron-right"></use></svg></button>
       </div>
       <span class="grow"></span>
+      <button class="btn btn-ghost btn-sm" onclick="openSheetHoliday()" title="Дни без уроков: каникулы, праздники — часы не считаются">
+        <svg class="ic ic-sm"><use href="#i-calendar"></use></svg>Каникулы…</button>
       <a class="btn btn-ghost btn-sm" id="ovExcel" href="#" title="Отчёт по часам из раздела «Отметки»">
         <svg class="ic ic-sm"><use href="#i-export"></use></svg>Скачать Excel</a>
     </div>
@@ -131,6 +133,7 @@
       <span><i class="lg done"></i>засчитано</span>
       <span><i class="lg bad"></i>нет отметки или на проверке</span>
       <span><i class="lg ahead"></i>впереди по плану</span>
+      <span><i class="lg hol"></i>каникулы — часы не считаются</span>
       <span class="muted" id="ovLegendNote">В клетке — часы за день: урок = час. Нажмите на клетку — уроки этого дня.</span>
     </p>
   </section>
@@ -1454,6 +1457,32 @@
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modalMyPhone')">Отмена</button>
       <button class="btn" onclick="saveMyPhone()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="backdrop" id="modalSheetHoliday" onclick="if(event.target===this) closeModal('modalSheetHoliday')">
+  <div class="modal" style="max-width:480px;" role="dialog" aria-labelledby="sheetHolTitle">
+    <div>
+      <div class="modal-title" id="sheetHolTitle">Каникулы и праздники</div>
+      <p class="modal-sub">Уроков в эти дни нет — часы не считаются ни по расписанию, ни по отметкам.</p>
+    </div>
+    <div class="ov-hol-list" id="sheetHolList"></div>
+    <div class="field">
+      <label for="sheetHolName">Название</label>
+      <input type="text" id="sheetHolName" maxlength="120" value="Каникулы">
+    </div>
+    <div class="sch-row two">
+      <div class="field"><label for="sheetHolFrom">С</label><input type="date" id="sheetHolFrom"></div>
+      <div class="field"><label for="sheetHolTo">По</label><input type="date" id="sheetHolTo"></div>
+    </div>
+    <div class="field">
+      <label for="sheetHolSchool">Школы</label>
+      <select id="sheetHolSchool"></select>
+    </div>
+    <div class="modal-actions ruled">
+      <button class="btn btn-ghost" onclick="closeModal('modalSheetHoliday')">Закрыть</button>
+      <button class="btn" onclick="saveSheetHoliday()">Добавить</button>
     </div>
   </div>
 </div>

@@ -2194,6 +2194,15 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 .ov-sheet td.ahead, .ov-sheet td.soft { color: var(--muted); }
 .ov-sheet td.soft { font-style: italic; }
 .ov-s td.done { background-color: color-mix(in srgb, var(--star-bg) 55%, var(--surface)); color: var(--text); }
+/* Каникулы и праздники: колонка в штриховку, в шапке — метка; часы в эти дни не считаются */
+.ov-sheet td.hol, .ov-sheet th.hol {
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 14%, transparent) 0 2px, transparent 2px 7px);
+}
+.ov-sheet th.d .hol-mark { display: block; width: 14px; height: 3px; margin: 2px auto 0; border-radius: 2px; background: var(--muted); }
+.lg.hol { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 30%, transparent) 0 2px, transparent 2px 5px); }
+.ov-hol-list { display: flex; flex-direction: column; }
+.ov-hol-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.ov-hol-row small { display: block; color: var(--muted); font-size: 12px; line-height: 16px; }
 .ov-sheet td.today, .ov-sheet th.today { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }
 .ov-sheet th.today b { color: var(--accent-text); }
 .ov-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 2px 0; font-size: 13px; line-height: 18px; }

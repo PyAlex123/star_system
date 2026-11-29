@@ -140,6 +140,7 @@ let ovMonth = null;            // выбранный месяц табеля «�
 let ovReports = {};            // месяц → уроки отчёта «Отметок» (или [] — если не загрузились)
 let ovAsHour = true;           // настройка «Отметок» «Урок считается за час»
 let ovSince = "";              // настройка «Часы по отметкам — с даты»: раньше — по расписанию
+let ovHolidays = {};           // месяц → каникулы и праздники из календаря «Отметок» (kind = holiday)
 let ovSheets = {};             // месяц → посчитанный табель
 let ovLoadedAt = 0;
 
@@ -147,13 +148,20 @@ function ovToday() { return isoDate(new Date()); }
 function ovThisMonth() { return ovToday().slice(0, 7); }
 
 async function loadOverviewReport(month) {
-  try {
-    const report = await api(`/api/checkin/report?month=${month}`);
-    ovReports[month] = report.lessons || [];
-  } catch {
-    ovReports[month] = ovReports[month] || [];   // без «Отметок» табель строится по расписанию
-  }
+  const last = monthDays(month).slice(-1)[0].iso;
+  const [report, calendar] = await Promise.all([
+    api(`/api/checkin/report?month=${month}`).catch(() => null),
+    api(`/api/checkin/exceptions?date_from=${month}-01&date_to=${last}`).catch(() => null),
+  ]);
+  ovReports[month] = report ? report.lessons || [] : ovReports[month] || [];
+  if (calendar) ovHolidays[month] = (calendar.exceptions || []).filter((e) => e.kind === "holiday");
   delete ovSheets[month];
+}
+
+/** Каникулы и праздники на день: «Каникулы — все школы», «Навруз — Genesis»; пусто — учебный день. */
+function holidayTitle(month, iso) {
+  return (ovHolidays[month] || []).filter((h) => h.date_from <= iso && iso <= h.date_to)
+    .map((h) => `${h.reason || "Каникулы"} — ${h.school || "все школы"}`).join("; ");
 }
 
 async function loadOverview() {
@@ -311,7 +319,7 @@ function ovCells(cells, days, userId = null) {
   return cells.map((cell, i) => {
     const day = days[i];
     const kind = ovCellKind(cell);
-    const cls = `c ${kind} ${day.today ? "today" : ""} ${day.wd >= 6 ? "we" : ""}`;
+    const cls = `c ${kind} ${day.today ? "today" : ""} ${day.wd >= 6 ? "we" : ""} ${day.hol ? "hol" : ""}`;
     if (!kind) return `<td class="${cls}"></td>`;
     const text = ovNum(ovAll(cell));
     const title = escapeHtml(ovCellTitle(cell, day));
@@ -347,8 +355,12 @@ function renderOverviewSheet() {
     host.innerHTML = `<div class="card empty">${icon("users", "ic ic-xl")}<b>Учителей пока нет</b>Добавьте сотрудников в разделе «Школы».</div>`;
     return;
   }
-  const head = sheet.days.map((day) => `<th class="d ${day.today ? "today" : ""} ${day.wd >= 6 ? "we" : ""}" scope="col">
-      <span>${OV_WEEKDAYS[day.wd - 1]}</span><b>${day.d}</b></th>`).join("");
+  // Каникулы и праздники — день отмечен в шапке и бледной колонкой; часы в эти дни не считаются
+  const days = sheet.days.map((day) => ({ ...day, hol: holidayTitle(month, day.iso) }));
+  sheet.days = days;
+  const head = days.map((day) => `<th class="d ${day.today ? "today" : ""} ${day.wd >= 6 ? "we" : ""} ${day.hol ? "hol" : ""}" scope="col"
+      ${day.hol ? `title="${escapeHtml(day.hol)}"` : ""}>
+      <span>${OV_WEEKDAYS[day.wd - 1]}</span><b>${day.d}</b>${day.hol ? `<i class="hol-mark" aria-label="${escapeHtml(day.hol)}"></i>` : ""}</th>`).join("");
   const body = sheet.rows.map((row) => {
     const single = row.schools.length === 1 && !row.subs ? row.schools[0].name : "";
     const note = [single, row.tracked ? "" : "по расписанию"].filter(Boolean).join(" · ");
@@ -401,6 +413,71 @@ function openSheetDay(userId, iso) {
     <p class="field-hint">«Передать» — урок провёл другой учитель, час уходит ему. «Убрать» — урок не считается.
       ${lessons.some((l) => l.source === "schedule") ? "Уроки «по расписанию» — без отметки в боте." : ""}</p>
     <button class="btn btn-ghost btn-sm" onclick="openOverviewDay('${iso}')">${icon("check-circle", "ic ic-sm")}Открыть этот день в «Отметках»</button>`);
+}
+
+/* ── Каникулы и праздники (календарь «Отметок», kind = holiday) ── */
+
+function renderSheetHolidays() {
+  const month = ovMonth || ovThisMonth();
+  const list = (ovHolidays[month] || []).slice().sort((a, b) => a.date_from.localeCompare(b.date_from));
+  $("sheetHolList").innerHTML = list.length ? list.map((h) => `
+    <div class="ov-hol-row">
+      <span><b>${escapeHtml(h.reason || "Каникулы")}</b>
+        <small>${escapeHtml(dotted(h.date_from))}${h.date_to !== h.date_from ? `–${escapeHtml(dotted(h.date_to))}` : ""} · ${escapeHtml(h.school || "все школы")}</small></span>
+      <button type="button" class="btn btn-danger-quiet btn-sm" onclick="deleteSheetHoliday(${h.id})">${icon("trash", "ic ic-sm")}Убрать</button>
+    </div>`).join("") : `<p class="cp-hint">В ${OV_IN_MONTH[Number(month.slice(5, 7)) - 1]} каникул нет.</p>`;
+}
+
+function openSheetHoliday() {
+  const month = ovMonth || ovThisMonth();
+  $("sheetHolName").value = "Каникулы";
+  $("sheetHolFrom").value = "";
+  $("sheetHolTo").value = "";
+  $("sheetHolSchool").innerHTML = `<option value="">Все школы</option>` +
+    (state.schools || []).map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("");
+  $("sheetHolFrom").min = `${month}-01`;
+  renderSheetHolidays();
+  openModal("modalSheetHoliday");
+  $("sheetHolFrom").focus();
+}
+
+async function refreshSheetMonth() {
+  const month = ovMonth || ovThisMonth();
+  await loadOverviewReport(month);
+  if (month !== ovThisMonth()) await loadOverviewReport(ovThisMonth());
+  renderOverview();
+  if ($("modalSheetHoliday").classList.contains("open")) renderSheetHolidays();
+}
+
+async function saveSheetHoliday() {
+  const from = $("sheetHolFrom").value;
+  const to = $("sheetHolTo").value || from;
+  const reason = $("sheetHolName").value.trim() || "Каникулы";
+  if (!from) return toast("Укажите, с какого дня каникулы", "error");
+  if (to < from) return toast("«По» не может быть раньше «с»", "error");
+  const school = $("sheetHolSchool").value;
+  try {
+    await api("/api/checkin/exceptions", {
+      method: "POST",
+      json: { kind: "holiday", date_from: from, date_to: to, school_id: school ? parseInt(school, 10) : null, reason },
+    });
+    $("sheetHolFrom").value = "";
+    $("sheetHolTo").value = "";
+    await refreshSheetMonth();
+    toast(`${reason}: ${dotted(from)}${to !== from ? `–${dotted(to)}` : ""} — часы не считаются`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function deleteSheetHoliday(id) {
+  try {
+    await api(`/api/checkin/exceptions/${id}`, { method: "DELETE" });
+    await refreshSheetMonth();
+    toast("Каникулы убраны — часы в эти дни снова считаются", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
 }
 
 function openSheetLesson(id) {
