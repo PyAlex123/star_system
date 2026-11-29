@@ -106,7 +106,8 @@ def _teachers_of(database: Dict[str, Any], item: Any, school_id: int, fallback: 
     elif "user_id" in fields and (item.user_id is not None or not isinstance(item, schemas.ScheduleCreate)):
         ids = [item.user_id]
     else:
-        ids = list(fallback)
+        # Прежние учителя ячейки: записанный по старому умолчанию администратор просто уходит
+        ids = [u for u in fallback if not db.is_superadmin(db.find_user(database, u) if u else None)]
     return [_check_teacher(database, u, school_id) for u in dict.fromkeys(ids) if u is not None]
 
 def _set_lesson_teachers(database: Dict[str, Any], entry: Dict[str, Any], siblings: List[Dict[str, Any]],
@@ -154,10 +155,12 @@ def _entry_or_404(database: Dict[str, Any], entry_id: int, user: Dict[str, Any])
 
 
 def _check_teacher(database: Dict[str, Any], user_id: Optional[int], school_id: int) -> Optional[int]:
-    """Учитель занятия — учитель этой школы (или администратор)."""
+    """Учитель занятия — учитель этой школы. Администратор уроков не ведёт."""
     if user_id is None:
         return None
     teacher = db.find_user(database, user_id)
+    if teacher and db.is_superadmin(teacher):
+        raise bad_request("Администратор уроков не ведёт — выберите учителя")
     if not teacher or not db.teaches_in(teacher, school_id):
         raise bad_request("Этот сотрудник не учитель в этой школе")
     return user_id

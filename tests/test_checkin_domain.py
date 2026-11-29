@@ -407,6 +407,23 @@ def test_month_lessons_by_schedule_before_date_then_by_checkins():
     assert {r["user_id"]: r["hours"] for r in hours["teachers"]} == {2: 3.0, 4: 3.0}
 
 
+def test_schedule_projected_back_before_checkins_and_no_admin():
+    """Расписание, внесённое в конце месяца («действует с 30.11»), до начала отметок даёт часы за весь
+    месяц — если в то время у класса не стояло другое занятие. Занятия на администраторе не считаются."""
+    since = NEXT_MON
+    db_ = database(entry(1, user_id=2, valid_from=since.isoformat()),                    # новое — с 30.11
+                   entry(2, class_id=2, user_id=3, valid_from=since.isoformat()),         # новое — с 30.11
+                   entry(3, class_id=2, user_id=3, valid_to=(since - timedelta(days=1)).isoformat()),  # старое
+                   entry(4, class_id=3, user_id=1))                                       # на администраторе
+    lessons = d.schedule_lessons(db_, MON, since, [], backfill_before=since)
+    by = sorted((l["date"], l["entry_id"], l["user_id"]) for l in lessons)
+    assert (MON.isoformat(), 1, 2) in by, "новое занятие перенесено на 23.11"
+    assert (MON.isoformat(), 2, 3) not in by and (MON.isoformat(), 3, 3) in by, "в то время стояло старое — оно главнее"
+    assert all(user != 1 for _, _, user in by), "администратор уроков не ведёт"
+    assert not d.schedule_lessons(db_, MON, MON, [], backfill_before=None) or \
+        all(l["entry_id"] == 3 for l in d.schedule_lessons(db_, MON, MON, [])), "без даты — только по сроку"
+
+
 def test_soon_reminders_one_per_school_block():
     """Две школы в день: напоминание перед первым уроком каждой школы, пока там нет отметки."""
     day = [lesson(1, TUE, "09:00", "09:45", school_id=1), lesson(2, TUE, "09:50", "10:35", school_id=1),

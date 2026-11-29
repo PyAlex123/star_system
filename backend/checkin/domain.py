@@ -179,22 +179,26 @@ def _valid_clock(value: Any) -> bool:
 
 def expected_lessons(database: Dict[str, Any], start: date, end: date,
                      exceptions: Iterable[Dict[str, Any]], tracked_only: bool = True,
-                     explicit_bounds: bool = False) -> List[Lesson]:
+                     explicit_bounds: bool = False, backfill_before: Optional[date] = None) -> List[Lesson]:
     """Уроки, которые по расписанию и календарю должны быть с start по end включительно.
 
     Урок попадает сюда, только если его итоговый преподаватель отмечается в боте
     (checkin_tracked); tracked_only=False — уроки всех учителей (schedule_lessons). Отменённые
     праздником или отменой уроки тоже здесь — со статусом cancelled: в «Сегодня» и в отчёте видно,
     почему урока не было. explicit_bounds — срок занятия только явный (valid_from/valid_to),
-    без «с того дня, как внесли»: месяц по расписанию считается целиком.
+    без «с того дня, как внесли»: месяц по расписанию считается целиком. backfill_before — до этой
+    даты действующее расписание переносится назад (projected_back).
     """
     users = {u["id"]: u for u in database.get("users", [])}
     classes = {c["id"]: c for c in database.get("classes", [])}
     schools = {s["id"]: s for s in database.get("schools", [])}
     calendar = sorted(exceptions, key=_id)
+    # Часы без отметок — только учителям: занятия на администраторе не считаются
+    schedule = [e for e in database.get("schedule", [])
+                if tracked_only or (users.get(e.get("user_id")) or {}).get("role") != "superadmin"]
 
     result: List[Lesson] = []
-    for entry in database.get("schedule", []):
+    for entry in schedule:
         cls = classes.get(entry.get("class_id"))
         school = schools.get(cls.get("school_id")) if cls else None
         weekday = entry.get("weekday")
@@ -207,7 +211,8 @@ def expected_lessons(database: Dict[str, Any], start: date, end: date,
         bounds = {**entry, "created_at": None} if explicit_bounds else entry
         day = start + timedelta(days=(weekday - start.isoweekday()) % 7)
         while day <= end:
-            if entry_active_on(bounds, day):
+            if entry_active_on(bounds, day) or (backfill_before is not None and day < backfill_before
+                                                and projected_back(entry, day, schedule)):
                 lesson = _expected_one(entry, day, cls, school, users, calendar, require_tracked=tracked_only)
                 if lesson:
                     result.append(lesson)
@@ -215,13 +220,30 @@ def expected_lessons(database: Dict[str, Any], start: date, end: date,
     return sorted(_join_classes(result, keep_ids=not tracked_only), key=lambda l: (l["starts_at"], l["entry_id"]))
 
 
+def projected_back(entry: Dict[str, Any], day: date, schedule: Iterable[Dict[str, Any]]) -> bool:
+    """Занятие, которое по сроку начинается позже day («действует с …»), всё равно считается в этот
+    день — если в его время у класса не стояло другого занятия. Так расписание, внесённое в конце месяца
+    (правка на будущий день ставит «с этой даты»), даёт часы за весь месяц до начала отметок. Закончившееся
+    к day занятие не переносится; действующее тогда занятие класса в то же время — главнее."""
+    first, last = _day(entry.get("valid_from")), _day(entry.get("valid_to"))
+    if first is None or day >= first or (last is not None and day > last):
+        return False
+    return not any(other is not entry and other.get("class_id") == entry.get("class_id")
+                   and other.get("weekday") == entry.get("weekday")
+                   and other.get("start", "") < entry.get("end", "") and entry.get("start", "") < other.get("end", "")
+                   and entry_active_on({**other, "created_at": None}, day)
+                   for other in schedule)
+
+
 def schedule_lessons(database: Dict[str, Any], start: date, end: date,
-                     exceptions: Iterable[Dict[str, Any]]) -> List[Lesson]:
-    """Уроки по расписанию всех учителей с start по end — для часов без отметок (month_lessons):
-    отмены, праздники и замены календаря учтены. У урока нет номера (id = None), entry_ids — занятия
-    всех его классов."""
+                     exceptions: Iterable[Dict[str, Any]], backfill_before: Optional[date] = None) -> List[Lesson]:
+    """Уроки по расписанию учителей с start по end — для часов без отметок (month_lessons):
+    отмены, праздники и замены календаря учтены, занятия на администраторе не считаются. До backfill_before
+    (дата начала отметок) расписание переносится назад — projected_back. У урока нет номера (id = None),
+    entry_ids — занятия всех его классов."""
     return [dict(lesson, id=None, source="schedule")
-            for lesson in expected_lessons(database, start, end, exceptions, tracked_only=False, explicit_bounds=True)]
+            for lesson in expected_lessons(database, start, end, exceptions, tracked_only=False,
+                                           explicit_bounds=True, backfill_before=backfill_before)]
 
 
 def month_lessons(planned: Iterable[Lesson], scheduled: Iterable[Lesson], users: Iterable[Dict[str, Any]],
@@ -293,6 +315,8 @@ def _expected_one(entry: Dict[str, Any], day: date, cls: Dict[str, Any], school:
     teacher = users.get(teacher_id) if teacher_id is not None else None
     if not teacher or (require_tracked and not teacher.get("checkin_tracked")):
         return None
+    if not require_tracked and teacher.get("role") == "superadmin":
+        return None                               # часы без отметок — только учителям, не администратору
 
     # Отмена сильнее замены: заболевший заменяющий отменяет и урок, который он заменял
     cancels = [e for e in today_rules if e.get("kind") in (HOLIDAY, CANCEL)

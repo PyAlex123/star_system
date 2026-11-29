@@ -574,7 +574,8 @@ function renderCellPop() {
         ${teachers.map((u) => `<button type="button" role="checkbox" aria-checked="${picks.has(u.id)}" data-teacher="${u.id}"
             onclick="toggleCellTeacher(${u.id})">${icon("check", "ic ic-sm")}<span>${escapeHtml(u.name)}</span></button>`).join("")}
       </div>
-      ${teachers.length ? (picks.size ? "" : `<p class="cp-hint">Без учителя: урок не попадёт в отметки и табель.</p>`)
+      ${onAdmin(entries) ? `<p class="cp-hint"><b>Урок записан на администратора</b> — он уроков не ведёт, часы не считаются. Отметьте учителя.</p>` : ""}
+      ${teachers.length ? (picks.size || onAdmin(entries) ? "" : `<p class="cp-hint">Без учителя: урок не попадёт в отметки и табель.</p>`)
         : `<p class="cp-hint">В школе пока нет учителей — назначьте их в разделе «Сотрудники».</p>`}
     </div>
     <div class="field">
@@ -654,7 +655,10 @@ function schoolTeachers(school = activeSchool) {
 
 /** Учителя клетки: у занятой — её учителя, у пустой — все учителя школы. */
 function cellTeacherIds(entries) {
-  if (entries.length) return [...new Set(entries.map((e) => e.user_id).filter((id) => id !== null && id !== undefined))];
+  const admins = new Set(staffList().filter((u) => u.role === "superadmin").map((u) => u.id));
+  if (entries.length) {
+    return [...new Set(entries.map((e) => e.user_id).filter((id) => id !== null && id !== undefined && !admins.has(id)))];
+  }
   return schoolTeachers().map((u) => u.id);
 }
 
@@ -893,9 +897,14 @@ async function saveBells() {
 
 /* ── Окно занятия ─────────────────────────────────────────── */
 
-/** Кого можно поставить учителем: учителя школы, затем администратор (сам себя — вручную). */
+/** Кого можно поставить учителем: учителя школы. Администратор уроков не ведёт. */
 function scheduleTeachers() {
-  return [...schoolTeachers(), ...staffList().filter((u) => u.role === "superadmin")];
+  return schoolTeachers();
+}
+
+/** Занятия, записанные на администратора (старое умолчание): они не считаются в часах. */
+function onAdmin(entries) {
+  return entries.some((e) => staffList().find((u) => u.id === e.user_id)?.role === "superadmin");
 }
 
 function renderDayPick() {

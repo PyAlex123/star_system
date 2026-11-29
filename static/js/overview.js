@@ -334,9 +334,14 @@ function renderOverviewSheet() {
   const month = ovMonth || ovThisMonth();
   const sheet = overviewSheet(month);
   $("ovMonthLabel").textContent = monthLabel(month);
+  // Занятия, записанные на администратора (старое умолчание расписания), в часах не считаются
+  const admins = new Set((state.users || []).filter((u) => u.role === "superadmin").map((u) => u.id));
+  const onAdminCount = (state.schedule || []).filter((e) => admins.has(e.user_id) && !(e.valid_to && e.valid_to < ovToday())).length;
   $("ovLegendNote").textContent = `В клетке — часы за день: ${ovAsHour ? "урок = час" : "по длительности уроков"}.`
-    + (ovSince ? ` До ${dotted(ovSince)} — по расписанию, с этого дня — по отметкам в боте.` : "")
-    + " Кто в боте не отмечается — по расписанию. Нажмите на клетку — уроки этого дня.";
+    + (ovSince ? ` До ${dotted(ovSince)} — по действующему расписанию, с этого дня — по отметкам в боте.` : "")
+    + " Кто в боте не отмечается — по расписанию. Нажмите на клетку — уроки этого дня."
+    + (onAdminCount ? ` В расписании ${onAdminCount} ${plural(onAdminCount, "занятие записано", "занятия записаны", "занятий записано")}`
+      + " на администратора — они не считаются: поставьте учителя в «Расписании»." : "");
   $("ovExcel").href = `${BASE}/api/checkin/report.xlsx?month=${month}`;
   if (!sheet.rows.length) {
     host.innerHTML = `<div class="card empty">${icon("users", "ic ic-xl")}<b>Учителей пока нет</b>Добавьте сотрудников в разделе «Школы».</div>`;
@@ -346,10 +351,7 @@ function renderOverviewSheet() {
       <span>${OV_WEEKDAYS[day.wd - 1]}</span><b>${day.d}</b></th>`).join("");
   const body = sheet.rows.map((row) => {
     const single = row.schools.length === 1 && !row.subs ? row.schools[0].name : "";
-    // Уроки на администраторе — чаще всего старое умолчание расписания: учителя стоит поправить
-    const admin = (state.users || []).find((u) => u.id === row.user_id)?.role === "superadmin";
-    const note = [single, row.tracked ? "" : "по расписанию", admin ? "администратор — проверьте учителя в расписании" : ""]
-      .filter(Boolean).join(" · ");
+    const note = [single, row.tracked ? "" : "по расписанию"].filter(Boolean).join(" · ");
     const subRows = single ? "" : row.schools.map((s) => `
       <tr class="ov-s"><th class="ov-name" scope="row">${escapeHtml(s.name)}</th>${ovCells(s.cells, sheet.days)}${ovTotalCell(s.total, false)}</tr>`).join("");
     const subs = row.subs ? `

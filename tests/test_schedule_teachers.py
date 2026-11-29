@@ -29,8 +29,22 @@ def test_default_is_the_school_teacher_not_admin(teacher):
     r = cell(teacher)
     assert r.status_code == 200, r.text
     assert lesson_users() == [TEACHER], "администратор ставит урок — учитель урока учитель школы"
-    assert cell(teacher, weekday=2, user_ids=[1]).status_code == 200
-    assert lesson_users(weekday=2) == [1], "себя администратор может поставить вручную"
+    r = cell(teacher, weekday=2, user_ids=[1])
+    assert r.status_code == 400 and "Администратор уроков не ведёт" in r.json()["detail"]
+
+
+def test_lesson_on_admin_is_replaced_by_teacher(teacher):
+    """Урок, записанный на администратора по старому умолчанию: первая же правка клетки его снимает."""
+    def _on_admin(database):
+        database["schedule"].append({"id": 900, "class_id": 1, "weekday": 3, "start": "08:00", "end": "08:45",
+                                     "room": "", "user_id": 1, "created_at": "2026-11-01", "lesson": 1,
+                                     "valid_from": None, "valid_to": None, "tag": None})
+    db.transaction(_on_admin)
+    assert cell(teacher, weekday=3, class_ids=[1, 2]).status_code == 200
+    assert set(lesson_users(weekday=3, class_id=1) + lesson_users(weekday=3, class_id=2)) == {None}, \
+        "администратор снят; учителя — в следующей правке"
+    assert cell(teacher, weekday=3, class_ids=[1, 2], user_ids=[TEACHER]).status_code == 200
+    assert lesson_users(weekday=3, class_id=1) == [TEACHER]
 
 
 def test_two_teachers_of_school_both_by_default(teacher):

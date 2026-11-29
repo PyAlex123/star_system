@@ -912,8 +912,9 @@ def _month_lessons(conn, database: Dict[str, Any], first: date, last: date, now:
         (first.isoformat(), last.isoformat())))
     exceptions = store.rows(conn.execute(
         "SELECT * FROM exceptions WHERE date_to >= ? AND date_from <= ?", (first.isoformat(), last.isoformat())))
-    scheduled = d.schedule_lessons(database, first, last, exceptions)
-    lessons = d.month_lessons(planned, scheduled, database.get("users", []), _since(settings), now)
+    since = _since(settings)
+    scheduled = d.schedule_lessons(database, first, last, exceptions, backfill_before=since)
+    lessons = d.month_lessons(planned, scheduled, database.get("users", []), since, now)
     return lessons if user_id is None else [l for l in lessons if l.get("user_id") == user_id]
 
 
