@@ -294,6 +294,27 @@ def mark_no_checkin(now: Optional[datetime] = None) -> int:
     return count
 
 
+def remind_before(now: Optional[datetime] = None) -> int:
+    """За remind_before_min минут до первого урока в школе — напомнить отметиться, если отметки
+    ещё нет. В другой школе в тот же день — своё напоминание (domain.soon_reminders)."""
+    now = now or clock.now_utc()
+    count = 0
+    with store.tx() as conn:
+        settings = store.get_settings(conn)
+        minutes = settings["remind_before_min"]
+        if minutes <= 0:
+            return 0
+        # Уроки с полудня назад: начавшиеся тоже нужны — по ним видно, что урок продолжает блок
+        lessons = store.rows(conn.execute(
+            "SELECT * FROM planned_lessons WHERE starts_at >= ? AND starts_at <= ?",
+            (clock.iso(now - timedelta(hours=12)), clock.iso(now + timedelta(minutes=minutes)))))
+        for lesson in d.soon_reminders(lessons, now, minutes, settings["merge_gap_min"]):
+            before = conn.total_changes
+            _enqueue(conn, lesson["id"], "soon_teacher")
+            count += conn.total_changes > before
+    return count
+
+
 def _daily_jobs(now: datetime) -> bool:
     """Раз в сутки после 03:00: снимок базы для бэкапа и чистка старого журнала шагов."""
     local = clock.local(now)
@@ -318,6 +339,7 @@ def tick(now: Optional[datetime] = None) -> Dict[str, Any]:
         "reconcile": reconcile(now, database),
         "expired": expire_videos(now),
         "no_checkin": mark_no_checkin(now),
+        "soon": remind_before(now),
         "daily": _daily_jobs(now),
     }
 
@@ -1102,6 +1124,11 @@ def outbox(now: Optional[datetime] = None) -> Dict[str, Any]:
                 continue
             if note["kind"] == "late_teacher" and (lesson["status"] != d.NO_CHECKIN
                                                    or clock.parse(lesson["ends_at"]) <= now):
+                conn.execute("UPDATE notifications SET status = 'skipped' WHERE id = ?", (note["id"],))
+                continue
+            # Напоминание заранее: уже отметился или урок начался — не нужно
+            if note["kind"] == "soon_teacher" and (lesson["status"] != d.PLANNED
+                                                   or clock.parse(lesson["starts_at"]) <= now):
                 conn.execute("UPDATE notifications SET status = 'skipped' WHERE id = ?", (note["id"],))
                 continue
             if note["kind"] == "review" and not chat_id:

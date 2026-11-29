@@ -368,6 +368,27 @@ def test_blocks_split_by_school_and_teacher():
     assert len(d.blocks([lessons[0], other], 30)) == 2, "у разных преподавателей — разные блоки"
 
 
+def test_soon_reminders_one_per_school_block():
+    """Две школы в день: напоминание перед первым уроком каждой школы, пока там нет отметки."""
+    day = [lesson(1, TUE, "09:00", "09:45", school_id=1), lesson(2, TUE, "09:50", "10:35", school_id=1),
+           lesson(3, TUE, "13:00", "13:45", school_id=2), lesson(4, TUE, "13:50", "14:35", school_id=2)]
+    ids = lambda now: [l["id"] for l in d.soon_reminders(day, now, 10, 30)]
+    assert ids(at(TUE, "08:52")) == [1], "за 8 минут до первого урока в школе A"
+    assert ids(at(TUE, "08:40")) == [], "рано — 20 минут до урока"
+    assert ids(at(TUE, "09:45")) == [], "второй урок школы A — продолжение блока, не напоминаем"
+    assert ids(at(TUE, "12:51")) == [3], "вторая школа — своё напоминание"
+    assert ids(at(TUE, "13:00")) == [], "урок начался — дальше напоминание «уже идёт»"
+    assert d.soon_reminders(day, at(TUE, "12:51"), 0, 30) == [], "0 — не напоминать"
+
+
+def test_soon_reminders_skip_checked_and_cancelled():
+    checked = [lesson(1, TUE, "13:00", "13:45", status=d.CHECKED_IN), lesson(2, TUE, "13:50", "14:35")]
+    assert d.soon_reminders(checked, at(TUE, "12:55"), 10, 30) == [], "в блоке уже отметился"
+    cancelled = [lesson(1, TUE, "13:00", "13:45", status=d.CANCELLED), lesson(2, TUE, "13:50", "14:35")]
+    assert [l["id"] for l in d.soon_reminders(cancelled, at(TUE, "13:45"), 10, 30)] == [2], \
+        "первый урок отменён — напоминаем перед следующим"
+
+
 def test_block_across_midnight():
     late_evening = lesson(1, MON, "23:00", "23:45")
     after_midnight = lesson(2, TUE, "00:15", "01:00")

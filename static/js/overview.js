@@ -239,7 +239,8 @@ function ovHoursLine(row) {
 }
 
 function ovMarkChip(item) {
-  if (item.p.mark) return `<span class="ck-chip ${item.p.mark.cls}">${escapeHtml(item.p.mark.text)}</span>`;
+  // Отметка по каждой школе дня: пропуск во второй школе не прячется за отметкой в первой
+  if (item.p.marks?.length) return item.p.marks.map((m) => `<span class="ck-chip ${m.cls}">${escapeHtml(m.text)}</span>`).join("");
   return item.user.checkin_tracked ? "" : `<span class="ck-chip">не отмечается в боте</span>`;
 }
 

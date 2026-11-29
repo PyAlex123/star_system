@@ -354,6 +354,19 @@ def test_staff_mark():
     assert mark('[{state: "ahead"}]') is None
 
 
+def test_staff_marks_per_school():
+    """Отметился в первой школе, во второй — нет: оба значка, пропуск не прячется."""
+    lessons = ('[{state: "missing", start: "13:00", school_id: 2, school: "ForKids"},'
+               ' {state: "ok", checkin_at: "08:50", start: "09:00", school_id: 1, school: "Genesis"},'
+               ' {state: "ok", checkin_at: "08:50", start: "09:50", school_id: 1, school: "Genesis"}]')
+    marks = eval_common(f"staffMarks({lessons}).map(m => [m.cls, m.text])", BELL)
+    assert marks == [["ok", "Genesis: Отметка в 08:50"], ["missing", "ForKids: Нет отметки"]]
+    assert eval_common(f"marksSummary(staffMarks({lessons}))", BELL) == {"cls": "missing", "came": True}
+    one = '[{state: "ok", checkin_at: "08:50", start: "09:00", school_id: 1, school: "Genesis"}]'
+    assert eval_common(f"staffMarks({one}).map(m => m.text)", BELL) == ["Отметка в 08:50"], "одна школа — как раньше"
+    assert eval_common('staffMarks([{state: "ahead", start: "09:00", school_id: 1}])', BELL) == []
+
+
 def test_group_lessons_joins_classes_of_one_lesson():
     items = ('[{start: "09:00", end: "09:45", school_id: 1, class: "8-Б", room: ""},'
              ' {start: "08:00", end: "08:45", school_id: 1, class: "5-А", room: "12"},'

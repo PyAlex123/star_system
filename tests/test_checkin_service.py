@@ -151,6 +151,48 @@ def test_teacher_reminder_can_be_switched_off():
     assert [kind for _, kind, _ in notifications()] == ["review"]
 
 
+def test_reminder_before_lesson_once_per_school():
+    """За 10 минут до первого урока в школе — напоминание; вторая школа в тот же день — своё."""
+    def _second_school(database):
+        database["schools"].append({"id": 2, "name": "ForKids", "theme": "notebook", "lat": LAT + 0.05,
+                                    "lon": LON, "radius_m": 150})
+        database["classes"].append({"id": 9, "school_id": 2, "name": "1-А"})
+        teacher = db.find_user(database, 2)
+        db.set_posts(teacher, {**teacher.get("posts", {}), "2": ["teacher"]})
+    prepare(entry(1), entry(2, start="09:50", end="10:35"), entry(3, start="13:00", end="13:45", class_id=9))
+    db.transaction(_second_school)
+    now_at(MON, "07:00")
+    service.tick()
+    first, second, third = [l["id"] for l in lessons()]
+    now_at(MON, "08:51")
+    assert service.tick()["soon"] == 1
+    assert service.tick()["soon"] == 0, "повтор не ставится"
+    now_at(MON, "09:41")
+    assert service.tick()["soon"] == 0, "второй урок той же школы — тот же блок"
+    now_at(MON, "12:52")
+    assert service.tick()["soon"] == 1
+    soon = [(lid, status) for lid, kind, status in notifications() if kind == "soon_teacher"]
+    assert soon == [(first, "pending"), (third, "pending")] and second not in dict(soon)
+    out = service.outbox(clock.at(MON, "12:53"))
+    assert [n["note"]["lesson_id"] for n in out["notifications"] if n["note"]["kind"] == "soon_teacher"] == [third], \
+        "напоминание о начавшемся уроке не отправляется"
+
+
+def test_reminder_before_lesson_skipped_after_checkin():
+    prepare(entry(1))
+    now_at(MON, "07:00")
+    service.tick()
+    now_at(MON, "08:52")
+    service.tick()
+    assert checkin(now_at(MON, "08:54"))["result"] == "await_video"
+    video(clock.at(MON, "08:55"))
+    out = service.outbox(clock.at(MON, "08:55"))
+    assert not [n for n in out["notifications"] if n["note"]["kind"] == "soon_teacher"], "уже отметился"
+    with store.tx() as conn:
+        store.set_setting(conn, "remind_before_min", 0)
+    assert service.remind_before(clock.at(MON, "08:52")) == 0, "0 — не напоминать"
+
+
 def test_waiting_for_video_holds_back_no_checkin():
     prepare(entry(1))
     now_at(MON, "07:00")

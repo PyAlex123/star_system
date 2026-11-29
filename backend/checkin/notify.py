@@ -29,6 +29,8 @@ log = logging.getLogger("stars.checkin.notify")
 
 SEND_PAUSE_SEC = 0.05            # Telegram терпит ~30 сообщений в секунду; в группу — меньше
 MAX_TEACHER_LINES = 40           # длинная сводка обрезается — полный список в файле
+# Личные напоминания преподавателю: вид уведомления → ключ текста
+TEACHER_REMINDERS = {"late_teacher": "late_reminder", "soon_teacher": "soon_reminder"}
 
 _locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
 
@@ -224,12 +226,14 @@ async def _send_notifications(bot: Bot, chat_id: int, items: List[Dict[str, Any]
             message = await bot.send_message(chat_id, card_text(lesson), reply_markup=card_keyboard(lesson["id"]))
             await _to_thread(service.mark_notification, note["id"], "sent", chat_id, message.message_id)
             sent += 1
-        elif note["kind"] == "late_teacher":
+        elif note["kind"] in TEACHER_REMINDERS:
+            # Преподавателю: урок начался, а отметки нет (late_teacher) или скоро урок (soon_teacher)
             if not teacher.get("tg_id") or teacher.get("tg_blocked_at") or not teacher.get("consent_at"):
                 await _to_thread(service.mark_notification, note["id"], "skipped")
                 continue
             lang = lang_of(teacher.get("lang"))
-            text = t(lang, "late_reminder", time=lesson["start"], school=e(lesson["school"]), cls=e(lesson["class"]))
+            text = t(lang, TEACHER_REMINDERS[note["kind"]], time=lesson["start"], school=e(lesson["school"]),
+                     cls=e(lesson["class"]))
             try:
                 message = await bot.send_message(teacher["tg_id"], text)
             except TelegramForbiddenError:

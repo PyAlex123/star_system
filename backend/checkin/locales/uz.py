@@ -32,7 +32,8 @@ TEXTS = {
             "1. Maktabga kelgach, «📍 Darsga keldim» tugmasini bosing (telefondan).\n"
             "2. 5 soniyalik dumaloq video yozing: oʻzingiz va maktabga kirish joyi.\n"
             "3. Bot dars hisoblangan-hisoblanmaganini aytadi.\n\n"
-            "Belgi darsdan bir soat oldin ochiladi. Bir maktabdagi ketma-ket darslar — bitta belgi.",
+            "Belgi darsdan bir soat oldin ochiladi. Bir maktabdagi ketma-ket darslar — bitta belgi; "
+            "oʻsha kuni boshqa maktabda — alohida belgi.",
 
     # Menyu
     "menu_here": "📍 Darsga keldim",
@@ -103,6 +104,8 @@ TEXTS = {
     # Eslatma va administrator
     "late_reminder": "⏰ Soat {time} dagi dars ({school}, {cls}) boshlandi, lekin belgi yoʻq. "
                      "Agar joyida boʻlsangiz — «📍 Darsga keldim» tugmasini bosing va dumaloq video yozing.",
+    "soon_reminder": "🔔 Soat {time} da dars: {school}, {cls}. Yetib kelgach, «📍 Darsga keldim» tugmasini bosing "
+                     "va dumaloq video yozing.",
     "admin_bound": "Telegram bogʻlandi, {name}. Siz davomat administratorisiz: bu botni yopiq «Отметки» "
                    "guruhiga qoʻshing va u yerda /setchat buyrugʻini yuboring. U yerga belgilar va "
                    "tugmali dars kartochkalari keladi.",

@@ -57,7 +57,7 @@ def test_fresh_store_has_schema_and_default_settings():
     assert settings == {
         "grace_minutes": 5, "checkin_window_before_min": 60, "video_note_deadline_sec": 120,
         "review_after_min": 15, "merge_gap_min": 30, "lesson_horizon_days": 14,
-        "notify_teacher_late": True, "report_chat_id": 0, "lesson_as_hour": True,
+        "notify_teacher_late": True, "report_chat_id": 0, "lesson_as_hour": True, "remind_before_min": 10,
     }
     with store.tx() as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}

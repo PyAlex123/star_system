@@ -438,6 +438,23 @@ def due_for_review(lesson: Lesson, now: datetime, review_after_min: int, pending
     return now >= _start(lesson) + timedelta(minutes=review_after_min)
 
 
+def soon_reminders(lessons: Iterable[Lesson], now: datetime, remind_before_min: int,
+                   merge_gap_min: int) -> List[Lesson]:
+    """Кому напомнить отметиться заранее: первые уроки блоков (уроки подряд в одной школе —
+    blocks), которые начнутся в ближайшие remind_before_min минут, если в блоке ещё нет отметки.
+    Вторая школа за день — свой блок и своё напоминание. 0 — не напоминать.
+    lessons — уроки вокруг now, включая уже начавшиеся: по ним видно, что урок продолжает блок."""
+    if remind_before_min <= 0:
+        return []
+    soon = now + timedelta(minutes=remind_before_min)
+    result: List[Lesson] = []
+    for block in blocks([l for l in lessons if l.get("status") != CANCELLED], merge_gap_min):
+        first = block[0]
+        if now < _start(first) <= soon and all(l.get("status") == PLANNED for l in block):
+            result.append(first)
+    return result
+
+
 # ── Проверка сообщений Telegram (для бота) ────────────────────────────────────
 
 def location_problem(forwarded: bool, venue: bool, live_period: Optional[int]) -> Optional[str]:

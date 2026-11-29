@@ -79,6 +79,32 @@ function staffMark(planned) {
   return null;
 }
 
+/** Отметки за день по школам: у каждой школы своя отметка (уроки подряд в одной школе — одна).
+ *  Одна школа — как staffMark; несколько — по значку на школу, в порядке её первого урока:
+ *  «Genesis: Отметка в 08:50», «ForKids: Нет отметки» — пропуск во второй школе виден. */
+function staffMarks(planned) {
+  const schools = new Map();
+  for (const lesson of planned.slice().sort((a, b) => clockMinutes(a.start || "00:00") - clockMinutes(b.start || "00:00"))) {
+    const key = lesson.school_id ?? lesson.school ?? "";
+    if (!schools.has(key)) schools.set(key, { name: lesson.school || "", items: [] });
+    schools.get(key).items.push(lesson);
+  }
+  if (schools.size <= 1) {
+    const mark = staffMark(planned);
+    return mark ? [mark] : [];
+  }
+  return [...schools.values()].map(({ name, items }) => {
+    const mark = staffMark(items);
+    return mark && { ...mark, school: name, text: name ? `${name}: ${mark.text}` : mark.text };
+  }).filter(Boolean);
+}
+
+/** Одна строка для сводки: пришёл, если отметился хоть где-то; «нет отметки» — если хоть в одной школе. */
+function marksSummary(marks) {
+  if (!marks.length) return null;
+  return { cls: marks.find((m) => m.cls === "missing")?.cls || marks[0].cls, came: marks.some((m) => m.came) };
+}
+
 /** Занятия одного времени в одной школе — один урок: объединённые классы вместе. */
 function groupLessons(items) {
   const groups = new Map();
@@ -248,7 +274,8 @@ function staffToday(user, day) {
     return {
       lessons: groupLessons(live.map((l) => ({ start: l.start, end: l.end, school_id: l.school_id,
                                               school: l.school, class: l.class, room: l.room }))),
-      planned: live.map((l) => ({ state: l.state, late_minutes: l.late_minutes, checkin_at: l.checkin?.at || null })),
+      planned: live.map((l) => ({ state: l.state, late_minutes: l.late_minutes, checkin_at: l.checkin?.at || null,
+                                  start: l.start, school_id: l.school_id, school: l.school })),
     };
   }
   const weekday = isoWeekday(day);
@@ -266,9 +293,10 @@ function staffToday(user, day) {
 function presenceOf(user, day, minutes) {
   const { lessons, planned } = staffToday(user, day);
   const moment = staffMoment(lessons, minutes);
-  const mark = staffMark(planned);
+  const marks = staffMarks(planned);                 // по школам: у каждой своя отметка
+  const mark = marksSummary(marks);
   const atWork = moment.kind === "lesson" || moment.kind === "break" || (moment.kind === "before" && Boolean(mark?.came));
-  return { moment, mark, atWork, tracked: planned.length > 0 };
+  return { moment, mark, marks, atWork, tracked: planned.length > 0 };
 }
 
 function presenceHtml(user, p) {
@@ -282,7 +310,7 @@ function presenceHtml(user, p) {
   else if (p.moment.kind === "before") parts.push(chip("", `Начало в ${l.start}`), `<span class="un-text">${where(l)}</span>`);
   else if (p.moment.kind === "done") parts.push(`<span class="un-text muted">Уроки закончились · последний до&nbsp;${l.end}</span>`);
   else if (Object.values(user.posts || {}).flat().includes("teacher")) parts.push(`<span class="un-text muted">Сегодня уроков нет</span>`);
-  if (p.mark) parts.push(chip(p.mark.cls, p.mark.text));
+  for (const mark of p.marks || []) parts.push(chip(mark.cls, mark.text));
   return parts.join("");
 }
 
