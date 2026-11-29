@@ -30,7 +30,7 @@ def add_school(item: schemas.SchoolCreate):
         if any(s["name"].strip().lower() == name.lower() for s in database["schools"]):
             raise bad_request("Такая школа уже есть")
         school = {"id": db.next_counted_id(database, "schools"), "name": name, "theme": themes.DEFAULT_THEME,
-                  "bells": db.default_bells(), "days": db.SCHOOL_DAYS[0], **db.SCHOOL_CHECKIN_DEFAULTS,
+                  "bells": db.default_bells(), "bells2": None, "days": db.SCHOOL_DAYS[0], **db.SCHOOL_CHECKIN_DEFAULTS,
                   **db.SCHOOL_REWARDS_DEFAULTS}
         database["schools"].append(school)
         return school

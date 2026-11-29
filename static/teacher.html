@@ -1290,6 +1290,30 @@
         <svg class="ic ic-sm"><use href="#i-plus"></use></svg>Урок</button>
       <label class="check"><input type="checkbox" id="bellsSaturday">Суббота — учебный день</label>
     </div>
+    <div class="bells-second">
+      <label class="check"><input type="checkbox" id="bells2On" onchange="toggleBells2(this.checked)">Второе время уроков</label>
+      <p class="field-hint">Например, детский сад: занятия по 30 минут без перемен. Его уроки встанут в ту же таблицу, строками по времени.</p>
+      <div id="bells2Box" hidden>
+        <div class="field"><label for="bells2Name">Название</label>
+          <input type="text" id="bells2Name" maxlength="40" value="Детский сад"></div>
+        <div class="bells-quick">
+          <span class="field-label">Заполнить по порядку</span>
+          <div class="bells-quick-row">
+            <div class="field"><label for="bq2First">Первый урок</label><input type="time" id="bq2First" value="09:30"></div>
+            <div class="field"><label for="bq2Length">Урок, мин</label><input type="number" id="bq2Length" min="10" max="180" value="30" inputmode="numeric"></div>
+            <div class="field"><label for="bq2Pause">Перемена, мин</label><input type="number" id="bq2Pause" min="0" max="120" value="0" inputmode="numeric"></div>
+            <div class="field"><label for="bq2Count">Уроков</label><input type="number" id="bq2Count" min="1" max="12" value="5" inputmode="numeric"></div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="fillBells(2)">
+            <svg class="ic ic-sm"><use href="#i-refresh"></use></svg>Заполнить</button>
+        </div>
+        <div class="bells-list" id="bells2List" role="group" aria-label="Уроки второго времени"></div>
+        <div class="bells-more">
+          <button type="button" class="btn btn-ghost btn-sm" id="bells2Add" onclick="addBell(2)">
+            <svg class="ic ic-sm"><use href="#i-plus"></use></svg>Урок</button>
+        </div>
+      </div>
+    </div>
     <div class="modal-actions ruled">
       <button class="btn btn-ghost" onclick="closeModal('modalBells')">Отмена</button>
       <button class="btn" onclick="saveBells()">Сохранить</button>

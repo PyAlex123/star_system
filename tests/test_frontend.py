@@ -289,6 +289,33 @@ def test_bell_moment(clock, expected):
     assert eval_common(f"bellMoment({SLOTS}, {h * 3600 + m * 60 + s})", BELL) == expected
 
 
+GARDEN_SCHOOL = ('{bells: [{start: "09:00", end: "09:45"}, {start: "09:50", end: "10:35"}, {start: "12:20", end: "13:05"}],'
+                 ' bells2: {name: "Детский сад", bells: [{start: "09:30", end: "10:00"}, {start: "10:00", end: "10:30"}]}}')
+
+
+def test_bell_rows_mix_two_times_by_clock():
+    rows = eval_common(f"bellRows({GARDEN_SCHOOL}).map(r => [r.lesson, r.n, r.start, r.set])", BELL)
+    assert rows == [[1, 1, "09:00", ""], [101, 1, "09:30", "Детский сад"], [2, 2, "09:50", ""],
+                    [102, 2, "10:00", "Детский сад"], [3, 3, "12:20", ""]]
+    assert eval_common(f"[lessonLabel({GARDEN_SCHOOL}, 2), lessonLabel({GARDEN_SCHOOL}, 102), lessonLabel({GARDEN_SCHOOL}, null)]",
+                       BELL) == ["2-й урок", "2-й урок · Детский сад", ""]
+
+
+def test_bell_slots_prefer_my_garden_lessons():
+    mine = '[{lesson: 101, start: "09:30", end: "10:00"}, {lesson: 102, start: "10:00", end: "10:30"}, {lesson: 3, start: "12:20", end: "13:05"}]'
+    slots = eval_common(f"bellSlots({GARDEN_SCHOOL}, {mine}).map(s => [s.start, s.n, s.set])", BELL)
+    assert slots == [["09:30", 1, "Детский сад"], ["10:00", 2, "Детский сад"], ["12:20", 3, ""]], \
+        "у учителя садовские занятия — звонок по ним, наложившиеся школьные уроки не мешают"
+    plain = eval_common(f"bellSlots({GARDEN_SCHOOL}, []).map(s => s.start)", BELL)
+    assert plain == ["09:00", "09:50", "12:20"], "без своих садовских занятий — школьные звонки"
+
+
+def test_entries_name_counts_class_once():
+    entries = "[{class_id: 1, user_id: 7}, {class_id: 1, user_id: 8}, {class_id: 2, user_id: 7}]"
+    assert eval_common(f"uniqueClasses({entries}).map(e => e.class_id)", BELL) == [1, 2], \
+        "урок вдвоём — два занятия, а класс в клетке один"
+
+
 def test_bell_moment_without_lessons():
     assert eval_common("bellMoment([], 30000)", BELL) == {"kind": "none"}
 

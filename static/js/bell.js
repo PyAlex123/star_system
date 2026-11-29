@@ -110,9 +110,17 @@ function myEntriesOn(schoolId, day) {
     && e.weekday === weekday && entryShownOn(e, day));
 }
 
-/** Уроки школы по звонкам и свои занятия в другое время (если не пересекаются со звонками). */
+/** Уроки школы по звонкам и свои занятия в другое время (если не пересекаются со звонками).
+ *  У школы со вторым временем уроков (детский сад) звонки двух наборов накладываются — берём
+ *  без наложений по старшинству: урок, где у меня занятие, → основное время → второе. */
 function bellSlots(school, mine) {
-  const slots = (school.bells || []).map((b, i) => ({ start: b.start, end: b.end, n: i + 1 }));
+  const busy = new Set(mine.map((e) => e.lesson).filter(Boolean));
+  const rank = (row) => (busy.has(row.lesson) ? 0 : row.set ? 2 : 1);
+  const slots = [];
+  for (const row of bellRows(school).sort((a, b) => rank(a) - rank(b) || clockMinutes(a.start) - clockMinutes(b.start))) {
+    if (slots.some((s) => overlaps(s, row))) continue;
+    slots.push({ start: row.start, end: row.end, n: row.n, set: row.set, lesson: row.lesson });
+  }
   for (const e of mine.slice().sort((a, b) => clockMinutes(a.start) - clockMinutes(b.start))) {
     if (e.lesson || slots.some((s) => overlaps(s, e))) continue;
     slots.push({ start: e.start, end: e.end, n: null });
@@ -127,7 +135,7 @@ function ownText(entries) {
   return names + (room ? `, каб. ${room}` : "");
 }
 
-const slotName = (slot) => (slot.n ? `${slot.n}-й урок` : "урок");
+const slotName = (slot) => (slot.n ? `${slot.n}-й урок${slot.set ? ` · ${slot.set}` : ""}` : "урок");
 const slotUntil = (slot) => (slot.n ? `до ${slot.n}-го урока` : "до урока");
 
 /** Что показать в звонке сейчас; null — виджета нет (выходной, у школы нет уроков). */
@@ -146,7 +154,7 @@ function bellView(school, now = new Date()) {
                  left: moment.left, done: moment.total ? 1 - moment.left / moment.total : null };
 
   if (moment.kind === "lesson") {
-    view.title = slot.n ? `Идёт ${slot.n}-й урок` : "Идёт урок";
+    view.title = `Идёт ${slotName(slot)}`;
     view.cap = "до конца урока";
     view.meta.push(`${slot.start}–${slot.end}`);
     const next = ownFrom(moment.i + 1);

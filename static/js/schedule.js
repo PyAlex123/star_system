@@ -7,11 +7,14 @@
    Занятие стоит в ячейке таблицы, если его время совпало с уроком школы:
    entry.lesson — номер урока (с 1), иначе null — «в другое время».
    В ячейке один урок; объединённые классы — несколько занятий в одной ячейке
-   (по одному на класс) с общими учителем и кабинетом. */
+   (по одному на класс) с общими учителем и кабинетом, урок вдвоём — по занятию на учителя.
+   У школы может быть второе время уроков (school.bells2, например «Детский сад»): номера его
+   уроков — 101, 102, …; строки таблицы обоих наборов идут вместе, по времени. */
 
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const WEEKDAYS_FULL = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"];
 const MAX_BELLS = 12;
+const BELLS2_FROM = 100;      // номера уроков второго времени школы (school.bells2): 101, 102, …
 
 let scheduleClass = null;     // фильтр на вкладке «Расписание»: null — все классы
 let scheduleTarget = null;    // занятие в окне правки; null — новое
@@ -21,6 +24,7 @@ let cellPick = null;          // открытая ячейка: { school, weekda
                               // date — день открытой недели, combine — выбор нескольких классов,
                               // draft — отмеченные id
 let bellsDraft = [];          // время уроков в окне «Время уроков»
+let bells2Draft = { on: false, name: "", bells: [] };   // второе время уроков в том же окне
 let scheduleWeek = 0;         // 0 — эта неделя, −1 — прошлая, 1 — следующая
 let scheduleView = "table";   // "table" — таблица уроков, "plan" — план занятий (plans.js), адрес #schedule/plan
 let scheduleSplit = false;    // окно занятия в режиме «новое время с даты»
@@ -132,8 +136,25 @@ function weekSchedule(dates = thisWeekDates(scheduleWeek)) {
   return schoolSchedule().filter((e) => entryShownOn(e, dates[e.weekday - 1]));
 }
 
-function schoolBells() {
-  return schoolById(activeSchool)?.bells || [];
+/** Строки таблицы: уроки основного и второго времени по началу (при равном — основное первым).
+ *  { lesson — номер в занятиях, n — номер в своём наборе, start, end, set — название второго времени или "" }. */
+function bellRows(school) {
+  const main = (school?.bells || []).map((b, i) => ({ lesson: i + 1, n: i + 1, start: b.start, end: b.end, set: "" }));
+  const name = school?.bells2?.name || "";
+  const second = (school?.bells2?.bells || []).map((b, i) => ({ lesson: BELLS2_FROM + i + 1, n: i + 1, start: b.start, end: b.end, set: name }));
+  return [...main, ...second].sort((a, b) => clockMinutes(a.start) - clockMinutes(b.start) || (a.set ? 1 : 0) - (b.set ? 1 : 0));
+}
+
+/** Урок школы по номеру из любого набора. */
+function bellOf(school, lesson) {
+  return bellRows(school).find((row) => row.lesson === lesson) || null;
+}
+
+/** «2-й урок» или «2-й урок · Детский сад» — у второго времени уроков. */
+function lessonLabel(school, lesson) {
+  if (!lesson) return "";
+  if (lesson <= BELLS2_FROM) return `${lesson}-й урок`;
+  return `${lesson - BELLS2_FROM}-й урок · ${school?.bells2?.name || "второе время"}`;
 }
 
 /** Занятия ячейки — классы урока в порядке списка классов. */
@@ -304,8 +325,8 @@ function renderSchedule() {
   }
   const dates = thisWeekDates(scheduleWeek);
   const all = weekSchedule(dates);
-  const bells = schoolBells();
-  const days = visibleDays(schoolById(activeSchool)?.days, all);
+  const school = schoolById(activeSchool);
+  const days = visibleDays(school?.days, all);
   const today = isoDate(new Date());
   const range = weekRangeLabel(dates);
   $("weekLabel").textContent = scheduleWeek === 0 ? `Эта неделя · ${range}` : range;
@@ -320,13 +341,13 @@ function renderSchedule() {
           <b>${WEEKDAYS[i]}</b><span>${d}.${m}</span></div>`;
       }).join("")}
     </div>`;
-  const rows = bells.map((bell, i) => {
-    const n = i + 1;
-    return `<div class="sg-row" role="row">
-      <div class="sg-num" role="rowheader"><b>${n}</b><span>${escapeHtml(bell.start)}<span class="sg-end">–${escapeHtml(bell.end)}</span></span></div>
-      ${Array.from({ length: days }, (_, d) => scheduleCell(d + 1, n, all, dates[d], today)).join("")}
-    </div>`;
-  }).join("");
+  // Уроки второго времени (детский сад) — своими строками между обычными, по времени
+  const rows = bellRows(school).map((row) => `<div class="sg-row ${row.set ? "sg-second" : ""}" role="row">
+      <div class="sg-num" role="rowheader" ${row.set ? `aria-label="${escapeHtml(lessonLabel(school, row.lesson))}, ${escapeHtml(row.start)}–${escapeHtml(row.end)}"` : ""}>
+        <b>${row.n}</b><span>${escapeHtml(row.start)}<span class="sg-end">–${escapeHtml(row.end)}</span></span>
+        ${row.set ? `<span class="sg-set" title="${escapeHtml(row.set)}">${escapeHtml(row.set)}</span>` : ""}</div>
+      ${Array.from({ length: days }, (_, d) => scheduleCell(d + 1, row.lesson, all, dates[d], today)).join("")}
+    </div>`).join("");
   grid.innerHTML = head + rows;
 
   // Урок вдвоём — одна карточка (учителя через запятую)
@@ -346,7 +367,7 @@ function renderSchedule() {
 
 function scheduleCell(weekday, lesson, all, date, today) {
   const entries = cellEntries(weekday, lesson, all);
-  const where = `${WEEKDAYS_FULL[weekday - 1]}, ${lesson}-й урок`;
+  const where = `${WEEKDAYS_FULL[weekday - 1]}, ${lessonLabel(schoolById(activeSchool), lesson)}`;
   const open = cellPick?.weekday === weekday && cellPick?.lesson === lesson;
   const dim = scheduleClass !== null && !entries.some((e) => e.class_id === scheduleClass);
   let inner;
@@ -436,7 +457,8 @@ function closeCellPop() {
 function renderCellPop() {
   const pop = $("cellPop");
   const { weekday, lesson, combine, draft } = cellPick;
-  const bell = schoolBells()[lesson - 1];
+  const school = schoolById(activeSchool);
+  const bell = bellOf(school, lesson);
   if (!bell) return closeCellPop();
   const entries = cellEntries(weekday, lesson);
   const entry = entries[0] || null;
@@ -458,7 +480,7 @@ function renderCellPop() {
       <button type="button" class="btn btn-sm" onclick="saveCellCombo()" ${changed ? "" : "disabled"}>${icon("check", "ic ic-sm")}Сохранить</button>
     </div>`;
   pop.innerHTML = `
-    <div class="cp-head"><b id="cellPopTitle">${WEEKDAYS[weekday - 1]} · ${lesson}-й урок</b>
+    <div class="cp-head"><b id="cellPopTitle">${WEEKDAYS[weekday - 1]} · ${escapeHtml(lessonLabel(school, lesson))}</b>
       <span>${escapeHtml(bell.start)}–${escapeHtml(bell.end)}</span></div>
     ${cellPick.date > isoDate(new Date()) && scheduleWeek > 0
       ? `<p class="cp-hint">Правка действует с ${escapeHtml(dotted(cellPick.date))}; прошлые недели не меняются.</p>` : ""}
@@ -514,8 +536,8 @@ async function saveCellCombo() {
     await saveCell(classes.map((c) => c.id));
     closeCellPop();
     await loadState();
-    toast(classes.length ? `${combinedName(classes.map((c) => c.name))}: ${WEEKDAYS_FULL[weekday - 1]}, ${lesson}-й урок`
-      : `Урок убран: ${WEEKDAYS_FULL[weekday - 1]}, ${lesson}-й`, "success");
+    toast(classes.length ? `${combinedName(classes.map((c) => c.name))}: ${WEEKDAYS_FULL[weekday - 1]}, ${lessonLabel(schoolById(activeSchool), lesson)}`
+      : `Урок убран: ${WEEKDAYS_FULL[weekday - 1]}, ${lessonLabel(schoolById(activeSchool), lesson)}`, "success");
   } catch (error) {
     toast(error.message, "error");
   }
@@ -576,8 +598,8 @@ async function pickCellClass(classId) {
     await saveCell(classId ? [classId] : []);
     closeCellPop();
     await loadState();
-    toast(classId ? `${classById(classId)?.name || "Класс"}: ${WEEKDAYS_FULL[weekday - 1]}, ${lesson}-й урок`
-      : `Урок убран: ${WEEKDAYS_FULL[weekday - 1]}, ${lesson}-й`, "success");
+    toast(classId ? `${classById(classId)?.name || "Класс"}: ${WEEKDAYS_FULL[weekday - 1]}, ${lessonLabel(schoolById(activeSchool), lesson)}`
+      : `Урок убран: ${WEEKDAYS_FULL[weekday - 1]}, ${lessonLabel(schoolById(activeSchool), lesson)}`, "success");
   } catch (error) {
     toast(error.message, "error");
   }
@@ -621,88 +643,138 @@ function lessonsInUse() {
   return new Set(schoolSchedule().filter((e) => e.lesson && !(e.valid_to && e.valid_to < today)).map((e) => e.lesson));
 }
 
+/* Окно на два набора: set 1 — основное время (bellsDraft), set 2 — второе (bells2Draft.bells,
+   номера уроков в занятиях — BELLS2_FROM + место). Поля быстрого заполнения: bq… и bq2…. */
+const BELLS_UI = {
+  1: { list: "bellsList", add: "bellsAdd", q: "bq", from: 0 },
+  2: { list: "bells2List", add: "bells2Add", q: "bq2", from: BELLS2_FROM },
+};
+
+function bellsOf(set) { return set === 2 ? bells2Draft.bells : bellsDraft; }
+
+function fillQuick(set, bells) {
+  const q = BELLS_UI[set].q;
+  if (!bells.length) return;
+  $(`${q}First`).value = bells[0].start;
+  $(`${q}Length`).value = clockMinutes(bells[0].end) - clockMinutes(bells[0].start);
+  if (bells.length > 1) $(`${q}Pause`).value = Math.max(0, clockMinutes(bells[1].start) - clockMinutes(bells[0].end));
+  $(`${q}Count`).value = bells.length;
+}
+
 function openBells() {
   const school = schoolById(activeSchool);
   if (!school) return toast("Сначала выберите школу", "error");
   bellsDraft = (school.bells || []).map((b) => ({ ...b }));
+  const second = school.bells2;
+  bells2Draft = { on: Boolean(second?.bells?.length), name: second?.name || "Детский сад",
+                  bells: (second?.bells || []).map((b) => ({ ...b })) };
   $("bellsSchool").textContent = school.name;
   $("bellsSaturday").checked = (school.days || 5) >= 6;
-  if (bellsDraft.length) {
-    $("bqFirst").value = bellsDraft[0].start;
-    $("bqLength").value = clockMinutes(bellsDraft[0].end) - clockMinutes(bellsDraft[0].start);
-    if (bellsDraft.length > 1) $("bqPause").value = Math.max(0, clockMinutes(bellsDraft[1].start) - clockMinutes(bellsDraft[0].end));
-    $("bqCount").value = bellsDraft.length;
-  }
-  renderBells();
+  fillQuick(1, bellsDraft);
+  fillQuick(2, bells2Draft.bells);
+  $("bells2On").checked = bells2Draft.on;
+  $("bells2Name").value = bells2Draft.name;
+  $("bells2Box").hidden = !bells2Draft.on;
+  renderBells(1);
+  renderBells(2);
   openModal("modalBells");
 }
 
-function renderBells() {
+/** Второе время уроков: включить (пусто — сразу заполняем по полям быстрого заполнения) или убрать. */
+function toggleBells2(on) {
+  if (!on && [...lessonsInUse()].some((n) => n > BELLS2_FROM)) {
+    $("bells2On").checked = true;
+    return toast("На уроках второго времени стоят занятия — сначала уберите их из таблицы", "error");
+  }
+  bells2Draft.on = on;
+  $("bells2Box").hidden = !on;
+  if (on && !bells2Draft.bells.length) fillBells(2);
+  if (on) $("bells2Name").focus();
+}
+
+function renderBells(set = 1) {
+  const ui = BELLS_UI[set];
+  const bells = bellsOf(set);
   const used = lessonsInUse();
-  const last = bellsDraft.length - 1;
-  $("bellsList").innerHTML = bellsDraft.map((b, i) => `
+  const last = bells.length - 1;
+  $(ui.list).innerHTML = bells.map((b, i) => `
     <div class="bell-row">
       <b class="bell-n">${i + 1}</b>
-      <input type="time" value="${escapeHtml(b.start)}" aria-label="${i + 1}-й урок: начало" onchange="setBell(${i}, 'start', this.value)">
+      <input type="time" value="${escapeHtml(b.start)}" aria-label="${i + 1}-й урок: начало" onchange="setBell(${i}, 'start', this.value, ${set})">
       <span class="bell-dash">–</span>
-      <input type="time" value="${escapeHtml(b.end)}" aria-label="${i + 1}-й урок: конец" onchange="setBell(${i}, 'end', this.value)">
+      <input type="time" value="${escapeHtml(b.end)}" aria-label="${i + 1}-й урок: конец" onchange="setBell(${i}, 'end', this.value, ${set})">
       ${i === last && last > 0
-        ? `<button type="button" class="icon-btn" onclick="removeBell()"
-             title="${used.has(i + 1) ? "На этом уроке стоят занятия" : "Убрать урок"}" aria-label="Убрать ${i + 1}-й урок">${icon("trash", "ic ic-sm")}</button>`
+        ? `<button type="button" class="icon-btn" onclick="removeBell(${set})"
+             title="${used.has(ui.from + i + 1) ? "На этом уроке стоят занятия" : "Убрать урок"}" aria-label="Убрать ${i + 1}-й урок">${icon("trash", "ic ic-sm")}</button>`
         : "<span></span>"}
     </div>`).join("");
-  $("bellsAdd").disabled = bellsDraft.length >= MAX_BELLS;
+  $(ui.add).disabled = bells.length >= MAX_BELLS;
 }
 
-function setBell(index, field, value) {
-  bellsDraft[index][field] = value;
+function setBell(index, field, value, set = 1) {
+  bellsOf(set)[index][field] = value;
 }
 
-function addBell() {
-  if (bellsDraft.length >= MAX_BELLS) return;
-  const last = bellsDraft[bellsDraft.length - 1];
-  const prev = bellsDraft[bellsDraft.length - 2];
+function addBell(set = 1) {
+  const bells = bellsOf(set);
+  if (bells.length >= MAX_BELLS) return;
+  const last = bells[bells.length - 1];
+  const prev = bells[bells.length - 2];
   const length = last ? clockMinutes(last.end) - clockMinutes(last.start) : 45;
   const pause = last && prev ? clockMinutes(last.start) - clockMinutes(prev.end) : 10;
   const next = makeBells(last ? clockText(clockMinutes(last.end) + Math.max(0, pause)) : "08:00", length > 0 ? length : 45, 0, 1)[0];
   if (!next) return toast("Следующий урок уже не помещается в сутки", "error");
-  bellsDraft.push(next);
-  renderBells();
+  bells.push(next);
+  renderBells(set);
 }
 
-function removeBell() {
-  if (bellsDraft.length < 2) return;
-  if (lessonsInUse().has(bellsDraft.length)) {
-    return toast(`На ${bellsDraft.length}-м уроке стоят занятия — сначала уберите их из таблицы`, "error");
+function removeBell(set = 1) {
+  const bells = bellsOf(set);
+  if (bells.length < 2) return;
+  if (lessonsInUse().has(BELLS_UI[set].from + bells.length)) {
+    return toast(`На ${bells.length}-м уроке стоят занятия — сначала уберите их из таблицы`, "error");
   }
-  bellsDraft.pop();
-  renderBells();
+  bells.pop();
+  renderBells(set);
 }
 
-function fillBells() {
-  const first = $("bqFirst").value;
-  const length = parseInt($("bqLength").value, 10);
-  const pause = parseInt($("bqPause").value, 10);
-  const count = parseInt($("bqCount").value, 10);
+function fillBells(set = 1) {
+  const q = BELLS_UI[set].q;
+  const first = $(`${q}First`).value;
+  const length = parseInt($(`${q}Length`).value, 10);
+  const pause = parseInt($(`${q}Pause`).value, 10);
+  const count = parseInt($(`${q}Count`).value, 10);
   if (!first) return toast("Укажите начало первого урока", "error");
   if (!(length >= 10 && length <= 180)) return toast("Длина урока — от 10 до 180 минут", "error");
   if (!(pause >= 0 && pause <= 120)) return toast("Перемена — от 0 до 120 минут", "error");
   if (!(count >= 1 && count <= MAX_BELLS)) return toast(`Уроков — от 1 до ${MAX_BELLS}`, "error");
-  const busy = Math.max(0, ...lessonsInUse());
+  const from = BELLS_UI[set].from;
+  const busy = Math.max(0, ...[...lessonsInUse()].filter((n) => (n > BELLS2_FROM) === (set === 2)).map((n) => n - from));
   if (count < busy) return toast(`На ${busy}-м уроке стоят занятия — уроков нужно не меньше ${busy}`, "error");
   const bells = makeBells(first, length, pause, count);
   if (bells.length < count) return toast("Столько уроков не помещается до полуночи", "error");
-  bellsDraft = bells;
-  renderBells();
+  if (set === 2) bells2Draft.bells = bells;
+  else bellsDraft = bells;
+  renderBells(set);
 }
 
 async function saveBells() {
   const error = bellsError(bellsDraft);
   if (error) return toast(error, "error");
+  let bells2 = null;
+  if (bells2Draft.on) {
+    const name = $("bells2Name").value.trim();
+    if (!name) return toast("Назовите второе время уроков, например «Детский сад»", "error");
+    const error2 = bellsError(bells2Draft.bells);
+    if (error2) return toast(`${name}: ${error2.charAt(0).toLowerCase()}${error2.slice(1)}`, "error");
+    const twin = bells2Draft.bells.find((b) => bellsDraft.some((m) => m.start === b.start && m.end === b.end));
+    if (twin) return toast(`Урок ${twin.start}–${twin.end} есть и в основном времени, и в «${name}» — сдвиньте его хотя бы на минуту`, "error");
+    bells2 = { name, bells: bells2Draft.bells };
+  }
   try {
     await api(`/api/schedule/bells/${activeSchool}`, {
       method: "PUT",
-      json: { bells: bellsDraft, days: $("bellsSaturday").checked ? 6 : 5 },
+      json: { bells: bellsDraft, days: $("bellsSaturday").checked ? 6 : 5, bells2 },
     });
     closeModal("modalBells");
     await loadState();

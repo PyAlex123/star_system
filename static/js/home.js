@@ -157,7 +157,7 @@ function nextSchoolDay(today, days) {
 
 /** «2-й урок» или время начала, если занятие не по звонкам. */
 function homeLessonLabel(item) {
-  return item.lesson ? `${item.lesson}-й урок` : item.start;
+  return item.lesson ? lessonLabel(schoolById(activeSchool), item.lesson) : item.start;
 }
 
 /* ── Страница ─────────────────────────────────────────────── */
@@ -198,7 +198,7 @@ function homeClassNames(item) {
 function homeLessonMeta(item, { withNumber = true } = {}) {
   const room = lessonRoom(item.entries);
   const teachers = isAdmin() ? [...new Set(item.entries.map((e) => staffName(e.user_id)).filter(Boolean))] : [];
-  return [withNumber && item.lesson ? `${item.lesson}-й урок` : "", room ? `каб. ${room}` : "", ...teachers]
+  return [withNumber && item.lesson ? lessonLabel(schoolById(activeSchool), item.lesson) : "", room ? `каб. ${room}` : "", ...teachers]
     .filter(Boolean).map(escapeHtml).join(" · ");
 }
 

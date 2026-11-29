@@ -1198,6 +1198,18 @@ code { font: 500 12px var(--font-mono); background: var(--surface-2); border: va
 .sg-num { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; padding: 8px 12px; }
 .sg-num b { font: var(--nw) 20px/1 var(--font-num); }
 .sg-num > span { font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Строки второго времени уроков (детский сад) — между обычными, приглушённым фоном и с названием */
+.sg-second { background: color-mix(in srgb, var(--surface-3) 45%, transparent); }
+.sg-num > .sg-set {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 10px/14px var(--font-ui);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
 .sg-slot { min-width: 0; padding: 4px; border-left: 1px solid var(--line-soft); }
 .sg-slot.today { background: color-mix(in srgb, var(--accent-soft) 30%, transparent); }
 .sg-cell {
@@ -1262,7 +1274,7 @@ button.sg-cell[aria-expanded="true"] .sg-fill { border-color: var(--accent); }
   box-shadow: var(--shadow-pop);
 }
 .cell-pop[hidden] { display: none; }
-.cp-head { display: flex; align-items: baseline; gap: 8px; }
+.cp-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
 .cp-head b { font: var(--dw) 16px/20px var(--font-display); }
 .cp-head span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cp-classes { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
@@ -1336,6 +1348,10 @@ button.sg-cell[aria-expanded="true"] .sg-fill { border-color: var(--accent); }
 .bell-n { font: var(--nw) 17px/1 var(--font-num); text-align: center; }
 .bell-dash { text-align: center; color: var(--muted); }
 .bells-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.bells-second { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.bells-second .field-hint { margin: 0; }
+#bells2Box { display: flex; flex-direction: column; gap: 10px; }
+#bells2Box[hidden] { display: none; }
 
 .sch-card {
   display: flex;
@@ -1585,6 +1601,8 @@ input[type="time"]:focus { outline: none; border-color: var(--accent-text); box-
   .sg-num { align-items: center; padding: 6px 2px; gap: 2px; }
   .sg-num b { font-size: 16px; }
   .sg-num > span { font-size: 10px; line-height: 12px; }
+  .sg-num > .sg-set { display: none; }      /* узкая колонка: второе время видно по фону строки */
+  .sg-second .sg-num { box-shadow: inset 3px 0 0 var(--accent-text); }
   .sg-slot { padding: 2px; }
   .sg-cell { min-height: 48px; }
   .sg-fill { align-items: center; justify-content: center; padding: 6px 2px; border-left-width: 3px; }

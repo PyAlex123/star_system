@@ -59,7 +59,11 @@ _lock = threading.RLock()
 # 14 -> 15: план занятий plans: [{id, class_id, date_from, date_to, lessons, note, created_by,
 #         created_at}] — сколько уроков должно пройти у класса за период (периоды одного класса
 #         не пересекаются). Номера не повторяются (settings.last_plan_id).
-DB_VERSION = 15
+# 15 -> 16: второе время уроков школы bells2: {"name": "Детский сад", "bells": [{start, end}]} или None —
+#         например, садовские занятия по 30 минут без перемен рядом со школьными уроками. Номер урока
+#         второго времени в занятии — 101, 102, … (BELLS2_FROM + место в списке), ячейка таблицы та же:
+#         (школа, день, номер). Наложения со звонками основного времени разрешены.
+DB_VERSION = 16
 
 # Категории призов как в макетах: небольшой, средний, большой
 PRIZE_CATEGORIES = ("small", "medium", "large")
@@ -586,13 +590,39 @@ def default_bells() -> List[Dict[str, str]]:
             for i in range(7)]
 
 
+BELLS2_FROM = 100          # номера уроков второго времени: 101, 102, …
+
+
 def school_bells(school: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
     return (school or {}).get("bells") or default_bells()
+
+
+def school_bells2(school: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """Звонки второго времени уроков школы; нет его — пустой список."""
+    return list(((school or {}).get("bells2") or {}).get("bells") or [])
+
+
+def bell_at(school: Optional[Dict[str, Any]], lesson: Optional[int]) -> Optional[Dict[str, str]]:
+    """Звонок по номеру урока из любого набора: 1–12 — основное время, 101–112 — второе."""
+    if not lesson:
+        return None
+    bells, index = (school_bells2(school), lesson - BELLS2_FROM - 1) if lesson > BELLS2_FROM \
+        else (school_bells(school), lesson - 1)
+    return bells[index] if 0 <= index < len(bells) else None
 
 
 def bell_number(bells: List[Dict[str, str]], start: str, end: str) -> Optional[int]:
     """Номер урока (с 1), время которого точно совпадает с занятием; иначе None."""
     return next((n for n, bell in enumerate(bells, 1) if bell["start"] == start and bell["end"] == end), None)
+
+
+def school_bell_number(school: Optional[Dict[str, Any]], start: str, end: str) -> Optional[int]:
+    """Номер урока школы с этим временем: сначала основное время, потом второе (101+)."""
+    number = bell_number(school_bells(school), start, end)
+    if number is None:
+        second = bell_number(school_bells2(school), start, end)
+        number = BELLS2_FROM + second if second else None
+    return number
 
 
 def class_school_ids(db: Dict[str, Any]) -> Dict[int, int]:
@@ -614,7 +644,7 @@ def link_schedule_to_bells(db: Dict[str, Any], school_id: Optional[int] = None) 
         sid = owner.get(entry.get("class_id"))
         if entry.get("lesson") or sid is None or (school_id is not None and sid != school_id):
             continue
-        number = bell_number(school_bells(schools.get(sid)), entry["start"], entry["end"])
+        number = school_bell_number(schools.get(sid), entry["start"], entry["end"])
         key = (sid, entry["weekday"], number)
         if number and (key not in taken or linked.get(key) == entry["class_id"]):
             entry["lesson"] = number
@@ -761,6 +791,9 @@ def migrate(db: Dict[str, Any]) -> bool:
             changed = True
         if school.get("days") not in SCHOOL_DAYS:
             school["days"] = SCHOOL_DAYS[0]
+            changed = True
+        if "bells2" not in school:                     # схема 16: второго времени уроков нет
+            school["bells2"] = None
             changed = True
         for field, default in {**SCHOOL_CHECKIN_DEFAULTS, **SCHOOL_REWARDS_DEFAULTS}.items():
             if field not in school:

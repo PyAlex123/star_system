@@ -246,8 +246,29 @@ def _clash_error(database: Dict[str, Any], class_id: int, clash: Dict[str, Any])
 def _place(database: Dict[str, Any], entry: Dict[str, Any], school_id: int) -> None:
     """Ставит занятие в ячейку таблицы, если его время совпало с уроком школы.
     Если в ячейке уже есть другой класс, классы объединяются в один урок."""
-    bells = db.school_bells(db.find_school(database, school_id))
-    entry["lesson"] = db.bell_number(bells, entry["start"], entry["end"])
+    entry["lesson"] = db.school_bell_number(db.find_school(database, school_id), entry["start"], entry["end"])
+
+
+def _lesson_label(school: Optional[Dict[str, Any]], lesson: int) -> str:
+    """«2-й урок» или «2-й урок (Детский сад)» — у второго времени уроков."""
+    if lesson > db.BELLS2_FROM:
+        name = ((school or {}).get("bells2") or {}).get("name") or "второе время"
+        return f"{lesson - db.BELLS2_FROM}-й урок ({name})"
+    return f"{lesson}-й урок"
+
+
+def _check_bells(bells: List[Dict[str, str]], label: str = "") -> None:
+    """Звонки одного набора — по порядку и без наложений."""
+    for number, bell in enumerate(bells, 1):
+        if bell["end"] <= bell["start"]:
+            raise bad_request(f"{number}-й урок{label} должен заканчиваться позже, чем начинается")
+        if number > 1 and bell["start"] < bells[number - 2]["end"]:
+            raise bad_request(f"{number}-й урок{label} начинается раньше, чем закончится {number - 1}-й")
+
+
+def _lessons_word(count: int) -> str:
+    return "урок" if count % 10 == 1 and count % 100 != 11 else \
+        "урока" if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14) else "уроков"
 
 
 @router.post("")
@@ -289,50 +310,82 @@ def add_lessons(item: schemas.ScheduleCreate, user: Dict[str, Any] = Depends(req
 
 @router.put("/bells/{school_id}")
 def set_bells(school_id: int, item: schemas.SchoolBells, user: Dict[str, Any] = Depends(require_panel)):
-    """Время уроков школы и учебные дни. Занятия в таблице переезжают на новое время
-    своего урока; занятия «в другое время», совпавшие с уроком, встают в таблицу.
-    Закончившиеся занятия — история: урок, которого больше нет, им не мешает."""
+    """Время уроков школы, учебные дни и второе время уроков (bells2, номера 101+). Занятия
+    в таблице переезжают на новое время своего урока; занятия «в другое время», совпавшие
+    с уроком, встают в таблицу. Закончившиеся занятия — история: урок, которого больше нет,
+    им не мешает. Наборы между собой могут накладываться, но одинаковых уроков в них нет."""
     bells = [{"start": b.start, "end": b.end} for b in item.bells]
-    for number, bell in enumerate(bells, 1):
-        if bell["end"] <= bell["start"]:
-            raise bad_request(f"{number}-й урок должен заканчиваться позже, чем начинается")
-        if number > 1 and bell["start"] < bells[number - 2]["end"]:
-            raise bad_request(f"{number}-й урок начинается раньше, чем закончится {number - 1}-й")
+    _check_bells(bells)
+    keep_second = "bells2" not in item.model_fields_set
+    second = None
+    if item.bells2 is not None:
+        name = item.bells2.name.strip()
+        if not name:
+            raise bad_request("Назовите второе время уроков, например «Детский сад»")
+        second = {"name": name, "bells": [{"start": b.start, "end": b.end} for b in item.bells2.bells]}
+        _check_bells(second["bells"], f" ({name})")
 
     def _apply(database: Dict[str, Any]):
         school = school_or_404(database, school_id, user)
+        new_second = school.get("bells2") if keep_second else second
+        bells2 = (new_second or {}).get("bells") or []
+        # Одинаковый урок в обоих наборах — занятие не поймёт, в какую строку таблицы встать
+        twin = next((b for b in bells2 if b in bells), None)
+        if twin:
+            raise bad_request(f"Урок {twin['start']}–{twin['end']} есть и в основном времени, и в «{new_second['name']}» — "
+                              "сдвиньте его хотя бы на минуту")
         entries = _school_entries(database, school_id)
-        beyond = [e for e in entries if (e.get("lesson") or 0) > len(bells)]
-        if any(not _ended(e) for e in beyond):
-            names = ", ".join(sorted({_class_name(database, e["class_id"]) for e in beyond if not _ended(e)}))
+
+        def _bell(lesson: int) -> Optional[Dict[str, str]]:
+            bell_list, index = (bells2, lesson - db.BELLS2_FROM - 1) if lesson > db.BELLS2_FROM else (bells, lesson - 1)
+            return bell_list[index] if 0 <= index < len(bell_list) else None
+
+        beyond = [e for e in entries if e.get("lesson") and _bell(e["lesson"]) is None]
+        live = [e for e in beyond if not _ended(e)]
+        if live:
+            names = ", ".join(sorted({_class_name(database, e["class_id"]) for e in live}))
+            if all(e["lesson"] > db.BELLS2_FROM for e in live):
+                old_name = (school.get("bells2") or {}).get("name") or "второе время"
+                where = f"после {len(bells2)}-го " if bells2 else ""
+                raise bad_request(f"На уроках «{old_name}» {where}стоят занятия ({names}) — сначала уберите их")
             raise bad_request(f"На уроках после {len(bells)}-го стоят занятия ({names}) — сначала уберите их")
         for entry in beyond:
             entry["lesson"] = None
 
-        moved = {e["id"]: bells[e["lesson"] - 1] for e in entries if e.get("lesson")}
+        moved = {e["id"]: _bell(e["lesson"]) for e in entries if e.get("lesson")}
         timed = [dict(e, **moved.get(e["id"], {})) for e in entries]
         for entry in timed:
             if entry["id"] in moved:
                 clash = _class_clash(timed, entry["class_id"], entry["weekday"], entry["start"], entry["end"],
                                      domain.entry_bounds(entry), skip_ids=[entry["id"]], user_id=entry.get("user_id"))
                 if clash:
-                    raise bad_request(f"{_class_name(database, entry['class_id'])}: {entry['lesson']}-й урок "
+                    raise bad_request(f"{_class_name(database, entry['class_id'])}: {_lesson_label(school, entry['lesson'])} "
                                       f"{WEEKDAY_IN[entry['weekday'] - 1]} пересечётся с занятием "
                                       f"{clash['start']}–{clash['end']}")
 
         before = (school.get("bells"), school.get("days"))
+        before_second = school.get("bells2")
         school["bells"] = bells
         school["days"] = item.days
+        school["bells2"] = new_second
         for entry in entries:
             if entry["id"] in moved:
                 entry.update(moved[entry["id"]])
         if before != (bells, item.days):
             _log(database, school_id, user,
-                 f"Время уроков: {len(bells)} {'урок' if len(bells) == 1 else 'урока' if len(bells) < 5 else 'уроков'}, "
+                 f"Время уроков: {len(bells)} {_lessons_word(len(bells))}, "
                  f"первый {bells[0]['start']}–{bells[0]['end']}"
                  + ("; суббота — учебный день" if item.days >= 6 else "; без субботы"))
+        if before_second != new_second:
+            if new_second:
+                first = new_second["bells"][0]
+                _log(database, school_id, user,
+                     f"Второе время уроков «{new_second['name']}»: {len(bells2)} {_lessons_word(len(bells2))}, "
+                     f"первый {first['start']}–{first['end']}")
+            else:
+                _log(database, school_id, user, f"Второе время уроков «{before_second.get('name', '')}» убрано")
         db.link_schedule_to_bells(database, school_id)
-        return {"bells": school["bells"], "days": school["days"]}
+        return {"bells": school["bells"], "days": school["days"], "bells2": school["bells2"]}
 
     return {"ok": True, **db.transaction(_apply)}
 
@@ -352,8 +405,8 @@ def set_cell(item: schemas.ScheduleCell, user: Dict[str, Any] = Depends(require_
     новый класс встаёт с неё, а убранный остаётся до неё (прошлые недели не меняются)."""
     def _apply(database: Dict[str, Any]):
         school = school_or_404(database, item.school_id, user)
-        bells = db.school_bells(school)
-        if item.lesson > len(bells):
+        bell = db.bell_at(school, item.lesson)
+        if not bell:
             raise bad_request("Такого урока нет во времени уроков школы")
         today = _today()
         day = date.fromisoformat(item.date) if item.date else today
@@ -368,7 +421,7 @@ def set_cell(item: schemas.ScheduleCell, user: Dict[str, Any] = Depends(require_
         else:
             wanted_ids = [] if item.class_id is None else [item.class_id]
 
-        where = f"{WEEKDAY_SHORT[item.weekday - 1]}, {item.lesson}-й урок"
+        where = f"{WEEKDAY_SHORT[item.weekday - 1]}, {_lesson_label(school, item.lesson)}"
 
         def _drop(entry: Dict[str, Any]) -> None:
             first = domain.entry_bounds(entry)[0]
@@ -421,7 +474,6 @@ def set_cell(item: schemas.ScheduleCell, user: Dict[str, Any] = Depends(require_
         if not drop and not create and not moved:
             return db.NO_SAVE
 
-        bell = bells[item.lesson - 1]
         valid_from = since.isoformat() if since > today else None
         bounds = (since, None)
         for class_id, teacher in create:

@@ -301,10 +301,25 @@ class Bell(BaseModel):
     end: Clock
 
 
+class BellSet(BaseModel):
+    """Второе время уроков: название («Детский сад») и звонки."""
+    name: Annotated[str, Field(min_length=1, max_length=40)]
+    bells: List[Bell] = Field(min_length=1, max_length=12)
+
+
 class SchoolBells(BaseModel):
-    """Время уроков школы (номер урока — место в списке) и учебные дни: 5 — Пн–Пт, 6 — Пн–Сб."""
+    """Время уроков школы (номер урока — место в списке) и учебные дни: 5 — Пн–Пт, 6 — Пн–Сб.
+    bells2 — второе время уроков (null — убрать); не передано — остаётся как было."""
     bells: List[Bell] = Field(min_length=1, max_length=12)
     days: Annotated[int, Field(ge=5, le=6)] = 5
+    bells2: Optional[BellSet] = None
+
+
+def _lesson_number(value: int) -> int:
+    """Номер урока в таблице: 1–12 — основное время, 101–112 — второе."""
+    if not (1 <= value <= 12 or 101 <= value <= 112):
+        raise ValueError("Номер урока: 1–12 или 101–112")
+    return value
 
 
 class ScheduleCell(BaseModel):
@@ -318,7 +333,7 @@ class ScheduleCell(BaseModel):
     Ни того, ни другого — учителя ячейки, у пустой ячейки — все учителя школы."""
     school_id: int
     weekday: Annotated[int, Field(ge=1, le=7)]
-    lesson: Annotated[int, Field(ge=1, le=12)]
+    lesson: Annotated[int, AfterValidator(_lesson_number)]
     class_id: Optional[int] = None
     class_ids: Optional[List[int]] = Field(default=None, max_length=30)
     user_ids: Optional[List[int]] = Field(default=None, max_length=10)

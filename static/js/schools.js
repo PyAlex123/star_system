@@ -32,7 +32,11 @@ function bellsSummary(school) {
   const bells = school.bells || [];
   const days = (school.days || 5) >= 6 ? "6 учебных дней" : "5 учебных дней";
   if (!bells.length) return `Время уроков не задано · ${days}`;
-  return `${bells.length} ${plural(bells.length, "урок", "урока", "уроков")}, ${bells[0].start}–${bells[bells.length - 1].end} · ${days}`;
+  const second = school.bells2?.bells || [];
+  const extra = second.length
+    ? ` · ${school.bells2.name}: ${second.length} ${plural(second.length, "урок", "урока", "уроков")}, ${second[0].start}–${second[second.length - 1].end}`
+    : "";
+  return `${bells.length} ${plural(bells.length, "урок", "урока", "уроков")}, ${bells[0].start}–${bells[bells.length - 1].end}${extra} · ${days}`;
 }
 
 /* ── Список и карточка ───────────────────────────────────── */
