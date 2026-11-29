@@ -110,8 +110,6 @@ def test_holiday_cancels_and_removing_it_brings_lesson_back():
     ({"kind": "holiday", "date_from": "2026-11-23", "user_id": 2, "reason": "x"}, "Праздник"),
     ({"kind": "cancel", "date_from": "2026-11-23", "reason": "x"}, "что отменить"),
     ({"kind": "substitute", "date_from": "2026-11-23", "entry_id": 1, "reason": "x"}, "кто заменяет"),
-    ({"kind": "substitute", "date_from": "2026-11-23", "entry_id": 1, "substitute_user_id": 1,
-      "reason": "x"}, "не отмечается"),
     ({"kind": "holiday", "date_from": "2026-11-23", "date_to": "2026-11-20", "reason": "x"}, "раньше"),
     ({"kind": "holiday", "date_from": "2026-01-01", "date_to": "2027-06-01", "reason": "x"}, "года"),
     ({"kind": "holiday", "date_from": "2026-11-23"}, "причину"),
@@ -191,6 +189,86 @@ def test_reminder_before_lesson_skipped_after_checkin():
     with store.tx() as conn:
         store.set_setting(conn, "remind_before_min", 0)
     assert service.remind_before(clock.at(MON, "08:52")) == 0, "0 — не напоминать"
+
+
+# ── Табель: по расписанию до даты, передать и убрать урок ───────────────────
+
+def _since(value):
+    with store.tx() as conn:
+        store.set_setting(conn, "checkin_since", value)
+
+
+def _add_teacher(name="Петрова", tracked=False):
+    def _apply(database):
+        user = db.make_user(database, f"t{len(database['users'])}", name, "teacher", "Parol-2026", [1])
+        user["checkin_tracked"] = tracked
+        return user["id"]
+    return db.transaction(_apply)
+
+
+def test_month_report_counts_schedule_before_date():
+    prepare(entry(1))                                   # по понедельникам 09:00
+    _since(NEXT_MON.isoformat())                        # с 30.11 — по отметкам
+    morning(entry(1))
+    report = service.month_report(2026, 11, now_at(MON, "12:00"))
+    row = report["teachers"][0]
+    assert row["confirmed"] == 4 and row["hours"] == 4.0, "понедельники ноября до 30.11 — по расписанию"
+    assert {l["source"] for l in report["lessons"] if l["date"] < NEXT_MON.isoformat()} == {"schedule"}
+    assert all(l["status_label"] == "по расписанию" for l in report["lessons"] if l["source"] == "schedule")
+    with pytest.raises(service.CheckinError, match="ГГГГ-ММ-ДД"):
+        service.update_settings(ADMIN, {"checkin_since": "30.11.2026"})
+    assert service.update_settings(ADMIN, {"checkin_since": ""})["values"]["checkin_since"] == ""
+
+
+def test_transfer_started_lesson_to_another_teacher():
+    morning(entry(1))
+    other = _add_teacher("Петрова", tracked=True)
+    lesson_id = lessons()[0]["id"]
+    with pytest.raises(service.CheckinError, match="ещё не начался"):
+        service.transfer_lesson(ADMIN, other, "Заменяла", lesson_id, now=clock.at(MON, "08:00"))
+    with pytest.raises(service.CheckinError, match="причину"):
+        service.transfer_lesson(ADMIN, other, "", lesson_id, now=clock.at(MON, "10:00"))
+    moved = service.transfer_lesson(ADMIN, other, "Заменяла", lesson_id, now=clock.at(MON, "10:00"))
+    assert (moved["user_id"], moved["original_user_id"], moved["status"]) == (other, 2, "approved")
+    report = service.month_report(2026, 11, now_at(MON, "12:00"))
+    hours = {r["user_id"]: r["hours"] for r in report["teachers"]}
+    assert hours.get(other) == 1.0 and not hours.get(2), "час — заменившему"
+    assert next(l for l in report["lessons"] if l["id"] == lesson_id)["original_teacher"] == "Учитель"
+    with store.tx() as conn:
+        audit = store.rows(conn.execute("SELECT * FROM audit_log WHERE entity = 'lesson' AND action = 'transfer'"))
+    assert audit and audit[0]["reason"] == "Заменяла"
+    back = service.transfer_lesson(ADMIN, 2, "Ошибся", lesson_id, now=clock.at(MON, "10:00"))
+    assert (back["user_id"], back["original_user_id"]) == (2, None), "вернули исходному — замены нет"
+
+
+def test_transfer_refuses_busy_teacher():
+    other = _add_teacher("Петрова", tracked=True)
+    morning(entry(1), entry(2, user_id=other, class_id=2))
+    first = next(l for l in lessons() if l["user_id"] == 2)["id"]
+    with pytest.raises(service.CheckinError, match="свой урок"):
+        service.transfer_lesson(ADMIN, other, "Заменяла", first, now=clock.at(MON, "10:00"))
+
+
+def test_transfer_and_void_schedule_lesson():
+    prepare(entry(1))
+    other = _add_teacher("Алишер", tracked=False)
+    _since(NEXT_MON.isoformat())
+    day = (MON - timedelta(days=7)).isoformat()
+    service.transfer_lesson(ADMIN, other, "Заменял", entry_ids=[1], day=day)
+    report = service.month_report(2026, 11, now_at(MON, "12:00"))
+    hours = {r["user_id"]: r["hours"] for r in report["teachers"]}
+    assert hours[other] == 1.0 and hours[2] == 3.0, "урок по расписанию — заменившему через календарь"
+    service.void_lesson(ADMIN, "Тестовый урок", entry_ids=[1], day=MON.isoformat())
+    report = service.month_report(2026, 11, now_at(MON, "12:00"))
+    assert {r["user_id"]: r["hours"] for r in report["teachers"]}[2] == 2.0, "убранный урок не считается"
+
+
+def test_void_checkin_lesson():
+    morning(entry(1))
+    lesson_id = lessons()[0]["id"]
+    service.void_lesson(ADMIN, "Тестовая отметка", lesson_id)
+    assert lessons()[0]["status"] == "cancelled"
+    assert not service.month_report(2026, 11, now_at(MON, "12:00"))["totals"]["hours"]
 
 
 def test_waiting_for_video_holds_back_no_checkin():

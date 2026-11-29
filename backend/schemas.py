@@ -277,6 +277,19 @@ class CheckinHours(BaseModel):
     reason: Reason = ""
 
 
+class TimesheetVoid(BaseModel):
+    """Урок в табеле: из «Отметок» — lesson_id; по расписанию — его занятия entry_ids и дата."""
+    lesson_id: Optional[int] = None
+    entry_ids: Optional[List[int]] = Field(default=None, max_length=30)
+    date: Optional[IsoDate] = None
+    reason: Reason = ""
+
+
+class TimesheetTransfer(TimesheetVoid):
+    """Передать урок другому учителю (user_id) — замена задним числом."""
+    user_id: int
+
+
 class CheckinLesson(BaseModel):
     """Разовый урок вне расписания."""
     user_id: int

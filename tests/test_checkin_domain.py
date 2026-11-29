@@ -368,6 +368,45 @@ def test_blocks_split_by_school_and_teacher():
     assert len(d.blocks([lessons[0], other], 30)) == 2, "у разных преподавателей — разные блоки"
 
 
+def test_schedule_lessons_of_all_teachers_with_calendar():
+    """Часы без отметок: уроки по расписанию всех учителей, отмены и замены календаря учтены,
+    срок занятия — только явный (весь месяц, даже если занятие внесли позже)."""
+    db_ = database(entry(1, user_id=4, created_at="2026-11-28"), entry(2, class_id=2, weekday=2, user_id=2),
+                   entry(3, class_id=1, weekday=1, start="09:00", end="09:45", user_id=4))
+    db_["schedule"][2]["class_id"] = 1
+    calendar = [exception(1, d.CANCEL, MON + timedelta(days=7), entry_id=1),
+                exception(2, d.SUBSTITUTE, TUE, entry_id=2, substitute_user_id=4)]
+    lessons = d.schedule_lessons(db_, MON, MON + timedelta(days=8), calendar)
+    mon = [l for l in lessons if l["date"] == MON.isoformat()]
+    assert len(mon) == 1 and mon[0]["entry_ids"] == [1, 3] and mon[0]["user_id"] == 4, \
+        "неотмечающийся Петров тоже; два занятия одного времени — один урок, оба номера"
+    assert mon[0]["id"] is None and mon[0]["source"] == "schedule"
+    tue = next(l for l in lessons if l["date"] == TUE.isoformat())
+    assert (tue["user_id"], tue["original_user_id"]) == (4, 2), "замена — заменяющему"
+    assert next(l for l in lessons if l["date"] == NEXT_MON.isoformat())["status"] == d.CANCELLED
+
+
+def test_month_lessons_by_schedule_before_date_then_by_checkins():
+    db_ = database(entry(1, user_id=2), entry(2, class_id=2, weekday=2, user_id=4))
+    scheduled = d.schedule_lessons(db_, MON - timedelta(days=7), NEXT_MON + timedelta(days=1), [])
+    test_mark = materialize([lesson(9, MON - timedelta(days=7), "09:00", "09:45", status=d.CHECKED_IN)])
+    own = materialize([lesson(1, NEXT_MON, "09:00", "09:45", status=d.LATE)], start_id=20)
+    now = at(NEXT_MON + timedelta(days=1), "12:00")
+    picked = d.month_lessons(test_mark + own, scheduled, db_["users"], NEXT_MON, now)
+    by = {(l["user_id"], l["date"]): l["status"] for l in picked}
+    assert by[(2, (MON - timedelta(days=7)).isoformat())] == d.BY_SCHEDULE, "до даты — по расписанию"
+    assert 9 not in {l.get("id") for l in picked}, "отметка до даты не учитывается"
+    assert by[(2, MON.isoformat())] == d.BY_SCHEDULE
+    assert by[(2, NEXT_MON.isoformat())] == d.LATE, "с даты — по отметкам, без удвоения"
+    assert by[(4, (NEXT_MON + timedelta(days=1)).isoformat())] == d.BY_SCHEDULE, "кто не отмечается — по расписанию"
+    later = d.month_lessons([], scheduled, db_["users"], NEXT_MON, at(MON - timedelta(days=8), "12:00"))
+    assert all(l["status"] == d.PLANNED for l in later), "будущее — впереди"
+    plain = d.month_lessons(own, scheduled, db_["users"], None, now)
+    assert {l["user_id"] for l in plain if l["status"] == d.BY_SCHEDULE} == {4}, "без даты — только неотмечающиеся"
+    hours = d.report(picked, db_["users"], MON - timedelta(days=7), NEXT_MON + timedelta(days=1), now, 5, True)
+    assert {r["user_id"]: r["hours"] for r in hours["teachers"]} == {2: 3.0, 4: 3.0}
+
+
 def test_soon_reminders_one_per_school_block():
     """Две школы в день: напоминание перед первым уроком каждой школы, пока там нет отметки."""
     day = [lesson(1, TUE, "09:00", "09:45", school_id=1), lesson(2, TUE, "09:50", "10:35", school_id=1),

@@ -131,8 +131,7 @@
       <span><i class="lg done"></i>засчитано</span>
       <span><i class="lg bad"></i>нет отметки или на проверке</span>
       <span><i class="lg ahead"></i>впереди по плану</span>
-      <span><i class="lg soft"></i>по расписанию, без отметок в боте</span>
-      <span class="muted">В клетке — часы за день: урок = час. Нажмите на клетку — уроки этого дня.</span>
+      <span class="muted" id="ovLegendNote">В клетке — часы за день: урок = час. Нажмите на клетку — уроки этого дня.</span>
     </p>
   </section>
 </main>
@@ -1455,6 +1454,28 @@
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modalMyPhone')">Отмена</button>
       <button class="btn" onclick="saveMyPhone()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="backdrop" id="modalSheetAction" onclick="if(event.target===this) closeModal('modalSheetAction')">
+  <div class="modal" style="max-width:480px;" role="dialog" aria-labelledby="sheetActTitle">
+    <div>
+      <div class="modal-title" id="sheetActTitle">Передать урок</div>
+      <p class="modal-sub" id="sheetActSub"></p>
+    </div>
+    <div class="field" id="sheetActTeacherField">
+      <label for="sheetActTeacher">Кто провёл урок</label>
+      <select id="sheetActTeacher"></select>
+    </div>
+    <div class="field">
+      <label for="sheetActReason">Причина</label>
+      <textarea id="sheetActReason" rows="2" maxlength="500" placeholder="Например: заменял(а) — болезнь"></textarea>
+      <p class="field-hint">Попадёт в историю правок урока.</p>
+    </div>
+    <div class="modal-actions ruled">
+      <button class="btn btn-ghost" onclick="closeModal('modalSheetAction')">Отмена</button>
+      <button class="btn" id="sheetActSave" onclick="saveSheetAction()">Передать</button>
     </div>
   </div>
 </div>

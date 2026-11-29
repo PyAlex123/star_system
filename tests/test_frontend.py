@@ -560,7 +560,8 @@ def test_timesheet_substitution_is_a_separate_row():
         L("2026-11-16", 2, 1, "ok", 1), L("2026-11-16", 2, 2, "ok", 1, {original_teacher: "Спартак"})]});
       const r = row(t, 2);
       return {total: r.total.done, schools: r.schools.map((s) => [s.name, s.total.done]), subs: r.subs.total.done}; })()""")
-    assert result == {"total": 2, "schools": [["Hello Kids", 1]], "subs": 1}, "замена — своей строкой, не в школе"
+    assert result == {"total": 2, "schools": [["Hello Kids", 1], ["Mezon School", 0]], "subs": 1}, \
+        "замена — своей строкой, не в школе; школа без уроков — строкой с 0"
 
 
 def test_timesheet_manual_hours_and_duration_mode():
@@ -571,28 +572,22 @@ def test_timesheet_manual_hours_and_duration_mode():
     assert result == [1.5, "done", 0.75], "ручные часы засчитаны; без правила «урок = час» — по длительности"
 
 
-def test_timesheet_schedule_for_untracked_and_future():
-    """Без отметок в боте — весь месяц по расписанию (soft); у отмечающегося расписание — только на будущие дни."""
+def test_timesheet_schedule_lessons_from_report():
+    """Уроки по расписанию приходят в отчёте (source = "schedule"): прошедшие засчитаны, будущие — впереди;
+    у урока — что нужно для «Передать» и «Убрать» (номер или занятия и дата). Ручные 0 ч — не «впереди»."""
     result = ov("""(() => {
-      const schedule = [
-        {id: 1, user_id: 3, class_id: 10, weekday: 1, start: "09:00", end: "09:45", lesson: 1, valid_from: null, valid_to: null},
-        {id: 2, user_id: 3, class_id: 11, weekday: 1, start: "09:00", end: "09:45", lesson: 1, valid_from: null, valid_to: null},
-        {id: 3, user_id: 3, class_id: 10, weekday: 3, start: "10:00", end: "10:45", lesson: 2, valid_from: "2026-11-20", valid_to: null},
-        {id: 4, user_id: 2, class_id: 20, weekday: 5, start: "11:00", end: "11:45", lesson: 3, valid_from: null, valid_to: null},
-      ];
-      const t = sheet({schedule});
-      const b = row(t, 3), u = row(t, 2);
-      return {mondays: [1, 8, 15, 22, 29].map((d) => b.cells[d].soft), joint: b.cells[1].lessons.map((l) => l.cls),
-              wed: [b.cells[17].soft, b.cells[24].soft], soft: b.total.soft, kind: ovCellKind(b.cells[1]),
-              tracked: [u.cells[12].ahead, u.cells[19].ahead, u.cells[26].ahead],
-              todayToo: row(sheet({schedule, today: "2026-11-20"}), 2).cells[19].ahead, hours: ovMonthHours(b, "2026-11-18")}; })()""")
-    assert result["mondays"] == [1, 1, 1, 1, 1], "объединённые классы одной клетки — один урок"
-    assert result["joint"] == ["5-А + 5-Б"]
-    assert result["wed"] == [0, 1], "занятие со сроком — только с его даты"
-    assert result["soft"] == 6 and result["kind"] == "soft"
-    assert result["tracked"] == [0, 1, 1], "прошедшая пятница отмечающегося без уроков из «Отметок» — пусто"
-    assert result["todayToo"] == 1, "сегодня — тоже по расписанию, пока «Отметки» не разложили уроки"
-    assert result["hours"] == {"hours": 3, "soft": True}, "часы «на сегодня» — по прошедшим дням"
+      const S = (date, state, hours) => L(date, 3, 1, state, hours, {id: null, source: "schedule", entry_ids: [1, 2],
+                                                                    status_label: "по расписанию"});
+      const t = sheet({lessons: [S("2026-11-02", "ok", 1), S("2026-11-09", "ok", 1), S("2026-11-23", "ahead", 0),
+                                 L("2026-11-16", 2, 1, "ok", 0, {id: 7, hours_override: 0})]});
+      const b = row(t, 3);
+      return {done: b.total.done, ahead: b.total.ahead, kind: ovCellKind(b.cells[1]),
+              info: (({id, entry_ids, date, source, user_id}) => ({id, entry_ids, date, source, user_id}))(b.cells[1].lessons[0]),
+              zero: ovCellKind(row(t, 2).cells[15]), hours: ovMonthHours(b)}; })()""")
+    assert result["done"] == 2 and result["ahead"] == 1 and result["kind"] == "done"
+    assert result["info"] == {"id": None, "entry_ids": [1, 2], "date": "2026-11-02", "source": "schedule", "user_id": 3}
+    assert result["zero"] == "", "ручные 0 ч — пустая клетка"
+    assert result["hours"] == {"hours": 2, "soft": False}
 
 
 def test_timesheet_numbers():

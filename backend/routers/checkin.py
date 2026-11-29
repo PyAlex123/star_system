@@ -92,6 +92,20 @@ def add_lesson(item: schemas.CheckinLesson, user: Dict[str, Any] = Depends(requi
     return {"ok": True, "lesson_id": lesson["id"]}
 
 
+@router.post("/timesheet/transfer")
+def transfer(item: schemas.TimesheetTransfer, user: Dict[str, Any] = Depends(require_checkin_admin)):
+    """Табель: урок провёл другой учитель — час уходит ему (замена задним числом)."""
+    _call(service.transfer_lesson, user, item.user_id, item.reason, item.lesson_id, item.entry_ids, item.date)
+    return {"ok": True}
+
+
+@router.post("/timesheet/void")
+def void(item: schemas.TimesheetVoid, user: Dict[str, Any] = Depends(require_checkin_admin)):
+    """Табель: убрать урок (отменить с причиной)."""
+    _call(service.void_lesson, user, item.reason, item.lesson_id, item.entry_ids, item.date)
+    return {"ok": True}
+
+
 @router.get("/exceptions")
 def exceptions(date_from: Optional[str] = None, date_to: Optional[str] = None):
     start = _day(date_from) if date_from else None

@@ -18,6 +18,7 @@ import sqlite3
 import sys
 import threading
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional
 
@@ -229,6 +230,12 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "label": "Напоминать преподавателю",
         "description": "Написать преподавателю, если урок начался, а отметки нет.",
     },
+    "checkin_since": {
+        "type": date, "default": "2026-11-30",
+        "label": "Часы по отметкам — с даты",
+        "description": "До этой даты часы всем учителям считаются по расписанию (бота ещё не было), "
+                       "с неё — по отметкам. Кто в боте не отмечается — по расписанию всегда. Пусто — только по отметкам.",
+    },
     "remind_before_min": {
         "type": int, "default": 10, "min": 0, "max": 120,
         "label": "Напомнить до урока, минут",
@@ -247,7 +254,7 @@ def _encode(key: str, value: Any) -> str:
     kind = SETTINGS[key]["type"]
     if kind is bool:
         return "1" if value else "0"
-    return str(int(value)) if kind is int else str(value)
+    return str(int(value)) if kind is int else str(value or "")
 
 
 def _decode(key: str, raw: Optional[str]) -> Any:
@@ -259,6 +266,11 @@ def _decode(key: str, raw: Optional[str]) -> Any:
     if spec["type"] is int:
         try:
             return int(raw)
+        except ValueError:
+            return spec["default"]
+    if spec["type"] is date:                       # дата строкой «ГГГГ-ММ-ДД» или пусто
+        try:
+            return date.fromisoformat(raw.strip()).isoformat() if raw.strip() else ""
         except ValueError:
             return spec["default"]
     return raw
@@ -280,6 +292,12 @@ def clean_setting(key: str, value: Any) -> Any:
         if not spec["min"] <= value <= spec["max"]:
             raise ValueError(f"{spec['label']}: от {spec['min']} до {spec['max']}")
         return value
+    if spec["type"] is date:
+        text = str(value or "").strip()
+        try:
+            return date.fromisoformat(text).isoformat() if text else ""
+        except ValueError:
+            raise ValueError(f"{spec['label']}: дата в виде ГГГГ-ММ-ДД или пусто")
     return str(value)
 
 

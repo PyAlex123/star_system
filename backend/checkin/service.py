@@ -33,6 +33,7 @@ class NotFound(CheckinError):
 STATUS_LABELS = {
     d.PLANNED: "впереди", d.CHECKED_IN: "отметился", d.LATE: "опоздал", d.NO_CHECKIN: "нет отметки",
     d.NEEDS_REVIEW: "на проверке", d.APPROVED: "засчитан", d.REJECTED: "не засчитан", d.CANCELLED: "отменён",
+    d.BY_SCHEDULE: "по расписанию",
 }
 FLAG_LABELS = {
     d.FLAG_NO_VIDEO: "без кругляшка", d.FLAG_FAR: "далеко от школы", d.FLAG_NO_COORDS: "у школы нет координат",
@@ -40,8 +41,8 @@ FLAG_LABELS = {
 }
 
 # Поля урока в журнале правок — было/стало. Белый список: ничего лишнего в историю
-LESSON_AUDIT_FIELDS = ("status", "user_id", "late_minutes", "hours_override", "flag", "cancel_source",
-                       "note", "checkin_id")
+LESSON_AUDIT_FIELDS = ("status", "user_id", "original_user_id", "teacher_name", "late_minutes", "hours_override",
+                       "flag", "cancel_source", "note", "checkin_id")
 INSERT_FIELDS = ("entry_id", "date", "user_id", "original_user_id", "school_id", "class_id", "teacher_name",
                  "school_name", "class_name", "room", "starts_at", "ends_at", "status", "cancel_source", "note")
 RECONCILE_FIELDS = frozenset(d.CALENDAR_FIELDS + d.SCHEDULE_FIELDS)
@@ -458,6 +459,78 @@ def add_lesson(user: Dict[str, Any], teacher_id: int, class_id: int, day: str, s
     return lesson
 
 
+# ── Табель: передать урок другому, убрать урок ────────────────────────────────
+
+def _teacher_for_transfer(database: Dict[str, Any], user_id: int) -> Dict[str, Any]:
+    teacher = db.find_user(database, user_id)
+    if not teacher or db.is_superadmin(teacher):
+        raise NotFound("Сотрудник не найден")
+    if not any(db.POST_TEACHER in posts for posts in (teacher.get("posts") or {}).values()):
+        raise CheckinError(f"{teacher.get('name', 'Сотрудник')} — не учитель")
+    return teacher
+
+
+def transfer_lesson(user: Dict[str, Any], to_user_id: int, reason: str, lesson_id: Optional[int] = None,
+                    entry_ids: Optional[List[int]] = None, day: Optional[str] = None,
+                    now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Урок провёл другой учитель (замена задним числом) — час уходит ему целиком.
+
+    Урок из «Отметок» (lesson_id): только начавшийся; новый учитель — в user_id, прежний —
+    в original_user_id (вернули исходному — пусто), урок засчитан, правка — в истории с причиной.
+    Урок по расписанию (entry_ids + day): замена в календаре на этот день по каждому занятию урока."""
+    reason = _need_reason(reason)
+    now = now or clock.now_utc()
+    database = db.load_db()
+    teacher = _teacher_for_transfer(database, to_user_id)
+    if lesson_id is None:
+        if not entry_ids or not day:
+            raise CheckinError("Не выбран урок")
+        date.fromisoformat(day)
+        for entry_id in dict.fromkeys(entry_ids):
+            add_exception(user, {"kind": d.SUBSTITUTE, "date_from": day, "date_to": day, "entry_id": entry_id,
+                                 "substitute_user_id": to_user_id, "reason": reason})
+        return {"ok": True}
+    with store.tx() as conn:
+        lesson = _lesson(conn, lesson_id)
+        if lesson["status"] == d.CANCELLED:
+            raise CheckinError("Урок отменён — сначала верните его")
+        if clock.parse(lesson["starts_at"]) > now:
+            raise CheckinError("Урок ещё не начался — замену на будущее оформите в «Отметки» → «Календарь»")
+        if lesson.get("user_id") == to_user_id:
+            raise CheckinError("Урок уже у этого учителя")
+        busy = conn.execute(
+            "SELECT 1 FROM planned_lessons WHERE user_id = ? AND id != ? AND status != ? "
+            "AND starts_at < ? AND ends_at > ?",
+            (to_user_id, lesson_id, d.CANCELLED, lesson["ends_at"], lesson["starts_at"])).fetchone()
+        if busy:
+            raise CheckinError(f"У {teacher.get('name', 'учителя')} в это время свой урок")
+        original = lesson.get("original_user_id") or lesson.get("user_id")
+        fields = {"user_id": to_user_id, "original_user_id": None if original == to_user_id else original,
+                  "teacher_name": teacher.get("name", ""), "status": d.APPROVED, "late_minutes": None, "flag": "",
+                  "note": reason, "reviewed_by": user.get("id"), "reviewed_at": store.now()}
+        _update_lesson(conn, lesson_id, fields)
+        after = dict(lesson, **fields)
+        store.audit(conn, user, "lesson", lesson_id, "transfer", _snap(lesson), _snap(after), reason)
+        return after
+
+
+def void_lesson(user: Dict[str, Any], reason: str, lesson_id: Optional[int] = None,
+                entry_ids: Optional[List[int]] = None, day: Optional[str] = None) -> Dict[str, Any]:
+    """Убрать урок из табеля: урок из «Отметок» — отменить (вернуть — «Вернуть урок»);
+    урок по расписанию — отмена в календаре на этот день (вернуть — удалить её в «Календаре»)."""
+    reason = _need_reason(reason)
+    if lesson_id is not None:
+        decide(user, [lesson_id], "cancel", reason)
+        return {"ok": True}
+    if not entry_ids or not day:
+        raise CheckinError("Не выбран урок")
+    date.fromisoformat(day)
+    for entry_id in dict.fromkeys(entry_ids):
+        add_exception(user, {"kind": d.CANCEL, "date_from": day, "date_to": day, "entry_id": entry_id,
+                             "reason": reason})
+    return {"ok": True}
+
+
 # ── Календарь: праздники, отмены, замены ──────────────────────────────────────
 
 MAX_EXCEPTION_DAYS = 366
@@ -500,8 +573,7 @@ def add_exception(user: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
             raise CheckinError("Выберите занятие или преподавателя, которого заменяют")
         if substitute == user_id:
             raise CheckinError("Преподаватель не может заменять сам себя")
-        if not db.find_user(database, substitute).get("checkin_tracked"):
-            raise CheckinError("Заменяющий не отмечается в боте — сначала включите ему отметки")
+        # Заменяющий без отметок в боте тоже можно: его часы посчитает расписание (domain.month_lessons)
 
     row = {"kind": kind, "date_from": first.isoformat(), "date_to": last.isoformat(), "school_id": school_id,
            "entry_id": entry_id, "user_id": user_id,
@@ -553,7 +625,7 @@ def list_exceptions(start: Optional[date] = None, end: Optional[date] = None) ->
 def _state(lesson: Dict[str, Any], now: datetime) -> str:
     """Цвет строки в «Сегодня»: пришёл / опоздал / нет отметки / на проверке / идёт / впереди / отменён."""
     status = lesson["status"]
-    if status in (d.CHECKED_IN, d.APPROVED):
+    if status in (d.CHECKED_IN, d.APPROVED, d.BY_SCHEDULE):
         return "ok"
     if status == d.LATE:
         return "late"
@@ -579,6 +651,8 @@ def present(lesson: Dict[str, Any], checkin: Optional[Dict[str, Any]], names: Di
         "original_teacher": names.get(lesson.get("original_user_id"), "") if lesson.get("original_user_id") else "",
         "school_id": lesson.get("school_id"), "class_id": lesson.get("class_id"), "room": lesson.get("room", ""),
         "entry_id": lesson.get("entry_id"), "one_off": lesson.get("entry_id") is None,
+        # Урок по расписанию (часы без отметки): записи в «Отметках» нет, у него — занятия всех классов
+        "source": lesson.get("source") or "checkin", "entry_ids": lesson.get("entry_ids") or [],
         "late_minutes": lesson.get("late_minutes"),
         "flags": flags, "flag_labels": [FLAG_LABELS.get(f, f) for f in flags],
         "note": lesson.get("note", ""), "cancel_source": lesson.get("cancel_source", ""),
@@ -737,7 +811,7 @@ def settings_view() -> Dict[str, Any]:
     values = store.get_settings()
     return {"values": {k: v for k, v in values.items() if not store.SETTINGS[k].get("hidden")},
             "fields": [{"key": k, "label": spec["label"], "description": spec["description"],
-                        "type": "bool" if spec["type"] is bool else "int",
+                        "type": {bool: "bool", date: "date"}.get(spec["type"], "int"),
                         "min": spec.get("min"), "max": spec.get("max")}
                        for k, spec in store.SETTINGS.items() if not spec.get("hidden")]}
 
@@ -823,6 +897,26 @@ def audit_staff(user: Dict[str, Any], target_id: int, action: str, before: Dict[
 
 # ── Отчёт ─────────────────────────────────────────────────────────────────────
 
+def _since(settings: Dict[str, Any]) -> Optional[date]:
+    """С какой даты часы по отметкам (настройка checkin_since); пусто — с самого начала."""
+    value = settings.get("checkin_since") or ""
+    return date.fromisoformat(value) if value else None
+
+
+def _month_lessons(conn, database: Dict[str, Any], first: date, last: date, now: datetime,
+                   settings: Dict[str, Any], user_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Уроки периода для табеля и отчёта: из «Отметок» и по расписанию (domain.month_lessons).
+    user_id — только уроки этого учителя (выбираются после слияния: замена учитывается верно)."""
+    planned = store.rows(conn.execute(
+        "SELECT * FROM planned_lessons WHERE date >= ? AND date <= ? ORDER BY starts_at, id",
+        (first.isoformat(), last.isoformat())))
+    exceptions = store.rows(conn.execute(
+        "SELECT * FROM exceptions WHERE date_to >= ? AND date_from <= ?", (first.isoformat(), last.isoformat())))
+    scheduled = d.schedule_lessons(database, first, last, exceptions)
+    lessons = d.month_lessons(planned, scheduled, database.get("users", []), _since(settings), now)
+    return lessons if user_id is None else [l for l in lessons if l.get("user_id") == user_id]
+
+
 def month_report(year: int, month: int, now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or clock.now_utc()
     if not 2000 <= year <= 2100 or not 1 <= month <= 12:
@@ -831,9 +925,7 @@ def month_report(year: int, month: int, now: Optional[datetime] = None) -> Dict[
     database = db.load_db()
     with store.tx() as conn:
         settings = store.get_settings(conn)
-        lessons = store.rows(conn.execute(
-            "SELECT * FROM planned_lessons WHERE date >= ? AND date <= ? ORDER BY starts_at, id",
-            (first.isoformat(), last.isoformat())))
+        lessons = _month_lessons(conn, database, first, last, now, settings)
         items = _present_many(conn, lessons, database, now)
     report = d.report(lessons, database.get("users", []), first, last, now, settings["grace_minutes"],
                       settings["lesson_as_hour"])
@@ -982,9 +1074,7 @@ def teacher_cabinet(user_id: int, year: int, month: int, now: Optional[datetime]
     first, last = clock.month_bounds(year, month)
     with store.tx() as conn:
         settings = store.get_settings(conn)
-        lessons = store.rows(conn.execute(
-            "SELECT * FROM planned_lessons WHERE user_id = ? AND date >= ? AND date <= ? ORDER BY starts_at, id",
-            (user_id, first.isoformat(), last.isoformat())))
+        lessons = _month_lessons(conn, database, first, last, now, settings, user_id)
         todays = store.rows(conn.execute(
             "SELECT * FROM planned_lessons WHERE user_id = ? AND date = ? ORDER BY starts_at, id",
             (user_id, today.isoformat())))
@@ -1013,9 +1103,7 @@ def month_for(user_id: int, now: Optional[datetime] = None) -> Dict[str, Any]:
     database = db.load_db()
     with store.tx() as conn:
         settings = store.get_settings(conn)
-        lessons = store.rows(conn.execute(
-            "SELECT * FROM planned_lessons WHERE user_id = ? AND date >= ? AND date <= ?",
-            (user_id, first.isoformat(), last.isoformat())))
+        lessons = _month_lessons(conn, database, first, last, now, settings, user_id)
     report = d.report(lessons, database.get("users", []), first, last, now, settings["grace_minutes"],
                       settings["lesson_as_hour"])
     row = report["teachers"][0] if report["teachers"] else {

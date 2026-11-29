@@ -2211,6 +2211,8 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 .ov-day-what { display: flex; flex-direction: column; min-width: 0; }
 .ov-day-what small { color: var(--muted); font-size: 12px; line-height: 16px; }
 .ov-day-h { text-align: right; font: var(--nw) 14px/1 var(--font-num); white-space: nowrap; }
+/* Действия с уроком — строкой под ним: передать другому, убрать, подробнее */
+.ov-day-acts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; }
 
 @media (max-width: 900px) {
   .ov-row { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "av who end" "av where where" "av mark mark"; row-gap: 4px; padding: 12px; }
@@ -2231,6 +2233,9 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
   .ov-day-what { grid-area: what; }
   .ov-day-h { grid-area: h; }
   .ov-day-row .ck-chip { grid-area: chip; justify-self: start; }
+  .ov-day-row { grid-template-areas: "time what h" "time chip chip" "acts acts acts"; }
+  .ov-day-acts { grid-area: acts; margin-left: -8px; }
+  .ov-day-acts .btn { min-height: 44px; }
 }
 @media (max-width: 700px) {
   /* У администратора в нижней панели шесть разделов — подписи чуть мельче, чтобы не обрезались */

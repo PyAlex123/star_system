@@ -52,15 +52,14 @@ function ovCellKind(cell) {
 }
 
 /** Табель за месяц.
- *  lessons — уроки из отчёта «Отметок» (у кого есть отметки в боте): засчитанные — их часы (hours),
- *  остальные — сколько ожидается: asHour — урок = час, иначе по длительности.
- *  У кого уроков из «Отметок» на день нет — по расписанию: сегодня и будущие дни отмечающегося — «впереди»,
- *  все дни не отмечающегося — «по расписанию» (soft). Прошедший день отмечающегося без уроков — пусто.
+ *  lessons — уроки отчёта «Отметок» за месяц (сервер, service.month_report): и из бота, и по расписанию
+ *  (source = "schedule": до даты «Часы по отметкам — с…» и у тех, кто в боте не отмечается).
+ *  Засчитанные — их часы (hours), остальные — сколько ожидается: asHour — урок = час, иначе по длительности.
+ *  Строки школ — каждая школа, где человек учитель (даже без часов): видно, что в школе нет его уроков.
  *  Замена (original_teacher) — отдельной строкой, а не в строке школы. */
-function timesheet({ lessons, schedule, classes, schools, users, month, today, asHour = true }) {
+function timesheet({ lessons, schools, users, month, today, asHour = true }) {
   const days = monthDays(month).map((day) => ({ ...day, today: day.iso === today }));
   const at = new Map(days.map((day, i) => [day.iso, i]));
-  const classOf = new Map((classes || []).map((c) => [c.id, c]));
   const schoolName = new Map((schools || []).map((s) => [s.id, s.name]));
   const userOf = new Map((users || []).map((u) => [u.id, u]));
   const rows = new Map();
@@ -68,8 +67,16 @@ function timesheet({ lessons, schedule, classes, schools, users, month, today, a
   const rowOf = (id, name) => {
     if (!rows.has(id)) {
       const user = userOf.get(id);
-      rows.set(id, { user_id: id, name: user?.name || name || "", tracked: Boolean(user?.checkin_tracked),
-                     cells: ovBlank(days.length), schools: new Map(), subs: null });
+      const row = { user_id: id, name: user?.name || name || "", tracked: Boolean(user?.checkin_tracked),
+                    cells: ovBlank(days.length), schools: new Map(), subs: null };
+      // Все школы, где человек учитель — строкой, даже без уроков
+      for (const [sid, posts] of Object.entries(user?.posts || {})) {
+        const schoolId = Number(sid);
+        if (posts.includes("teacher") && schoolName.has(schoolId)) {
+          row.schools.set(schoolId, { school_id: schoolId, name: schoolName.get(schoolId), cells: ovBlank(days.length) });
+        }
+      }
+      rows.set(id, row);
     }
     return rows.get(id);
   };
@@ -90,47 +97,23 @@ function timesheet({ lessons, schedule, classes, schools, users, month, today, a
     if (user.role !== "superadmin" && teaches) rowOf(user.id);
   }
 
-  const planned = new Set();          // «учитель|дата» — на этот день есть уроки из «Отметок»
   for (const lesson of lessons || []) {
     const i = at.get(lesson.date);
     if (i === undefined || lesson.user_id === null || lesson.user_id === undefined) continue;
     const row = rowOf(lesson.user_id, lesson.teacher);
-    planned.add(`${lesson.user_id}|${lesson.date}`);
     const expected = asHour ? 1 : (lesson.duration_minutes || 0) / 60;
     const counted = Number(lesson.hours) || 0;
     let kind, hours;
     if (counted > 0) { kind = "done"; hours = counted; }
     else if (lesson.state === "cancelled") continue;
+    else if (lesson.hours_override === 0) continue;       // ручные 0 ч — урок не считается
     else if (lesson.state === "missing" || lesson.state === "review") { kind = "bad"; hours = expected; }
     else { kind = "ahead"; hours = expected; }
-    put(row, i, kind, hours, { start: lesson.start, end: lesson.end, school: lesson.school, cls: lesson.class,
+    put(row, i, kind, hours, { id: lesson.id ?? null, entry_ids: lesson.entry_ids || [], date: lesson.date,
+                               source: lesson.source || "checkin", user_id: lesson.user_id,
+                               start: lesson.start, end: lesson.end, school: lesson.school, cls: lesson.class,
                                state: lesson.state, label: lesson.status_label || "", sub: lesson.original_teacher || "" },
         lesson.school_id, lesson.school, Boolean(lesson.original_teacher));
-  }
-
-  for (const row of rows.values()) {
-    const mine = (schedule || []).filter((e) => e.user_id === row.user_id);
-    if (!mine.length) continue;
-    for (const [i, day] of days.entries()) {
-      if (planned.has(`${row.user_id}|${day.iso}`)) continue;
-      if (row.tracked && day.iso < today) continue;
-      const groups = new Map();       // объединённые классы одной клетки расписания — один урок
-      for (const entry of mine) {
-        if (entry.weekday !== day.wd || !entryShownOn(entry, day.iso)) continue;
-        const cls = classOf.get(entry.class_id);
-        if (!cls) continue;
-        const key = `${cls.school_id}|${entry.start}|${entry.end}`;
-        if (!groups.has(key)) groups.set(key, { entry, school_id: cls.school_id, names: [] });
-        groups.get(key).names.push(cls.name);
-      }
-      for (const group of groups.values()) {
-        const minutes = clockMinutes(group.entry.end) - clockMinutes(group.entry.start);
-        const school = schoolName.get(group.school_id) || "";
-        put(row, i, row.tracked ? "ahead" : "soft", asHour ? 1 : Math.max(0, minutes) / 60,
-            { start: group.entry.start, end: group.entry.end, school, cls: group.names.join(" + "),
-              state: "schedule", label: "по расписанию", sub: "" }, group.school_id, school, false);
-      }
-    }
   }
 
   const list = [...rows.values()].map((row) => ({
@@ -146,12 +129,9 @@ function timesheet({ lessons, schedule, classes, schools, users, month, today, a
   return { month, days, rows: list, totals, grand: ovSum(totals) };
 }
 
-/** Часы человека за месяц до сегодняшнего дня включительно — строка под именем в «Сейчас на занятии». */
-function ovMonthHours(row, today) {
-  if (!row) return { hours: 0, soft: false };
-  if (row.tracked) return { hours: row.total.done, soft: false };
-  const upTo = Number(today.slice(8, 10));
-  return { hours: row.cells.slice(0, upTo).reduce((sum, cell) => sum + cell.soft + cell.done, 0), soft: true };
+/** Засчитанные часы человека за месяц — строка под именем в «Сейчас на занятии». */
+function ovMonthHours(row) {
+  return { hours: row ? row.total.done : 0, soft: false };
 }
 
 /* ── Данные ───────────────────────────────────────────────── */
@@ -159,6 +139,7 @@ function ovMonthHours(row, today) {
 let ovMonth = null;            // выбранный месяц табеля «ГГГГ-ММ»; null — текущий
 let ovReports = {};            // месяц → уроки отчёта «Отметок» (или [] — если не загрузились)
 let ovAsHour = true;           // настройка «Отметок» «Урок считается за час»
+let ovSince = "";              // настройка «Часы по отметкам — с даты»: раньше — по расписанию
 let ovSheets = {};             // месяц → посчитанный табель
 let ovLoadedAt = 0;
 
@@ -181,7 +162,10 @@ async function loadOverview() {
   const month = ovMonth || ovThisMonth();
   const jobs = [loadPresence(), loadOverviewReport(ovThisMonth()), refreshCheckinBadge()];
   if (month !== ovThisMonth()) jobs.push(loadOverviewReport(month));
-  jobs.push(api("/api/checkin/settings").then((data) => { ovAsHour = data.values?.lesson_as_hour !== false; }).catch(() => {}));
+  jobs.push(api("/api/checkin/settings").then((data) => {
+    ovAsHour = data.values?.lesson_as_hour !== false;
+    ovSince = data.values?.checkin_since || "";
+  }).catch(() => {}));
   await Promise.all(jobs);
   ovSheets = {};
   renderOverview();
@@ -189,8 +173,8 @@ async function loadOverview() {
 
 function overviewSheet(month) {
   if (!ovSheets[month]) {
-    ovSheets[month] = timesheet({ lessons: ovReports[month] || [], schedule: state.schedule || [], classes: state.classes,
-                                  schools: state.schools, users: state.users || [], month, today: ovToday(), asHour: ovAsHour });
+    ovSheets[month] = timesheet({ lessons: ovReports[month] || [], schools: state.schools, users: state.users || [],
+                                  month, today: ovToday(), asHour: ovAsHour });
   }
   return ovSheets[month];
 }
@@ -233,9 +217,8 @@ function ovWhere(lesson) {
 }
 
 function ovHoursLine(row) {
-  const { hours, soft } = ovMonthHours(row, ovToday());
-  const month = OV_IN_MONTH[Number(ovToday().slice(5, 7)) - 1];
-  return soft ? `≈ ${ovNum(hours)} ч в ${month} · по расписанию` : `${ovNum(hours)} ч в ${month}`;
+  const { hours } = ovMonthHours(row);
+  return `${ovNum(hours)} ч в ${OV_IN_MONTH[Number(ovToday().slice(5, 7)) - 1]}`;
 }
 
 function ovMarkChip(item) {
@@ -260,7 +243,7 @@ function renderOverviewNow() {
     <button type="button" class="tile tile-btn ${queue ? "warn" : ""}" onclick="openOverviewQueue()"><span>Ждут решения</span><b>${queue}</b>
       <small>${queue ? "нет отметки или спорные — открыть" : "очередь пуста"}</small></button>
     <div class="tile"><span>Часов за месяц</span><b>${ovNum(grand.done)}</b>
-      <small>${grand.ahead || grand.soft ? `впереди и по расписанию — ещё ${ovNum(grand.ahead + grand.soft)}` : "засчитано по отметкам"}</small></div>
+      <small>${grand.ahead || grand.bad ? `засчитано; впереди и без отметки — ещё ${ovNum(grand.ahead + grand.bad)}` : "засчитано"}</small></div>
     <button type="button" class="tile tile-btn" onclick="switchPage('prizes')"><span>Призы ждут выдачи</span><b>${waiting}</b>
       <small>${waiting ? "ученики купили сами" : "покупок нет"}</small></button>`;
 
@@ -351,6 +334,9 @@ function renderOverviewSheet() {
   const month = ovMonth || ovThisMonth();
   const sheet = overviewSheet(month);
   $("ovMonthLabel").textContent = monthLabel(month);
+  $("ovLegendNote").textContent = `В клетке — часы за день: ${ovAsHour ? "урок = час" : "по длительности уроков"}.`
+    + (ovSince ? ` До ${dotted(ovSince)} — по расписанию, с этого дня — по отметкам в боте.` : "")
+    + " Кто в боте не отмечается — по расписанию. Нажмите на клетку — уроки этого дня.";
   $("ovExcel").href = `${BASE}/api/checkin/report.xlsx?month=${month}`;
   if (!sheet.rows.length) {
     host.innerHTML = `<div class="card empty">${icon("users", "ic ic-xl")}<b>Учителей пока нет</b>Добавьте сотрудников в разделе «Школы».</div>`;
@@ -360,13 +346,16 @@ function renderOverviewSheet() {
       <span>${OV_WEEKDAYS[day.wd - 1]}</span><b>${day.d}</b></th>`).join("");
   const body = sheet.rows.map((row) => {
     const single = row.schools.length === 1 && !row.subs ? row.schools[0].name : "";
-    const note = [single, row.tracked ? "" : "по расписанию"].filter(Boolean).join(" · ");
+    // Уроки на администраторе — чаще всего старое умолчание расписания: учителя стоит поправить
+    const admin = (state.users || []).find((u) => u.id === row.user_id)?.role === "superadmin";
+    const note = [single, row.tracked ? "" : "по расписанию", admin ? "администратор — проверьте учителя в расписании" : ""]
+      .filter(Boolean).join(" · ");
     const subRows = single ? "" : row.schools.map((s) => `
       <tr class="ov-s"><th class="ov-name" scope="row">${escapeHtml(s.name)}</th>${ovCells(s.cells, sheet.days)}${ovTotalCell(s.total, false)}</tr>`).join("");
     const subs = row.subs ? `
       <tr class="ov-s sub"><th class="ov-name" scope="row">замена</th>${ovCells(row.subs.cells, sheet.days)}${ovTotalCell(row.subs.total, false)}</tr>` : "";
     return `
-      <tr class="ov-t ${row.tracked ? "" : "soft"}"><th class="ov-name" scope="row"><b>${escapeHtml(row.name)}</b>${note ? `<small>${escapeHtml(note)}</small>` : ""}</th>
+      <tr class="ov-t"><th class="ov-name" scope="row"><b>${escapeHtml(row.name)}</b>${note ? `<small>${escapeHtml(note)}</small>` : ""}</th>
         ${ovCells(row.cells, sheet.days, row.user_id)}${ovTotalCell(row.total, true)}</tr>${subRows}${subs}`;
   }).join("");
   host.innerHTML = `
@@ -382,24 +371,91 @@ function renderOverviewSheet() {
   if (today && name) wrap.scrollLeft = Math.max(0, today.offsetLeft - name.offsetWidth - today.offsetWidth * 3);
 }
 
-/** Уроки учителя за день — по нажатию на клетку. */
+let ovDay = null;              // открытый день табеля: { userId, iso, lessons } — для «Передать» и «Убрать»
+
+/** Уроки учителя за день — по нажатию на клетку: передать урок другому, убрать, подробнее. */
 function openSheetDay(userId, iso) {
   const sheet = overviewSheet(iso.slice(0, 7));
   const row = sheet.rows.find((r) => r.user_id === userId);
   const cell = row?.cells[Number(iso.slice(8, 10)) - 1];
   if (!cell) return;
   const chip = { done: "ok", bad: "missing", ahead: "", soft: "" };
-  const list = cell.lessons.slice().sort((a, b) => clockMinutes(a.start) - clockMinutes(b.start)).map((l) => `
+  const lessons = cell.lessons.slice().sort((a, b) => clockMinutes(a.start) - clockMinutes(b.start));
+  ovDay = { userId, iso, name: row.name, lessons };
+  const list = lessons.map((l, i) => `
     <div class="ov-day-row">
       <span class="ov-day-time">${escapeHtml(l.start)}–${escapeHtml(l.end)}</span>
       <span class="ov-day-what"><b>${escapeHtml(l.cls || "Урок")}</b><small>${escapeHtml(l.school)}${l.sub ? ` · замена за: ${escapeHtml(l.sub)}` : ""}</small></span>
       <span class="ck-chip ${chip[l.kind]}">${escapeHtml(l.label || "по плану")}</span>
       <span class="ov-day-h">${ovNum(l.hours)}&nbsp;ч</span>
+      <span class="ov-day-acts">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openSheetAction('transfer', ${i})">${icon("users", "ic ic-sm")}Передать…</button>
+        <button type="button" class="btn btn-danger-quiet btn-sm" onclick="openSheetAction('void', ${i})">${icon("trash", "ic ic-sm")}Убрать</button>
+        ${l.id ? `<button type="button" class="btn btn-link btn-sm" onclick="openSheetLesson(${l.id})">Подробнее</button>` : ""}
+      </span>
     </div>`).join("");
   showInfo(`${row.name} · ${formatDay(iso, { weekday: true, year: false })}`, `
     <div class="ov-day">${list}</div>
-    <p class="field-hint">${row.tracked ? "Статусы — из раздела «Отметки»." : "Учитель не отмечается в боте — уроки по расписанию, без подтверждения."}</p>
+    <p class="field-hint">«Передать» — урок провёл другой учитель, час уходит ему. «Убрать» — урок не считается.
+      ${lessons.some((l) => l.source === "schedule") ? "Уроки «по расписанию» — без отметки в боте." : ""}</p>
     <button class="btn btn-ghost btn-sm" onclick="openOverviewDay('${iso}')">${icon("check-circle", "ic ic-sm")}Открыть этот день в «Отметках»</button>`);
+}
+
+function openSheetLesson(id) {
+  closeModal("modalInfo");                   // окно урока из «Отметок» — поверх, а не под ним
+  openCheckinLesson(id);
+}
+
+/** Учителя, кому можно передать урок: с должностью «учитель», без администратора. */
+function sheetTeachers(exceptId) {
+  return (state.users || []).filter((u) => u.role !== "superadmin" && u.id !== exceptId
+    && Object.values(u.posts || {}).some((posts) => posts.includes("teacher")))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "ru"));
+}
+
+let ovAction = null;           // { kind: "transfer" | "void", lesson }
+
+function openSheetAction(kind, index) {
+  const lesson = ovDay?.lessons[index];
+  if (!lesson) return;
+  ovAction = { kind, lesson };
+  closeModal("modalInfo");
+  const what = `${ovDay.name}, ${formatDay(lesson.date, { weekday: true, year: false })} ${lesson.start}–${lesson.end} · ${lesson.cls || "урок"} · ${lesson.school}`;
+  $("sheetActTitle").textContent = kind === "transfer" ? "Передать урок другому учителю" : "Убрать урок из табеля";
+  $("sheetActSub").textContent = kind === "transfer"
+    ? `${what}. Сейчас урок записан на: ${ovDay.name}. Час уйдёт выбранному учителю.`
+    : `${what}. Урок не будет считаться; вернуть — в «Отметках».`;
+  $("sheetActTeacherField").hidden = kind !== "transfer";
+  $("sheetActTeacher").innerHTML = sheetTeachers(lesson.user_id)
+    .map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("");
+  $("sheetActReason").value = "";
+  $("sheetActSave").textContent = kind === "transfer" ? "Передать" : "Убрать";
+  $("sheetActSave").className = kind === "transfer" ? "btn" : "btn btn-danger";
+  openModal("modalSheetAction");
+  (kind === "transfer" ? $("sheetActTeacher") : $("sheetActReason")).focus();
+}
+
+async function saveSheetAction() {
+  if (!ovAction) return;
+  const { kind, lesson } = ovAction;
+  const reason = $("sheetActReason").value.trim();
+  if (!reason) return toast("Укажите причину — она попадёт в историю правок", "error");
+  const json = lesson.id ? { lesson_id: lesson.id, reason } : { entry_ids: lesson.entry_ids, date: lesson.date, reason };
+  if (kind === "transfer") {
+    json.user_id = parseInt($("sheetActTeacher").value, 10);
+    if (!json.user_id) return toast("Выберите учителя", "error");
+  }
+  try {
+    await api(`/api/checkin/timesheet/${kind}`, { method: "POST", json });
+    closeModal("modalSheetAction");
+    const month = lesson.date.slice(0, 7);
+    await loadOverviewReport(month);
+    if (month !== ovThisMonth()) await loadOverviewReport(ovThisMonth());
+    renderOverview();
+    toast(kind === "transfer" ? `Урок передан: ${$("sheetActTeacher").selectedOptions[0]?.textContent || ""}` : "Урок убран из табеля", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
 }
 
 function openOverviewDay(iso) {

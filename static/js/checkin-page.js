@@ -698,7 +698,12 @@ async function renderCheckinSettings() {
   const view = await api("/api/checkin/settings");
   const fields = view.fields.map((field) => field.type === "bool" ? `
     <label class="check ck-setting"><input type="checkbox" data-key="${field.key}" ${view.values[field.key] ? "checked" : ""}>
-      <span><b>${escapeHtml(field.label)}</b><small>${escapeHtml(field.description)}</small></span></label>` : `
+      <span><b>${escapeHtml(field.label)}</b><small>${escapeHtml(field.description)}</small></span></label>` : field.type === "date" ? `
+    <div class="field ck-setting">
+      <label for="ckSet_${field.key}">${escapeHtml(field.label)}</label>
+      <input type="date" id="ckSet_${field.key}" data-key="${field.key}" value="${escapeHtml(view.values[field.key] || "")}">
+      <p class="field-hint">${escapeHtml(field.description)}</p>
+    </div>` : `
     <div class="field ck-setting">
       <label for="ckSet_${field.key}">${escapeHtml(field.label)}</label>
       <input type="number" id="ckSet_${field.key}" data-key="${field.key}" min="${field.min}" max="${field.max}" step="1"
@@ -733,7 +738,8 @@ async function renderCheckinSettings() {
 async function saveCheckinSettings() {
   const values = {};
   for (const input of document.querySelectorAll("#ckSettingsForm [data-key]")) {
-    values[input.dataset.key] = input.type === "checkbox" ? input.checked : Number(input.value);
+    values[input.dataset.key] = input.type === "checkbox" ? input.checked
+      : input.type === "date" ? input.value : Number(input.value);
   }
   try {
     await api("/api/checkin/settings", { method: "PUT", json: { values } });

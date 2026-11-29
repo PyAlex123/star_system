@@ -26,9 +26,12 @@ NEEDS_REVIEW = "needs_review"  # отметка спорная (далеко, б
 APPROVED = "approved"          # администратор засчитал
 REJECTED = "rejected"          # администратор не засчитал
 CANCELLED = "cancelled"        # праздник, отмена
+# Только в отчёте, в базе такого нет: урок по расписанию засчитан без отметки — до даты, с которой
+# часы считаются по отметкам (настройка checkin_since), и у тех, кто в боте не отмечается
+BY_SCHEDULE = "by_schedule"
 
 STATUSES = (PLANNED, CHECKED_IN, LATE, NO_CHECKIN, NEEDS_REVIEW, APPROVED, REJECTED, CANCELLED)
-COUNTED = frozenset({CHECKED_IN, LATE, APPROVED})                    # часы засчитываются
+COUNTED = frozenset({CHECKED_IN, LATE, APPROVED, BY_SCHEDULE})       # часы засчитываются
 OPEN_FOR_CHECKIN = frozenset({PLANNED, NO_CHECKIN, NEEDS_REVIEW, REJECTED})
 AWAITING_DECISION = frozenset({NO_CHECKIN, NEEDS_REVIEW})            # очередь администратора
 
@@ -175,12 +178,15 @@ def _valid_clock(value: Any) -> bool:
 
 
 def expected_lessons(database: Dict[str, Any], start: date, end: date,
-                     exceptions: Iterable[Dict[str, Any]]) -> List[Lesson]:
+                     exceptions: Iterable[Dict[str, Any]], tracked_only: bool = True,
+                     explicit_bounds: bool = False) -> List[Lesson]:
     """Уроки, которые по расписанию и календарю должны быть с start по end включительно.
 
     Урок попадает сюда, только если его итоговый преподаватель отмечается в боте
-    (checkin_tracked). Отменённые праздником или отменой уроки тоже здесь — со статусом
-    cancelled: в «Сегодня» и в отчёте видно, почему урока не было.
+    (checkin_tracked); tracked_only=False — уроки всех учителей (schedule_lessons). Отменённые
+    праздником или отменой уроки тоже здесь — со статусом cancelled: в «Сегодня» и в отчёте видно,
+    почему урока не было. explicit_bounds — срок занятия только явный (valid_from/valid_to),
+    без «с того дня, как внесли»: месяц по расписанию считается целиком.
     """
     users = {u["id"]: u for u in database.get("users", [])}
     classes = {c["id"]: c for c in database.get("classes", [])}
@@ -198,21 +204,60 @@ def expected_lessons(database: Dict[str, Any], start: date, end: date,
             continue
         if entry["end"] <= entry["start"]:
             continue
+        bounds = {**entry, "created_at": None} if explicit_bounds else entry
         day = start + timedelta(days=(weekday - start.isoweekday()) % 7)
         while day <= end:
-            if entry_active_on(entry, day):
-                lesson = _expected_one(entry, day, cls, school, users, calendar)
+            if entry_active_on(bounds, day):
+                lesson = _expected_one(entry, day, cls, school, users, calendar, require_tracked=tracked_only)
                 if lesson:
                     result.append(lesson)
             day += timedelta(weeks=1)
-    return sorted(_join_classes(result), key=lambda l: (l["starts_at"], l["entry_id"]))
+    return sorted(_join_classes(result, keep_ids=not tracked_only), key=lambda l: (l["starts_at"], l["entry_id"]))
 
 
-def _join_classes(lessons: List[Lesson]) -> List[Lesson]:
+def schedule_lessons(database: Dict[str, Any], start: date, end: date,
+                     exceptions: Iterable[Dict[str, Any]]) -> List[Lesson]:
+    """Уроки по расписанию всех учителей с start по end — для часов без отметок (month_lessons):
+    отмены, праздники и замены календаря учтены. У урока нет номера (id = None), entry_ids — занятия
+    всех его классов."""
+    return [dict(lesson, id=None, source="schedule")
+            for lesson in expected_lessons(database, start, end, exceptions, tracked_only=False, explicit_bounds=True)]
+
+
+def month_lessons(planned: Iterable[Lesson], scheduled: Iterable[Lesson], users: Iterable[Dict[str, Any]],
+                  since: Optional[date], now: datetime) -> List[Lesson]:
+    """Какие уроки идут в табель и отчёт за период.
+
+    - Уроки из «Отметок» (planned) — с даты since: раньше часы считаются по расписанию.
+    - Урок по расписанию (scheduled) — если его день раньше since, или его учитель (у замены — исходный)
+      в боте не отмечается, или день ещё впереди; и у этого учителя в этот день нет уроков из «Отметок».
+      Прошедший — засчитан по расписанию (BY_SCHEDULE), будущий — впереди (PLANNED), отменённый — как есть.
+    since = None — по отметкам с самого начала."""
+    tracked = {u["id"] for u in users if u.get("checkin_tracked")}
+    today = clock.today(now)
+    kept = [l for l in planned if since is None or (_day(l.get("date")) or since) >= since]
+    busy = {(l.get("original_user_id") or l.get("user_id"), l.get("date")) for l in kept}
+    result = list(kept)
+    for lesson in scheduled:
+        owner = lesson.get("original_user_id") or lesson.get("user_id")
+        day = _day(lesson.get("date"))
+        if day is None or (owner, lesson.get("date")) in busy:
+            continue
+        untracked = owner not in tracked or lesson.get("user_id") not in tracked     # замена — без бота
+        if not ((since is not None and day < since) or untracked or day > today):
+            continue
+        item = dict(lesson)
+        if item["status"] != CANCELLED:
+            item["status"] = BY_SCHEDULE if _end(item) <= now else PLANNED
+        result.append(item)
+    return sorted(result, key=lambda l: (l["starts_at"], l.get("user_id") or 0, l.get("id") or 0))
+
+
+def _join_classes(lessons: List[Lesson], keep_ids: bool = False) -> List[Lesson]:
     """Объединённые классы — один урок. В таблице расписания общий урок нескольких классов —
     это занятие у каждого класса с общими учителем и временем; преподаватель ведёт его один раз,
     поэтому и отмечается, и получает часы один раз. Урок держится за занятие с меньшим номером,
-    в названии — все классы."""
+    в названии — все классы. keep_ids — номера занятий всех классов в entry_ids."""
     groups: Dict[Tuple[Any, ...], List[Lesson]] = {}
     for lesson in lessons:
         key = (lesson["user_id"], lesson["school_id"], lesson["starts_at"], lesson["ends_at"], lesson["status"])
@@ -224,12 +269,15 @@ def _join_classes(lessons: List[Lesson]) -> List[Lesson]:
         if len(group) > 1:
             lesson["class_name"] = ", ".join(l["class_name"] for l in group)
             lesson["room"] = next((l["room"] for l in group if l["room"]), "")
+        if keep_ids:
+            lesson["entry_ids"] = [l["entry_id"] for l in group]
         joined.append(lesson)
     return joined
 
 
 def _expected_one(entry: Dict[str, Any], day: date, cls: Dict[str, Any], school: Dict[str, Any],
-                  users: Dict[int, Dict[str, Any]], calendar: List[Dict[str, Any]]) -> Optional[Lesson]:
+                  users: Dict[int, Dict[str, Any]], calendar: List[Dict[str, Any]],
+                  require_tracked: bool = True) -> Optional[Lesson]:
     original = entry.get("user_id")
     today_rules = [e for e in calendar if _covers(e, day)]
 
@@ -243,7 +291,7 @@ def _expected_one(entry: Dict[str, Any], day: date, cls: Dict[str, Any], school:
             note = chosen.get("reason") or ""
 
     teacher = users.get(teacher_id) if teacher_id is not None else None
-    if not teacher or not teacher.get("checkin_tracked"):
+    if not teacher or (require_tracked and not teacher.get("checkin_tracked")):
         return None
 
     # Отмена сильнее замены: заболевший заменяющий отменяет и урок, который он заменял
