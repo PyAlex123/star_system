@@ -12,7 +12,7 @@ import tempfile
 import logging
 import threading
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from . import config, passwords
 from .config import DB_FILE
@@ -85,8 +85,8 @@ ADMIN_ONLY_USER_FIELDS = ("password_shown", "bot_code", "hourly_rate")
 STAFF_CHECKIN_DEFAULTS: Dict[str, Any] = {
     "tg_id": None, "tg_username": None, "tg_bound_at": None, "tg_blocked_at": None,
     "bot_code": None, "lang": "ru", "consent_at": None, "hourly_rate": None,
-    # Отмечается ли сотрудник в боте. Уроки и проверки — только у таких: учитель
-    # занятия по умолчанию тот, кто его внёс, в том числе администратор.
+    # Отмечается ли сотрудник в боте. Уроки и проверки — только у таких. Учителя нового
+    # занятия по умолчанию — все учителя школы (school_teachers), администратор — только вручную.
     "checkin_tracked": False,
 }
 SCHOOL_CHECKIN_DEFAULTS: Dict[str, Any] = {"address": "", "lat": None, "lon": None, "radius_m": 150}
@@ -351,6 +351,52 @@ def teaches_in(user: Optional[Dict[str, Any]], school_id: Optional[int]) -> bool
     return is_superadmin(user) or POST_TEACHER in posts_in(user, school_id)
 
 
+def school_teachers(db: Dict[str, Any], school_id: Optional[int]) -> List[Dict[str, Any]]:
+    """Учителя школы по должности (без суперадмина), по имени. Они — учителя нового урока
+    в расписании по умолчанию: обычно учитель один, двое ведут урок вместе."""
+    return sorted((u for u in db.get("users", []) if not is_superadmin(u) and POST_TEACHER in posts_in(u, school_id)),
+                  key=lambda u: ((u.get("name") or "").lower(), u.get("id", 0)))
+
+
+CO_TEACH_KEYS = ("class_id", "weekday", "start", "end", "valid_from", "valid_to")
+
+
+def class_lessons(entries: Iterable[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """Занятия, сгруппированные по урокам класса: урок вдвоём — два занятия (по учителю, тот же
+    класс, день, время и срок), а для класса и ученика это один урок. Порядок — по первому занятию."""
+    groups: List[List[Dict[str, Any]]] = []
+    by_key: Dict[Any, List[List[Dict[str, Any]]]] = {}
+    for entry in entries:
+        key = tuple(entry.get(k) for k in CO_TEACH_KEYS)
+        user = entry.get("user_id")
+        group = next((g for g in by_key.get(key, []) if user is not None
+                      and all(e.get("user_id") not in (None, user) for e in g)), None)
+        if group is None:
+            group = []
+            groups.append(group)
+            by_key.setdefault(key, []).append(group)
+        group.append(entry)
+    return groups
+
+
+def unassign_teacher(db: Dict[str, Any], entries: List[Dict[str, Any]]) -> None:
+    """Снять учителя с занятий. Урок класса в то же время ведёт ещё кто-то (вдвоём) — занятие
+    этого учителя уходит целиком; иначе занятие остаётся без учителя."""
+    schedule = db.get("schedule", [])
+    gone = set()
+    for entry in entries:
+        shared = any(other is not entry and other.get("id") not in gone
+                     and other.get("user_id") not in (None, entry.get("user_id"))
+                     and all(other.get(k) == entry.get(k) for k in CO_TEACH_KEYS)
+                     for other in schedule)
+        if shared:
+            gone.add(entry.get("id"))
+        else:
+            entry["user_id"] = None
+    if gone:
+        db["schedule"] = [e for e in schedule if e.get("id") not in gone]
+
+
 def manages(user: Optional[Dict[str, Any]], school_id: Optional[int]) -> bool:
     """Руководство этой школы (директор, завуч): оформление, призы школы, карточки."""
     return is_superadmin(user) or any(p in ADMIN_POSTS for p in posts_in(user, school_id))
@@ -555,21 +601,25 @@ def class_school_ids(db: Dict[str, Any]) -> Dict[int, int]:
 
 def link_schedule_to_bells(db: Dict[str, Any], school_id: Optional[int] = None) -> bool:
     """Занятиям «в другое время», чьё время совпало с уроком школы, — место в таблице,
-    если эта ячейка (день + номер урока) в школе ещё свободна. Возвращает True, если что-то
+    если эта ячейка (день + номер урока) в школе ещё свободна. Занятия того же класса
+    у других учителей (урок ведут вдвоём) встают в ту же ячейку. Возвращает True, если что-то
     привязалось."""
     schools = {s["id"]: s for s in db.get("schools", [])}
     owner = class_school_ids(db)
     taken = {(owner.get(e["class_id"]), e["weekday"], e["lesson"]) for e in db.get("schedule", [])
              if e.get("lesson")}
+    linked: Dict[Any, int] = {}             # ячейка, занятая в этом проходе → её класс
     changed = False
     for entry in db.get("schedule", []):
         sid = owner.get(entry.get("class_id"))
         if entry.get("lesson") or sid is None or (school_id is not None and sid != school_id):
             continue
         number = bell_number(school_bells(schools.get(sid)), entry["start"], entry["end"])
-        if number and (sid, entry["weekday"], number) not in taken:
+        key = (sid, entry["weekday"], number)
+        if number and (key not in taken or linked.get(key) == entry["class_id"]):
             entry["lesson"] = number
-            taken.add((sid, entry["weekday"], number))
+            taken.add(key)
+            linked.setdefault(key, entry["class_id"])
             changed = True
     return changed
 

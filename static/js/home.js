@@ -40,7 +40,8 @@ function homeOccurrences(entries, lessons, from, to) {
     const groups = new Map();
     for (const entry of entries || []) {
       if (entry.weekday !== weekday || !entryShownOn(entry, day)) continue;
-      const key = entry.lesson ? `cell${entry.lesson}` : `entry${entry.id}`;
+      // Урок вдвоём в другое время — занятия обоих учителей, урок один
+      const key = entry.lesson ? `cell${entry.lesson}` : `at${entry.class_id}|${entry.start}|${entry.end}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(entry);
     }
@@ -52,8 +53,8 @@ function homeOccurrences(entries, lessons, from, to) {
         end: group[0].end,
         lesson: group[0].lesson || null,
         entries: group,
-        classIds: group.map((e) => e.class_id),
-        dueIds: due.map((e) => e.class_id),
+        classIds: [...new Set(group.map((e) => e.class_id))],
+        dueIds: [...new Set(due.map((e) => e.class_id))],
         held: due.length > 0 && due.every((e) => held.has(`${e.class_id}|${day}`)),
       });
     }

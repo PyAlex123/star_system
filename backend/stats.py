@@ -232,11 +232,13 @@ def class_attendance(database: Dict[str, Any], class_id: int,
 
 def class_schedule(database: Dict[str, Any], class_id: Optional[int]) -> List[Dict[str, Any]]:
     """Действующие сегодня занятия класса по дням недели и времени, с именем учителя.
-    Закрытое или ещё не начавшееся занятие ребёнок не увидит «следующим уроком»."""
+    Закрытое или ещё не начавшееся занятие ребёнок не увидит «следующим уроком».
+    Урок вдвоём — одной строкой, учителя через запятую."""
     names = {u["id"]: u.get("name", "") for u in database.get("users", [])}
     now = today()
-    items = [dict(e, teacher=names.get(e.get("user_id"), "")) for e in database.get("schedule", [])
-             if e.get("class_id") == class_id and entry_active_on(e, now)]
+    active = [e for e in database.get("schedule", []) if e.get("class_id") == class_id and entry_active_on(e, now)]
+    items = [dict(group[0], teacher=", ".join(n for n in dict.fromkeys(names.get(e.get("user_id"), "") for e in group) if n))
+             for group in db.class_lessons(active)]
     return sorted(items, key=lambda e: (e["weekday"], e["start"]))
 
 
@@ -248,9 +250,9 @@ def schedule_plan(database: Dict[str, Any], class_ids: Iterable[int], start: Opt
     held_days = {(l.get("class_id"), str(l.get("date", ""))[:10]) for l in database.get("lessons", [])
                  if l.get("class_id") in ids}
     planned = held = 0
-    for entry in database.get("schedule", []):
-        if entry.get("class_id") not in ids:
-            continue
+    # Урок вдвоём — два занятия, а урок у класса один
+    for entry in (group[0] for group in db.class_lessons(e for e in database.get("schedule", [])
+                                                          if e.get("class_id") in ids)):
         valid_from, valid_to = entry_bounds(entry)
         created = valid_from or end
         first = max(created, start) if start else created
@@ -287,16 +289,18 @@ def scheduled_by_day(database: Dict[str, Any], class_id: int, start: date, end: 
         return {}
     calendar = list(exceptions)
     result: Dict[date, int] = {}
-    for entry in database.get("schedule", []):
+    # Урок вдвоём — один урок класса; снят, только если сняли его у всех учителей
+    for group in db.class_lessons(e for e in database.get("schedule", []) if e.get("class_id") == class_id):
+        entry = group[0]
         weekday = entry.get("weekday")
-        if entry.get("class_id") != class_id or not isinstance(weekday, int) or not 1 <= weekday <= 7:
+        if not isinstance(weekday, int) or not 1 <= weekday <= 7:
             continue
         valid_from, valid_to = _explicit_bounds(entry)
         first = max(start, valid_from) if valid_from else start
         last = min(end, valid_to) if valid_to else end
         day = first + timedelta(days=(weekday - first.isoweekday()) % 7)
         while day <= last:
-            if not cancelled_by_calendar(entry, day, cls["school_id"], calendar):
+            if not all(cancelled_by_calendar(e, day, cls["school_id"], calendar) for e in group):
                 result[day] = result.get(day, 0) + 1
             day += timedelta(weeks=1)
     return result

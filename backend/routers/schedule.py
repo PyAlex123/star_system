@@ -5,10 +5,11 @@
 
 Панель показывает расписание таблицей: столбцы — дни недели, строки — уроки школы
 (school.bells). Занятие, время которого совпадает с уроком, стоит в его ячейке
-(entry.lesson = номер урока). В ячейке один урок: один класс или несколько объединённых —
-тогда это несколько занятий (по одному на класс) с общими учителем и кабинетом. Так кабинет
-ученика и журнал работают с объединённым уроком как с обычным. Остальные занятия — «в другое время»
-(lesson = None). Время занятия (start, end) хранится всегда: по нему живут кабинет
+(entry.lesson = номер урока). В ячейке один урок: один класс или несколько объединённых и один
+учитель или несколько (ведут вместе) — это занятия по одному на каждую пару «класс × учитель»
+с общим кабинетом. Так кабинет ученика и журнал работают с объединённым уроком как с обычным,
+а отметки и часы у каждого учителя свои. Учителя нового урока по умолчанию — все учителя школы
+(db.school_teachers). Остальные занятия — «в другое время» (lesson = None). Время занятия (start, end) хранится всегда: по нему живут кабинет
 ученика, полоска «сегодня» в журнале и статистика.
 
 У занятия есть срок действия (valid_from, valid_to; пусто — с того дня, как внесли, и без конца):
@@ -68,10 +69,68 @@ def _names(database: Dict[str, Any], class_ids: Iterable[int]) -> str:
     return " + ".join(_class_name(database, c) for c in class_ids)
 
 
-def _default_teacher(user: Dict[str, Any], school_id: int) -> Optional[int]:
-    """Учитель нового занятия по умолчанию — тот, кто добавил, если он учитель в этой школе
-    (директор и завуч без часов уроков не ведут)."""
-    return user["id"] if db.teaches_in(user, school_id) else None
+def _teachers_text(database: Dict[str, Any], user_ids: Iterable[Optional[int]]) -> str:
+    """«учитель — Иванова», «учителя — Иванова, Петров», «учитель — без учителя»."""
+    ids = [u for u in dict.fromkeys(user_ids) if u is not None]
+    if len(ids) > 1:
+        return "учителя — " + ", ".join(_teacher_name(database, u) for u in ids)
+    return f"учитель — {_teacher_name(database, ids[0] if ids else None)}"
+
+
+def _who(database: Dict[str, Any], user_ids: Iterable[Optional[int]]) -> str:
+    ids = [u for u in dict.fromkeys(user_ids) if u is not None]
+    return ", ".join(_teacher_name(database, u) for u in ids) or "без учителя"
+
+
+def _default_teachers(database: Dict[str, Any], school_id: int) -> List[int]:
+    """Учителя нового урока по умолчанию — все учителя школы: обычно учитель один, а если их
+    двое, они ведут урок вместе (лишнего снимают в клетке). Администратор — только вручную."""
+    return [u["id"] for u in db.school_teachers(database, school_id)]
+
+
+def _teachers_of(database: Dict[str, Any], item: Any, school_id: int, fallback: List[Optional[int]]) -> List[int]:
+    """Учителя из запроса: user_ids, иначе user_id, иначе fallback. Каждый — учитель этой школы."""
+    fields = item.model_fields_set
+    if "user_ids" in fields and item.user_ids is not None:
+        ids: List[Optional[int]] = list(item.user_ids)
+    elif "user_id" in fields and (item.user_id is not None or not isinstance(item, schemas.ScheduleCreate)):
+        ids = [item.user_id]
+    else:
+        ids = list(fallback)
+    return [_check_teacher(database, u, school_id) for u in dict.fromkeys(ids) if u is not None]
+
+def _set_lesson_teachers(database: Dict[str, Any], entry: Dict[str, Any], siblings: List[Dict[str, Any]],
+                         user_ids: List[int], school_id: int) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """Учителя урока одного класса целиком: совпавшие занятия остаются, остальные переходят
+    к недостающим учителям на месте, лишние уходят, недостающим — новые занятия с тем же временем.
+    Возвращает (занятие, остальные занятия урока)."""
+    wanted = [_check_teacher(database, u, school_id) for u in dict.fromkeys(user_ids) if u is not None]
+    missing: List[Optional[int]] = list(wanted) or [None]
+    group, kept, spare = [entry, *siblings], [], []
+    for item in group:
+        if item.get("user_id") in missing:
+            missing.remove(item.get("user_id"))
+            kept.append(item)
+        else:
+            spare.append(item)
+    gone = set()
+    for item in spare:
+        if missing:
+            item["user_id"] = missing.pop(0)
+            kept.append(item)
+        else:
+            gone.add(item["id"])
+    if gone:
+        database["schedule"] = [e for e in database["schedule"] if e.get("id") not in gone]
+    base = kept[0] if kept else entry
+    for teacher in missing:
+        fresh = {k: base.get(k) for k in ("class_id", "weekday", "start", "end", "room", "lesson",
+                                          "valid_from", "valid_to")}
+        fresh.update({"id": db.next_counted_id(database, "schedule"), "user_id": teacher, "created_at": db.today()})
+        database["schedule"].append(fresh)
+        kept.append(fresh)
+    kept.sort(key=lambda e: e["id"])
+    return kept[0], kept[1:]
 
 Bounds = Tuple[Optional[date], Optional[date]]
 
@@ -100,8 +159,7 @@ def release_teacher(database: Dict[str, Any], actor: Dict[str, Any], user_id: in
     class_ids = {c["id"] for c in database.get("classes", []) if c["school_id"] == school_id}
     entries = [e for e in database.get("schedule", [])
                if e.get("user_id") == user_id and e.get("class_id") in class_ids]
-    for entry in entries:
-        entry["user_id"] = None
+    db.unassign_teacher(database, entries)      # урок вдвоём — остаётся у второго учителя
     if entries:
         _stamp(entries, actor)
         name = _teacher_name(database, user_id)
@@ -161,13 +219,22 @@ def _cell_entries(database: Dict[str, Any], school_id: int, weekday: int, lesson
             if e["weekday"] == weekday and e.get("lesson") == lesson and e.get("id") != skip_id]
 
 
+def _co_teaching(entry: Dict[str, Any], start: str, end: str, user_id: Optional[int]) -> bool:
+    """Тот же урок класса у другого учителя — ведут вдвоём, это не наложение."""
+    return (entry["start"] == start and entry["end"] == end and user_id is not None
+            and entry.get("user_id") is not None and entry.get("user_id") != user_id)
+
+
 def _class_clash(schedule: Iterable[Dict[str, Any]], class_id: int, weekday: int, start: str, end: str,
-                 bounds: Bounds, skip_ids: Iterable[Optional[int]] = ()) -> Optional[Dict[str, Any]]:
+                 bounds: Bounds, skip_ids: Iterable[Optional[int]] = (),
+                 user_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """Другое занятие этого класса в тот же день, пересекающееся по времени и по сроку действия.
-    Закрытое занятие (valid_to в прошлом) не мешает новому в том же месте."""
+    Закрытое занятие (valid_to в прошлом) не мешает новому в том же месте. То же время у другого
+    учителя (user_id) — урок вдвоём, не наложение."""
     skip = set(skip_ids)
     return next((e for e in schedule if e.get("id") not in skip and e["class_id"] == class_id
                  and e["weekday"] == weekday and e["start"] < end and start < e["end"]
+                 and not _co_teaching(e, start, end, user_id)
                  and domain.ranges_overlap(domain.entry_bounds(e), bounds)), None)
 
 
@@ -185,35 +252,36 @@ def _place(database: Dict[str, Any], entry: Dict[str, Any], school_id: int) -> N
 
 @router.post("")
 def add_lessons(item: schemas.ScheduleCreate, user: Dict[str, Any] = Depends(require_panel)):
-    """Занятие сразу на несколько дней недели. Учитель по умолчанию — тот, кто добавил."""
+    """Занятие сразу на несколько дней недели — по занятию на каждого учителя.
+    Учителя по умолчанию — все учителя школы."""
     _check_time(item.start, item.end)
 
     def _apply(database: Dict[str, Any]):
         cls = class_or_404(database, item.class_id, user)
-        teacher = _check_teacher(database, item.user_id if item.user_id is not None
-                                 else _default_teacher(user, cls["school_id"]), cls["school_id"])
+        teachers = _teachers_of(database, item, cls["school_id"], _default_teachers(database, cls["school_id"]))
         schedule = database.setdefault("schedule", [])
         created = []
         draft = {"created_at": db.today(), "valid_from": item.valid_from, "valid_to": item.valid_to}
         bounds = domain.entry_bounds(draft)
         _check_dates(bounds)
         for weekday in sorted(set(item.weekdays)):
-            clash = _class_clash(schedule, cls["id"], weekday, item.start, item.end, bounds)
-            if clash:
-                raise _clash_error(database, cls["id"], clash)
-            entry = {"id": db.next_counted_id(database, "schedule"), "class_id": cls["id"], "weekday": weekday,
-                     "start": item.start, "end": item.end, "room": item.room.strip(),
-                     "user_id": teacher, "created_at": db.today(), "lesson": None,
-                     "valid_from": item.valid_from, "valid_to": item.valid_to}
-            _place(database, entry, cls["school_id"])
-            schedule.append(entry)
-            created.append(entry)
+            for teacher in teachers or [None]:
+                clash = _class_clash(schedule, cls["id"], weekday, item.start, item.end, bounds, user_id=teacher)
+                if clash:
+                    raise _clash_error(database, cls["id"], clash)
+                entry = {"id": db.next_counted_id(database, "schedule"), "class_id": cls["id"], "weekday": weekday,
+                         "start": item.start, "end": item.end, "room": item.room.strip(),
+                         "user_id": teacher, "created_at": db.today(), "lesson": None,
+                         "valid_from": item.valid_from, "valid_to": item.valid_to}
+                _place(database, entry, cls["school_id"])
+                schedule.append(entry)
+                created.append(entry)
         _stamp(created, user)
         days = ", ".join(WEEKDAY_SHORT[w - 1] for w in sorted(set(item.weekdays)))
         _log(database, cls["school_id"], user,
              f"Добавлено занятие {cls['name']}: {days} {item.start}–{item.end}"
              + (f", каб. {item.room.strip()}" if item.room.strip() else "")
-             + f", учитель — {_teacher_name(database, teacher)}")
+             + f", {_teachers_text(database, teachers)}")
         return created
 
     return {"ok": True, "created": db.transaction(_apply)}
@@ -246,7 +314,7 @@ def set_bells(school_id: int, item: schemas.SchoolBells, user: Dict[str, Any] = 
         for entry in timed:
             if entry["id"] in moved:
                 clash = _class_clash(timed, entry["class_id"], entry["weekday"], entry["start"], entry["end"],
-                                     domain.entry_bounds(entry), skip_ids=[entry["id"]])
+                                     domain.entry_bounds(entry), skip_ids=[entry["id"]], user_id=entry.get("user_id"))
                 if clash:
                     raise bad_request(f"{_class_name(database, entry['class_id'])}: {entry['lesson']}-й урок "
                                       f"{WEEKDAY_IN[entry['weekday'] - 1]} пересечётся с занятием "
@@ -272,10 +340,12 @@ def set_bells(school_id: int, item: schemas.SchoolBells, user: Dict[str, Any] = 
 @router.put("/cell")
 def set_cell(item: schemas.ScheduleCell, user: Dict[str, Any] = Depends(require_panel)):
     """Ячейка таблицы: поставить класс, заменить его другим, объединить несколько классов
-    в один урок или убрать урок. Учитель — переданный, иначе прежний учитель ячейки,
-    иначе тот, кто нажал; у всех классов урока он общий.
-    Классы, которые остаются в уроке, сохраняют свои записи (кабинет, дату добавления);
-    присоединённые получают кабинет урока. Один новый класс вместо прежнего — кабинет пустой.
+    в один урок или убрать урок. Учителя — переданные, иначе прежние учителя ячейки,
+    у пустой ячейки — все учителя школы; у всех классов урока они общие. В ячейке — занятие
+    на каждую пару «класс × учитель».
+    Пары, которые остаются, сохраняют свои записи (id — к нему привязаны отметки, кабинет, дату
+    добавления); сменился учитель — занятие класса переходит к новому учителю на месте. Новые
+    пары получают кабинет урока. Один новый класс вместо прежнего — кабинет пустой.
 
     date — день недели, которую смотрят в таблице (пусто — сегодня). В ячейке — занятия,
     действующие в этот день. Если это будущая неделя, правка действует с этой даты:
@@ -321,50 +391,71 @@ def set_cell(item: schemas.ScheduleCell, user: Dict[str, Any] = Depends(require_
         for class_id in wanted_ids:
             if class_or_404(database, class_id, user)["school_id"] != item.school_id:
                 raise not_found("Класс не найден")
-        wanted = (item.user_id if "user_id" in item.model_fields_set
-                  else current[0]["user_id"] if current else _default_teacher(user, item.school_id))
-        teacher = _check_teacher(database, wanted, item.school_id)
+        before_teachers = list(dict.fromkeys(e.get("user_id") for e in current))
+        teachers = _teachers_of(database, item, item.school_id,
+                                before_teachers if current else _default_teachers(database, item.school_id))
+        slots: List[Optional[int]] = list(teachers) or [None]
 
-        keep = [e for e in current if e["class_id"] in wanted_ids]
+        # По каждому классу: совпавшие пары остаются, остальные занятия класса переходят
+        # к недостающим учителям на месте, лишние уходят, недостающие — новые
+        keep: List[Dict[str, Any]] = []
         drop = [e for e in current if e["class_id"] not in wanted_ids]
-        kept_ids = {e["class_id"] for e in keep}
-        new_ids = [c for c in wanted_ids if c not in kept_ids]
-        if not drop and not new_ids and all(e.get("user_id") == teacher for e in keep):
+        create: List[Tuple[int, Optional[int]]] = []
+        moved: List[Tuple[Dict[str, Any], Optional[int]]] = []
+        for class_id in wanted_ids:
+            missing = list(slots)
+            spare = []
+            for entry in (e for e in current if e["class_id"] == class_id):
+                if entry.get("user_id") in missing:
+                    missing.remove(entry.get("user_id"))
+                    keep.append(entry)
+                else:
+                    spare.append(entry)
+            for entry in spare:
+                if missing:
+                    moved.append((entry, missing.pop(0)))
+                    keep.append(entry)
+                else:
+                    drop.append(entry)
+            create.extend((class_id, teacher) for teacher in missing)
+        if not drop and not create and not moved:
             return db.NO_SAVE
 
         bell = bells[item.lesson - 1]
         valid_from = since.isoformat() if since > today else None
         bounds = (since, None)
-        for class_id in new_ids:
+        for class_id, teacher in create:
             clash = _class_clash(schedule, class_id, item.weekday, bell["start"], bell["end"], bounds,
-                                 skip_ids=[e["id"] for e in current])
+                                 skip_ids=[e["id"] for e in current], user_id=teacher)
             if clash:
                 raise _clash_error(database, class_id, clash)
-        room = keep[0].get("room", "") if keep else ""
-        before_names = _names(database, [e["class_id"] for e in current])
-        before_teacher = current[0].get("user_id") if current else None
+        kept_classes = {e["class_id"] for e in keep}
+        room = next((e.get("room") for e in current if e["class_id"] in kept_classes and e.get("room")), "")
+        before_names = _names(database, dict.fromkeys(e["class_id"] for e in current))
         for entry in drop:
             _drop(entry)
-        for entry in keep:
+        for entry, teacher in moved:
             entry["user_id"] = teacher
-        for class_id in new_ids:
+        for class_id, teacher in create:
             entry = {"id": db.next_counted_id(database, "schedule"), "class_id": class_id, "weekday": item.weekday,
                      "start": bell["start"], "end": bell["end"], "room": room, "user_id": teacher,
                      "created_at": db.today(), "lesson": item.lesson, "valid_from": valid_from, "valid_to": None}
             schedule.append(entry)
             keep.append(entry)
         order = {c: i for i, c in enumerate(wanted_ids)}
-        keep.sort(key=lambda e: order[e["class_id"]])
+        rank = {t: i for i, t in enumerate(slots)}
+        keep.sort(key=lambda e: (order[e["class_id"]], rank.get(e.get("user_id"), 0)))
         _stamp(keep, user)
         after_names = _names(database, wanted_ids)
+        teachers_changed = {t for t in before_teachers if t is not None} != set(teachers)
         if not current:
-            text = f"{where}: поставлен {after_names}, учитель — {_teacher_name(database, teacher)}"
-        elif drop or new_ids:
+            text = f"{where}: поставлен {after_names}, {_teachers_text(database, teachers)}"
+        elif set(e["class_id"] for e in current) != set(wanted_ids):
             text = f"{where}: {before_names} → {after_names}"
-            if before_teacher != teacher:
-                text += f"; учитель {_teacher_name(database, before_teacher)} → {_teacher_name(database, teacher)}"
+            if teachers_changed:
+                text += f"; учитель {_who(database, before_teachers)} → {_who(database, teachers)}"
         else:
-            text = f"{where}, {after_names}: учитель {_teacher_name(database, before_teacher)} → {_teacher_name(database, teacher)}"
+            text = f"{where}, {after_names}: учитель {_who(database, before_teachers)} → {_who(database, teachers)}"
         _log(database, item.school_id, user, text)
         return {"entries": keep}
 
@@ -387,6 +478,10 @@ def update_lesson(entry_id: int, item: schemas.ScheduleUpdate, user: Dict[str, A
                                               skip_id=entry_id)
                      if domain.ranges_overlap(domain.entry_bounds(p), domain.entry_bounds(entry))]
                     if entry.get("lesson") else [])
+        # Тот же урок класса у второго учителя (ведут вдвоём): день, время, срок и кабинет — общие
+        siblings = [o for o in database["schedule"] if o is not entry and entry.get("user_id") is not None
+                    and o.get("user_id") not in (None, entry.get("user_id"))
+                    and all(o.get(k) == entry.get(k) for k in db.CO_TEACH_KEYS)]
         if item.weekday is not None:
             entry["weekday"] = item.weekday
         if item.start is not None:
@@ -399,34 +494,48 @@ def update_lesson(entry_id: int, item: schemas.ScheduleUpdate, user: Dict[str, A
                 entry[field] = getattr(item, field)
         bounds = domain.entry_bounds(entry)
         _check_dates(bounds)
+        if "user_id" in item.model_fields_set:
+            entry["user_id"] = _check_teacher(database, item.user_id, cls["school_id"])
+            if entry["user_id"] is None and siblings or any(s.get("user_id") == entry["user_id"] for s in siblings):
+                raise bad_request("Этот урок уже ведёт другой учитель — уберите это занятие или выберите другого")
         clash = _class_clash(database["schedule"], entry["class_id"], entry["weekday"], entry["start"], entry["end"],
-                             bounds, skip_ids=[entry["id"]])
+                             bounds, skip_ids=[entry["id"], *(s["id"] for s in siblings)], user_id=entry.get("user_id"))
         if clash:
             raise _clash_error(database, entry["class_id"], clash)
         _place(database, entry, cls["school_id"])
         if item.room is not None:
             entry["room"] = item.room.strip()
-        if "user_id" in item.model_fields_set:
-            entry["user_id"] = _check_teacher(database, item.user_id, cls["school_id"])
-        # Объединённый урок остался в своей ячейке — кабинет и учитель у классов общие.
+        for sibling in siblings:
+            sibling.update({k: entry.get(k) for k in ("weekday", "start", "end", "valid_from", "valid_to",
+                                                         "lesson", "room")})
+        partners = [p for p in partners if p not in siblings]
+        before_teachers = [before.get("user_id"), *(s.get("user_id") for s in siblings)]
+        if "user_ids" in item.model_fields_set and item.user_ids is not None:
+            entry, siblings = _set_lesson_teachers(database, entry, siblings, item.user_ids, cls["school_id"])
+        # Урок остался в своей ячейке — кабинет у всех занятий урока общий; новый учитель — у занятий
+        # других классов с тем же прежним учителем (второй учитель урока остаётся при своих)
         if (entry["weekday"], entry.get("lesson")) == cell:
             for partner in partners:
                 if item.room is not None:
                     partner["room"] = entry["room"]
-                if "user_id" in item.model_fields_set:
+                if "user_id" in item.model_fields_set and partner.get("user_id") == before.get("user_id") \
+                        and partner["class_id"] != entry["class_id"] \
+                        and not any(p["class_id"] == partner["class_id"] and p.get("user_id") == entry["user_id"]
+                                    for p in partners):
                     partner["user_id"] = entry["user_id"]
             touched = [entry, *partners] if (item.room is not None or "user_id" in item.model_fields_set) else [entry]
         else:
             touched = [entry]
+        touched += siblings
         changes = []
         if (before["weekday"], before["start"], before["end"]) != (entry["weekday"], entry["start"], entry["end"]):
             changes.append(f"{WEEKDAY_SHORT[before['weekday'] - 1]} {before['start']}–{before['end']} → "
                            f"{WEEKDAY_SHORT[entry['weekday'] - 1]} {entry['start']}–{entry['end']}")
         if (before.get("room") or "") != (entry.get("room") or ""):
             changes.append(f"кабинет {before.get('room') or '—'} → {entry.get('room') or '—'}")
-        if before.get("user_id") != entry.get("user_id"):
-            changes.append(f"учитель {_teacher_name(database, before.get('user_id'))} → "
-                           f"{_teacher_name(database, entry.get('user_id'))}")
+        after_teachers = [e.get("user_id") for e in [entry, *siblings]]
+        if set(before_teachers) != set(after_teachers):
+            changes.append(f"учитель {_who(database, before_teachers)} → {_who(database, after_teachers)}")
         if changes:
             _stamp(touched, user)
             _log(database, cls["school_id"], user, f"Занятие {cls['name']}: " + "; ".join(changes))

@@ -21,7 +21,8 @@ def test_add_on_several_days(teacher):
     assert [e["weekday"] for e in created] == [1, 3]
     schedule = teacher.get("/api/state").json()["schedule"]
     assert len(schedule) == 2 and schedule[0]["room"] == "12"
-    assert schedule[0]["user_id"] is not None, "учитель по умолчанию — кто добавил"
+    assert schedule[0]["user_id"] == db.find_user_by_login(load_db(), "teacher")["id"], \
+        "учитель по умолчанию — учитель школы, а не администратор, который добавил"
 
 
 def test_overlap_rejected(teacher):
@@ -78,7 +79,7 @@ def test_student_sees_class_schedule(teacher, student_headers):
     add(teacher, class_id=2, weekdays=[5])
     me = TestClient(app).get("/api/me", headers=student_headers(101)).json()
     assert [(e["weekday"], e["start"]) for e in me["schedule"]] == [(5, "09:00")]
-    assert me["schedule"][0]["teacher"] == "Администратор"
+    assert me["schedule"][0]["teacher"] == "Учитель"
 
 
 def test_planned_lessons_count(teacher):
@@ -299,7 +300,7 @@ def test_schedule_changes_are_signed_and_logged(teacher, school_teacher):
     entry = next(e for e in load_db()["schedule"] if e["class_id"] == 1)
     assert entry["updated_by_name"] == "Администратор" and entry["updated_by_role"] == "superadmin"
     teacher.patch(f"/api/schedule/{entry['id']}", json={"room": "12"})
-    aside = add(teacher, weekdays=[3], start="15:00", end="15:45").json()["created"][0]
+    aside = add(teacher, weekdays=[3], start="15:00", end="15:45", user_id=uid).json()["created"][0]
     teacher.patch(f"/api/schedule/{aside['id']}", json={"start": "15:10", "end": "15:55"})
     teacher.delete(f"/api/schedule/{aside['id']}")
     cell(teacher, weekday=2, lesson=1, class_ids=[])
@@ -310,11 +311,11 @@ def test_schedule_changes_are_signed_and_logged(teacher, school_teacher):
         "Вт, 1-й урок: убран 5-А + 5-Б",
         "Удалено занятие 5-А: Ср 15:10–15:55",
         "Занятие 5-А: Ср 15:00–15:45 → Ср 15:10–15:55",
-        "Добавлено занятие 5-А: Ср 15:00–15:45, каб. 12, учитель — Администратор",
+        "Добавлено занятие 5-А: Ср 15:00–15:45, каб. 12, учитель — Петрова",
         "Занятие 5-А: кабинет — → 12",
-        "Вт, 1-й урок, 5-А + 5-Б: учитель Администратор → Петрова",
+        "Вт, 1-й урок, 5-А + 5-Б: учитель Петрова, Учитель → Петрова",
         "Вт, 1-й урок: 5-А → 5-А + 5-Б",
-        "Вт, 1-й урок: поставлен 5-А, учитель — Администратор",
+        "Вт, 1-й урок: поставлен 5-А, учителя — Петрова, Учитель",
     ], texts
     assert all(r["user_name"] == "Администратор" for r in teacher.get("/api/state").json()["schedule_log"])
     # Учитель видит журнал своей школы, чужой — нет

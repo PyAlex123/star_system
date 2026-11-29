@@ -223,6 +223,9 @@ class ScheduleCreate(BaseModel):
     start: Clock
     end: Clock
     room: Annotated[str, Field(max_length=40)] = ""
+    # Учителя: user_ids — все, кто ведёт (по занятию на каждого); user_id — один (старые клиенты).
+    # Ни того, ни другого — все учителя школы
+    user_ids: Optional[List[int]] = Field(default=None, max_length=10)
     user_id: Optional[int] = None
     valid_from: Optional[IsoDate] = None       # пусто — с сегодняшнего дня
     valid_to: Optional[IsoDate] = None         # пусто — без конца
@@ -234,6 +237,8 @@ class ScheduleUpdate(BaseModel):
     end: Optional[Clock] = None
     room: Optional[Annotated[str, Field(max_length=40)]] = None
     user_id: Optional[int] = None
+    # Учителя урока целиком (урок вдвоём — занятие на каждого): лишние уходят, новые добавляются
+    user_ids: Optional[List[int]] = Field(default=None, max_length=10)
     valid_from: Optional[IsoDate] = None
     valid_to: Optional[IsoDate] = None
 
@@ -305,14 +310,18 @@ class SchoolBells(BaseModel):
 class ScheduleCell(BaseModel):
     """Ячейка таблицы расписания: день недели + номер урока.
 
-    В ячейке один урок; в нём один класс или несколько (объединённые классы).
+    В ячейке один урок; в нём один класс или несколько (объединённые классы) и один учитель
+    или несколько (ведут вместе) — по занятию на каждую пару «класс × учитель».
     class_ids — классы урока целиком (пустой список — убрать урок);
-    class_id — один класс вместо прежних (null — убрать). Если пришли оба, главный class_ids."""
+    class_id — один класс вместо прежних (null — убрать). Если пришли оба, главный class_ids.
+    user_ids — учителя урока целиком (пустой список — без учителя); user_id — один учитель.
+    Ни того, ни другого — учителя ячейки, у пустой ячейки — все учителя школы."""
     school_id: int
     weekday: Annotated[int, Field(ge=1, le=7)]
     lesson: Annotated[int, Field(ge=1, le=12)]
     class_id: Optional[int] = None
     class_ids: Optional[List[int]] = Field(default=None, max_length=30)
+    user_ids: Optional[List[int]] = Field(default=None, max_length=10)
     user_id: Optional[int] = None
     date: Optional[IsoDate] = None     # день недели, открытой в таблице; пусто — сегодня
 

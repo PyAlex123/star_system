@@ -230,9 +230,7 @@ def delete_user(user_id: int, me: Dict[str, Any] = Depends(require_superadmin)):
             if len(admins) == 1:
                 raise bad_request("Нельзя удалить последнего администратора")
         database["users"] = [u for u in database["users"] if u["id"] != user_id]
-        for entry in database.get("schedule", []):
-            if entry.get("user_id") == user_id:
-                entry["user_id"] = None
+        db.unassign_teacher(database, [e for e in database.get("schedule", []) if e.get("user_id") == user_id])
         return None
 
     if db.transaction(_apply) is not db.NO_SAVE:

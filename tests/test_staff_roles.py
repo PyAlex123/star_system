@@ -257,9 +257,9 @@ def test_school_admin_edits_schedule_and_is_named(school_admin, teacher):
     r = school_admin.put("/api/schedule/cell", json={"school_id": 1, "weekday": 1, "lesson": 2, "class_id": 1})
     assert r.status_code == 200, r.text
     entry = r.json()["entry"]
-    assert entry["user_id"] is None, "администрация школы уроков не ведёт — учитель не подставляется"
+    assert entry["user_id"] == 2, "учитель урока — учитель школы, а не директор, который поставил"
     assert entry["updated_by_name"] == "Директор Иванова" and entry["updated_by_role"] == "school_admin"
     assert entry["updated_at"]
     log = teacher.get("/api/state").json()["schedule_log"]
-    assert log[0]["user_name"] == "Директор Иванова" and log[0]["text"] == "Пн, 2-й урок: поставлен 5-А, учитель — без учителя"
+    assert log[0]["user_name"] == "Директор Иванова" and log[0]["text"] == "Пн, 2-й урок: поставлен 5-А, учитель — Учитель"
     assert school_admin.get("/api/state").json()["schedule_log"][0] == log[0], "администрация видит журнал своей школы"

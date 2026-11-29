@@ -249,10 +249,10 @@ def test_ids_are_never_reused(teacher):
     assert second == first + 1
 
     entry = teacher.post("/api/schedule", json={"class_id": 1, "weekdays": [2], "start": "10:00",
-                                                "end": "10:45"}).json()["created"][0]["id"]
+                                                "end": "10:45", "user_ids": [second]}).json()["created"][0]["id"]
     assert teacher.delete(f"/api/schedule/{entry}").status_code == 200
     again = teacher.post("/api/schedule", json={"class_id": 1, "weekdays": [2], "start": "10:00",
-                                                "end": "10:45"}).json()["created"][0]["id"]
+                                                "end": "10:45", "user_ids": [second]}).json()["created"][0]["id"]
     assert again == entry + 1
 
     school = teacher.post("/api/schools", json={"name": "Временная"}).json()["school"]["id"]

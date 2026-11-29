@@ -16,6 +16,7 @@ const MAX_BELLS = 12;
 let scheduleClass = null;     // фильтр на вкладке «Расписание»: null — все классы
 let scheduleTarget = null;    // занятие в окне правки; null — новое
 let scheduleDays = new Set();
+let scheduleTeacherPicks = new Set();   // учителя нового занятия в другое время (по умолчанию — учителя школы)
 let cellPick = null;          // открытая ячейка: { school, weekday, lesson, date, combine, draft }
                               // date — день открытой недели, combine — выбор нескольких классов,
                               // draft — отмеченные id
@@ -142,8 +143,14 @@ function cellEntries(weekday, lesson, all = weekSchedule()) {
     .sort((a, b) => (order.get(a.class_id) ?? 0) - (order.get(b.class_id) ?? 0));
 }
 
+/** Занятия по одному на класс: урок вдвоём — по занятию на учителя, а класс в нём один. */
+function uniqueClasses(entries) {
+  const seen = new Set();
+  return entries.filter((e) => !seen.has(e.class_id) && seen.add(e.class_id));
+}
+
 function entriesName(entries) {
-  return combinedName(entries.map((e) => classById(e.class_id)?.name || ""));
+  return combinedName(uniqueClasses(entries).map((e) => classById(e.class_id)?.name || ""));
 }
 
 /** Кабинет урока: свой у занятия, иначе — кабинет класса (у объединённых — первый указанный).
@@ -241,15 +248,17 @@ function lessonTileState(start, end, date, today, nowMinutes, held) {
   return nowMinutes >= clockMinutes(start) ? "now" : "later";
 }
 
-/** Занятия дня по урокам: объединённые классы одной клетки таблицы — вместе. */
+/** Занятия дня по урокам: объединённые классы одной клетки таблицы — вместе; урок вдвоём —
+ *  один (по занятию на класс). */
 function todayLessons(entries) {
   const groups = [];
   for (const e of entries) {
-    const same = e.lesson ? groups.find((g) => g[0].lesson === e.lesson) : null;
+    const same = e.lesson ? groups.find((g) => g[0].lesson === e.lesson)
+      : groups.find((g) => !g[0].lesson && g[0].class_id === e.class_id && g[0].start === e.start && g[0].end === e.end);
     if (same) same.push(e);
     else groups.push([e]);
   }
-  return groups.map((g) => (g.length > 1 ? cellEntries(g[0].weekday, g[0].lesson, g) : g));
+  return groups.map((g) => uniqueClasses(g.length > 1 && g[0].lesson ? cellEntries(g[0].weekday, g[0].lesson, g) : g));
 }
 
 /* ── Вкладка «Расписание» ─────────────────────────────────── */
@@ -320,7 +329,13 @@ function renderSchedule() {
   }).join("");
   grid.innerHTML = head + rows;
 
-  const extra = all.filter((e) => !e.lesson && (scheduleClass === null || e.class_id === scheduleClass));
+  // Урок вдвоём — одна карточка (учителя через запятую)
+  const seenLesson = new Set();
+  const extra = all.filter((e) => !e.lesson && (scheduleClass === null || e.class_id === scheduleClass))
+    .filter((e) => {
+      const key = [e.class_id, e.weekday, e.start, e.end, e.valid_from || "", e.valid_to || ""].join("|");
+      return !seenLesson.has(key) && seenLesson.add(key);
+    });
   $("schedExtra").hidden = !extra.length && !scheduleEditable();
   $("extraList").innerHTML = extra.length
     ? extra.map((e) => scheduleCard(e, dates[e.weekday - 1], today)).join("")
@@ -338,9 +353,10 @@ function scheduleCell(weekday, lesson, all, date, today) {
   let label;
   if (entries.length) {
     const name = entriesName(entries);
-    const full = entries.map((e) => classById(e.class_id)?.name || "").join(", ");
+    const classes = uniqueClasses(entries);
+    const full = classes.map((e) => classById(e.class_id)?.name || "").join(", ");
     // Объединённый урок проведён, когда отмечены все его классы
-    const states = entries.map((e) => entryState(e, date, today));
+    const states = classes.map((e) => entryState(e, date, today));
     const done = states.every((s) => s.done);
     const missed = !done && states.some((s) => s.missed);
     const room = entries.find((e) => e.room)?.room || "";
@@ -348,12 +364,12 @@ function scheduleCell(weekday, lesson, all, date, today) {
     const meta = [room ? `каб. ${escapeHtml(room)}` : "", escapeHtml(teachers)].filter(Boolean).join(" · ");
     const bounds = entries.map((e) => entryBoundsLabel(e, today)).find(Boolean) || "";
     inner = `<span class="sg-fill ${done ? "done" : ""}">
-      <b class="sg-class ${entries.length > 1 ? "joint" : ""}" title="${escapeHtml(full)}">${escapeHtml(name)}</b>
+      <b class="sg-class ${classes.length > 1 ? "joint" : ""}" title="${escapeHtml(full)}">${escapeHtml(name)}</b>
       ${meta ? `<span class="sg-meta">${meta}</span>` : ""}
       ${bounds ? `<span class="sg-valid">${escapeHtml(bounds)}</span>` : ""}
       ${done ? `<span class="sg-state ok">${icon("check", "ic ic-xs")}проведён</span>`
         : missed ? `<span class="sg-state">не отмечен</span>` : ""}</span>`;
-    label = `${where}: ${entries.length > 1 ? "вместе " : ""}${full}${bounds ? `, ${bounds}` : ""}${done ? ", проведён" : ""}`;
+    label = `${where}: ${classes.length > 1 ? "вместе " : ""}${full}${teachers ? `, ${teachers}` : ""}${bounds ? `, ${bounds}` : ""}${done ? ", проведён" : ""}`;
   } else {
     inner = scheduleEditable() ? `<span class="sg-add">${icon("plus", "ic ic-sm")}</span>` : "";
     label = `${where}: свободно`;
@@ -369,7 +385,7 @@ function scheduleCell(weekday, lesson, all, date, today) {
 function scheduleCard(entry, date, today) {
   const cls = classById(entry.class_id);
   const { done, missed } = entryState(entry, date, today);
-  const teacher = staffName(entry.user_id);
+  const teacher = lessonTeachers(entry).map((id) => staffName(id)).filter(Boolean).join(", ");
   const tag = done ? `<span class="sch-state ok">${icon("check", "ic ic-xs")}проведён</span>`
     : missed ? `<span class="sch-state">не отмечен</span>` : "";
   const bounds = entryBoundsLabel(entry, today);
@@ -397,9 +413,11 @@ function openCell(event, weekday, lesson) {
   if (cellPick?.weekday === weekday && cellPick?.lesson === lesson) return closeCellPop();
   closeMenus();
   if (!sortedClasses(activeSchool).length) return toast("Сначала добавьте классы", "error");
-  const ids = cellEntries(weekday, lesson).map((e) => e.class_id);
+  const entries = cellEntries(weekday, lesson);
+  const ids = [...new Set(entries.map((e) => e.class_id))];
   const date = thisWeekDates(scheduleWeek)[weekday - 1];
-  cellPick = { school: activeSchool, weekday, lesson, date, combine: ids.length > 1, draft: new Set(ids) };
+  cellPick = { school: activeSchool, weekday, lesson, date, combine: ids.length > 1, draft: new Set(ids),
+               teachers: new Set(cellTeacherIds(entries)) };
   document.querySelectorAll("#weekGrid .sg-cell[aria-expanded]").forEach((b) =>
     b.setAttribute("aria-expanded", String(b.dataset.cell === `${weekday}-${lesson}`)));
   renderCellPop();
@@ -422,9 +440,9 @@ function renderCellPop() {
   if (!bell) return closeCellPop();
   const entries = cellEntries(weekday, lesson);
   const entry = entries[0] || null;
+  const together = new Set(entries.map((e) => e.class_id)).size > 1;
   const teachers = scheduleTeachers();
-  const mine = teachers.some((u) => u.id === state.me?.id) ? state.me.id : null;
-  const teacherId = entry ? entry.user_id : mine;
+  const picks = cellPick.teachers;
   const classes = sortedClasses(activeSchool);
   const buttons = combine
     ? classes.map((c) => `<button type="button" role="checkbox" aria-checked="${draft.has(c.id)}" data-class="${c.id}"
@@ -432,7 +450,8 @@ function renderCellPop() {
     : classes.map((c) => `<button type="button" role="radio" aria-checked="${entry?.class_id === c.id}" data-class="${c.id}"
           title="${escapeHtml(c.name)}" onclick="pickCellClass(${c.id})">${escapeHtml(c.name)}</button>`);
   const picked = classes.filter((c) => draft.has(c.id)).map((c) => c.name);
-  const changed = combine && !sameIds(draft, entries.map((e) => e.class_id));
+  const changed = combine && (!sameIds(draft, entries.map((e) => e.class_id))
+    || (entries.length > 0 && !sameIds(picks, cellTeacherIds(entries))));
   const comboFoot = `<div class="cp-combo">
       <span class="cp-hint">${picked.length > 1 ? `Вместе: <b>${escapeHtml(combinedName(picked))}</b>`
         : picked.length ? "Отметьте ещё класс, который занимается вместе с этим." : "Отметьте классы, которые занимаются вместе."}</span>
@@ -449,11 +468,13 @@ function renderCellPop() {
     ${combine ? comboFoot : classes.length > 1
       ? `<button type="button" class="btn btn-link btn-sm cp-join" onclick="startCombine()">${icon("users", "ic ic-sm")}Объединить классы</button>` : ""}
     <div class="field">
-      <label for="cpTeacher">Учитель${entries.length > 1 ? " (общий)" : ""}</label>
-      <select id="cpTeacher" onchange="pickCellTeacher()">
-        <option value="">не указан</option>
-        ${teachers.map((u) => `<option value="${u.id}" ${u.id === teacherId ? "selected" : ""}>${escapeHtml(u.name)}</option>`).join("")}
-      </select>
+      <span class="cp-label" id="cpTeachersLabel">${picks.size > 1 ? "Учителя — ведут вместе" : "Учитель"}${together ? " (у классов общие)" : ""}</span>
+      <div class="cp-teachers" role="group" aria-labelledby="cpTeachersLabel">
+        ${teachers.map((u) => `<button type="button" role="checkbox" aria-checked="${picks.has(u.id)}" data-teacher="${u.id}"
+            onclick="toggleCellTeacher(${u.id})">${icon("check", "ic ic-sm")}<span>${escapeHtml(u.name)}</span></button>`).join("")}
+      </div>
+      ${teachers.length ? (picks.size ? "" : `<p class="cp-hint">Без учителя: урок не попадёт в отметки и табель.</p>`)
+        : `<p class="cp-hint">В школе пока нет учителей — назначьте их в разделе «Сотрудники».</p>`}
     </div>
     ${entry && entryAuthor(entry) ? `<p class="cp-author">${icon("history", "ic ic-xs")}${escapeHtml(entryAuthor(entry))}</p>` : ""}
     ${entry ? `<div class="cp-foot">
@@ -489,9 +510,8 @@ async function saveCellCombo() {
   if (!cellPick) return;
   const { weekday, lesson, draft } = cellPick;
   const classes = sortedClasses(activeSchool).filter((c) => draft.has(c.id));
-  const value = $("cpTeacher")?.value;
   try {
-    await saveCell(classes.map((c) => c.id), value ? parseInt(value) : null);
+    await saveCell(classes.map((c) => c.id));
     closeCellPop();
     await loadState();
     toast(classes.length ? `${combinedName(classes.map((c) => c.name))}: ${WEEKDAYS_FULL[weekday - 1]}, ${lesson}-й урок`
@@ -519,12 +539,30 @@ function placeCellPop() {
   pop.style.left = `${left}px`;
 }
 
-/** Классы урока целиком: [] — убрать урок. */
-async function saveCell(classIds, teacherId) {
+/** Учителя школы по должности, без администратора: они учителя нового урока по умолчанию
+ *  (обычно один; двое ведут вместе — лишнего снимают в клетке). */
+function schoolTeachers(school = activeSchool) {
+  return staffList().filter((u) => u.role !== "superadmin" && postsOf(u, school).includes("teacher"))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "ru"));
+}
+
+/** Учителя клетки: у занятой — её учителя, у пустой — все учителя школы. */
+function cellTeacherIds(entries) {
+  if (entries.length) return [...new Set(entries.map((e) => e.user_id).filter((id) => id !== null && id !== undefined))];
+  return schoolTeachers().map((u) => u.id);
+}
+
+/** Отмеченные учителя — в порядке списка. */
+function cellTeachersPicked() {
+  return scheduleTeachers().map((u) => u.id).filter((id) => cellPick.teachers.has(id));
+}
+
+/** Классы урока целиком ([] — убрать урок) и отмеченные учителя. */
+async function saveCell(classIds) {
   const { weekday, lesson, date } = cellPick;
   await api("/api/schedule/cell", {
     method: "PUT",
-    json: { school_id: activeSchool, weekday, lesson, date, class_ids: classIds, user_id: teacherId },
+    json: { school_id: activeSchool, weekday, lesson, date, class_ids: classIds, user_ids: cellTeachersPicked() },
   });
 }
 
@@ -532,10 +570,10 @@ async function pickCellClass(classId) {
   if (!cellPick) return;
   const { weekday, lesson } = cellPick;
   const entries = cellEntries(weekday, lesson);
-  if (entries.length === 1 && entries[0].class_id === classId) return closeCellPop();
-  const value = $("cpTeacher")?.value;
+  const ids = [...new Set(entries.map((e) => e.class_id))];
+  if (ids.length === 1 && ids[0] === classId && sameIds(cellPick.teachers, cellTeacherIds(entries))) return closeCellPop();
   try {
-    await saveCell(classId ? [classId] : [], value ? parseInt(value) : null);
+    await saveCell(classId ? [classId] : []);
     closeCellPop();
     await loadState();
     toast(classId ? `${classById(classId)?.name || "Класс"}: ${WEEKDAYS_FULL[weekday - 1]}, ${lesson}-й урок`
@@ -545,18 +583,30 @@ async function pickCellClass(classId) {
   }
 }
 
-async function pickCellTeacher() {
+/** Галочка учителя. Пустая клетка — выбор применится вместе с классом; в режиме «несколько
+ *  классов» — по «Сохранить»; у занятой клетки — сохраняется сразу. */
+async function toggleCellTeacher(id) {
   if (!cellPick) return;
+  const picks = cellPick.teachers;
+  if (picks.has(id)) picks.delete(id);
+  else picks.add(id);
   const entries = cellEntries(cellPick.weekday, cellPick.lesson);
-  if (!entries.length) return;              // ячейка пустая — учитель запомнится с выбором класса
-  const value = $("cpTeacher").value;
+  if (!entries.length || cellPick.combine) {
+    renderCellPop();
+    $("cellPop").querySelector(`[data-teacher="${id}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   try {
-    await saveCell(entries.map((e) => e.class_id), value ? parseInt(value) : null);
+    await saveCell([...new Set(entries.map((e) => e.class_id))]);
     await loadState();
-    toast("Учитель сохранён", "success");
+    toast(picks.size > 1 ? "Учителя сохранены" : "Учитель сохранён", "success");
   } catch (error) {
+    if (picks.has(id)) picks.delete(id);
+    else picks.add(id);
+    renderCellPop();
     toast(error.message, "error");
   }
+  $("cellPop").querySelector(`[data-teacher="${id}"]`)?.focus({ preventScroll: true });
 }
 
 function editCellEntry(id) {
@@ -664,9 +714,9 @@ async function saveBells() {
 
 /* ── Окно занятия ─────────────────────────────────────────── */
 
+/** Кого можно поставить учителем: учителя школы, затем администратор (сам себя — вручную). */
 function scheduleTeachers() {
-  const school = activeSchool;
-  return staffList().filter((u) => u.role === "superadmin" || postsOf(u, school).includes("teacher"));
+  return [...schoolTeachers(), ...staffList().filter((u) => u.role === "superadmin")];
 }
 
 function renderDayPick() {
@@ -692,11 +742,13 @@ function openScheduleEntry(id = null) {
   scheduleSplit = false;
   const entry = id ? (state.schedule || []).find((e) => e.id === id) : null;
   $("scheduleTitle").textContent = entry ? "Занятие" : "Занятие в другое время";
-  const together = entry?.lesson ? cellEntries(entry.weekday, entry.lesson) : [];
+  const together = entry?.lesson ? uniqueClasses(cellEntries(entry.weekday, entry.lesson)) : [];
+  const pair = entry ? lessonTeachers(entry) : [];
   $("scheduleAuthor").textContent = entryAuthor(entry);
   $("scheduleAuthor").hidden = !entryAuthor(entry);
   $("scheduleSub").textContent = together.length > 1
     ? `Объединённый урок: ${together.map((e) => classById(e.class_id)?.name || "").join(", ")}. Кабинет и учитель у классов общие.`
+    : pair.length > 1 ? `Урок ведут вместе: ${pair.map((id) => staffName(id)).join(", ")}. Время и кабинет у них общие, учитель — у каждого свой.`
     : entry ? "Изменения увидят ученики класса в своём кабинете."
     : "Для уроков не по звонкам. Если время совпадёт с уроком школы, занятие встанет в таблицу.";
   $("schClass").innerHTML = classes.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
@@ -707,10 +759,9 @@ function openScheduleEntry(id = null) {
   $("schStart").value = entry?.start || "14:00";
   $("schEnd").value = entry?.end || "14:45";
   $("schRoom").value = entry?.room || "";
-  const teachers = scheduleTeachers();
-  $("schTeacher").innerHTML = `<option value="">не указан</option>` +
-    teachers.map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("");
-  $("schTeacher").value = String(entry ? entry.user_id ?? "" : state.me?.id ?? "");
+  // Учителя урока: у нового — учителя школы, у существующего — кто его ведёт
+  scheduleTeacherPicks = new Set(entry ? lessonTeachers(entry) : schoolTeachers().map((u) => u.id));
+  renderScheduleTeachers();
   $("schFromLabel").textContent = "Действует с";
   $("schFrom").value = entry?.valid_from || "";
   $("schTo").value = entry?.valid_to || "";
@@ -720,6 +771,49 @@ function openScheduleEntry(id = null) {
   $("schDelete").hidden = !entry;
   $("schSplit").hidden = !entry;
   openModal("modalSchedule");
+}
+
+/** Занятие в окне стоит в клетке таблицы — его учителей меняют там (у классов урока они общие). */
+function scheduleInGrid() {
+  return Boolean(scheduleTarget && (state.schedule || []).find((e) => e.id === scheduleTarget)?.lesson);
+}
+
+function renderScheduleTeachers() {
+  const teachers = scheduleTeachers();
+  $("schTeachersLabel").textContent = scheduleTeacherPicks.size > 1 ? "Учителя — ведут вместе" : "Учитель";
+  if (scheduleInGrid() && !scheduleSplit) {
+    const names = [...scheduleTeacherPicks].map((id) => staffName(id)).filter(Boolean).join(", ");
+    $("schTeachers").innerHTML = `<p class="cp-hint"><b>${escapeHtml(names || "Без учителя")}</b>. Учителей урока меняют в клетке таблицы.</p>`;
+    return;
+  }
+  $("schTeachers").innerHTML = teachers.length
+    ? teachers.map((u) => `<button type="button" role="checkbox" aria-checked="${scheduleTeacherPicks.has(u.id)}"
+        data-teacher="${u.id}" onclick="toggleScheduleTeacher(${u.id})">${icon("check", "ic ic-sm")}<span>${escapeHtml(u.name)}</span></button>`).join("")
+    : `<p class="cp-hint">В школе пока нет учителей.</p>`;
+}
+
+/** Отмеченные в окне учителя — в порядке списка. */
+function scheduleTeachersPicked() {
+  return scheduleTeachers().map((u) => u.id).filter((id) => scheduleTeacherPicks.has(id));
+}
+
+function toggleScheduleTeacher(id) {
+  if (scheduleTeacherPicks.has(id)) scheduleTeacherPicks.delete(id);
+  else scheduleTeacherPicks.add(id);
+  renderScheduleTeachers();
+  $("schTeachers").querySelector(`[data-teacher="${id}"]`)?.focus();
+}
+
+/** Учителя урока, которому принадлежит занятие: урок вдвоём — занятия того же класса, дня,
+ *  времени и срока у других учителей. */
+function lessonEntries(entry) {
+  const same = (e) => e.class_id === entry.class_id && e.weekday === entry.weekday && e.start === entry.start
+    && e.end === entry.end && (e.valid_from || null) === (entry.valid_from || null) && (e.valid_to || null) === (entry.valid_to || null);
+  return (state.schedule || []).filter(same);
+}
+
+function lessonTeachers(entry) {
+  return [...new Set(lessonEntries(entry).map((e) => e.user_id).filter((id) => id !== null && id !== undefined))];
 }
 
 /** Ближайший после сегодняшнего день с этим днём недели — «с какого дня» по умолчанию. */
@@ -743,6 +837,7 @@ function startScheduleSplit() {
   $("schDatesHint").textContent = "«По» — если новое время тоже временное. Пусто — без конца.";
   $("schSplit").hidden = true;
   $("schDelete").hidden = true;
+  renderScheduleTeachers();                  // новое время — с выбором учителей и у урока из таблицы
   $("schStart").focus();
 }
 
@@ -751,25 +846,23 @@ async function saveScheduleEntry() {
   const end = $("schEnd").value;
   if (!scheduleDays.size) return toast("Отметьте хотя бы один день недели", "error");
   if (!start || !end || end <= start) return toast("Конец занятия должен быть позже начала", "error");
-  const teacher = $("schTeacher").value ? parseInt($("schTeacher").value) : null;
+  const userIds = scheduleTeachersPicked();
   const validFrom = $("schFrom").value || null;
   const validTo = $("schTo").value || null;
   if (validFrom && validTo && validTo < validFrom) return toast("«По» не может быть раньше «с»", "error");
   const room = $("schRoom").value.trim();
   try {
     if (scheduleSplit) {
-      await splitScheduleEntry({ start, end, room, user_id: teacher, valid_from: validFrom, valid_to: validTo });
+      await splitScheduleEntry({ start, end, room, user_ids: userIds, valid_from: validFrom, valid_to: validTo });
     } else if (scheduleTarget) {
-      await api(`/api/schedule/${scheduleTarget}`, {
-        method: "PATCH",
-        json: { weekday: [...scheduleDays][0], start, end, room, user_id: teacher,
-                valid_from: validFrom, valid_to: validTo },
-      });
+      const fields = { weekday: [...scheduleDays][0], start, end, room, valid_from: validFrom, valid_to: validTo };
+      if (!scheduleInGrid()) fields.user_ids = userIds;
+      await api(`/api/schedule/${scheduleTarget}`, { method: "PATCH", json: fields });
     } else {
       await api("/api/schedule", {
         method: "POST",
         json: { class_id: parseInt($("schClass").value), weekdays: [...scheduleDays], start, end, room,
-                user_id: teacher, valid_from: validFrom, valid_to: validTo },
+                user_ids: userIds, valid_from: validFrom, valid_to: validTo },
       });
     }
     closeModal("modalSchedule");
@@ -812,7 +905,9 @@ function removeScheduleEntry() {
     `${escapeHtml(classById(entry.class_id)?.name || "")}, ${WEEKDAYS_FULL[entry.weekday - 1]} ${escapeHtml(entry.start)}. ` +
     "Проведённые уроки и звёзды останутся.",
     async () => {
-      await api(`/api/schedule/${entry.id}`, { method: "DELETE" });
+      // Урок вдвоём — удаляются занятия обоих учителей
+      const ids = lessonEntries(entry).map((e) => e.id);
+      for (const id of ids) await api(`/api/schedule/${id}`, { method: "DELETE" });
       await loadState();
       toast("Занятие удалено", "success");
     }, "Удалить");
