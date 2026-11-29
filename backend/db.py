@@ -63,7 +63,17 @@ _lock = threading.RLock()
 #         например, садовские занятия по 30 минут без перемен рядом со школьными уроками. Номер урока
 #         второго времени в занятии — 101, 102, … (BELLS2_FROM + место в списке), ячейка таблицы та же:
 #         (школа, день, номер). Наложения со звонками основного времени разрешены.
-DB_VERSION = 16
+# 16 -> 17: метки уроков lesson_tags — три вида урока на всю систему ({id: t1–t3, name, short}),
+#         названия меняет администратор; у занятия tag: id метки или None. Урок в клетке — общая метка.
+DB_VERSION = 17
+
+# Метки уроков: ровно три, меняются только названия. short — подпись в узкой клетке таблицы.
+LESSON_TAG_IDS = ("t1", "t2", "t3")
+DEFAULT_LESSON_TAGS = [
+    {"id": "t1", "name": "Инф гос", "short": "Гос"},
+    {"id": "t2", "name": "Инф кружок", "short": "Кружок"},
+    {"id": "t3", "name": "Робототехника", "short": "Робо"},
+]
 
 # Категории призов как в макетах: небольшой, средний, большой
 PRIZE_CATEGORIES = ("small", "medium", "large")
@@ -192,8 +202,19 @@ DEFAULT_DB: Dict[str, Any] = {
     "schedule": [],
     "orders": [],
     "plans": [],
+    "lesson_tags": [dict(t) for t in DEFAULT_LESSON_TAGS],
     "settings": {},
 }
+
+
+def lesson_tags(db: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Метки уроков: три, в порядке t1–t3 (у старой базы — по умолчанию)."""
+    own = {t.get("id"): t for t in db.get("lesson_tags") or []}
+    return [{**default, **own.get(default["id"], {})} for default in DEFAULT_LESSON_TAGS]
+
+
+def tag_name(db: Dict[str, Any], tag: Optional[str]) -> str:
+    return next((t["name"] for t in lesson_tags(db) if t["id"] == tag), "")
 
 
 class _NoSave:
@@ -836,12 +857,16 @@ def migrate(db: Dict[str, Any]) -> bool:
             user["bot_code"] = new_staff_code(db)
             changed = True
 
-    # Срок действия занятия. valid_from = None — «с того дня, как внесли» (created_at)
+    # Срок действия занятия. valid_from = None — «с того дня, как внесли» (created_at).
+    # Схема 17: метка урока (tag) — пока без метки
     for entry in db["schedule"]:
-        for field in ("valid_from", "valid_to"):
+        for field in ("valid_from", "valid_to", "tag"):
             if field not in entry:
                 entry[field] = None
                 changed = True
+    if "lesson_tags" not in db:
+        db["lesson_tags"] = [dict(t) for t in DEFAULT_LESSON_TAGS]
+        changed = True
 
     for collection, key in COUNTED_IDS.items():
         highest = max((int(i.get("id", 0)) for i in db.get(collection, [])), default=0)

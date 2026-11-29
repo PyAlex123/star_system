@@ -452,9 +452,10 @@ function renderJournalHome() {
     const label = TILE_STATE[kind];
     return `<button type="button" class="lesson-tile ${kind}"
         onclick="${together ? `openJoint([${ids.join(",")}])` : `selectClass(${ids[0]})`}"
-        aria-label="${escapeHtml(first.start)}, ${escapeHtml(names)}${label ? `, ${label}` : ""}. Открыть журнал">
+        aria-label="${escapeHtml(first.start)}, ${escapeHtml(names)}${tagById(first.tag) ? `, ${escapeHtml(tagById(first.tag).name)}` : ""}${label ? `, ${label}` : ""}. Открыть журнал">
       <span class="lt-time">${escapeHtml(first.start)}<span>–${escapeHtml(first.end)}</span></span>
       <b class="lt-class">${together ? icon("users") : ""}<span>${entriesName(group).split(" + ").map((n) => `<span class="nw">${escapeHtml(n)}</span>`).join(" + ")}</span></b>
+      ${tagChip(first.tag, { full: true })}
       <span class="lt-meta">${[together ? "общий урок" : "", room ? `каб. ${escapeHtml(room)}` : "", `${count} ${kids(count)}`].filter(Boolean).join(" · ")}</span>
       ${label ? `<span class="lt-state">${kind === "done" ? icon("check", "ic ic-xs") : ""}${label}</span>` : ""}
     </button>`;

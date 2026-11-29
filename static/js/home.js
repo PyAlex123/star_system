@@ -198,7 +198,8 @@ function homeClassNames(item) {
 function homeLessonMeta(item, { withNumber = true } = {}) {
   const room = lessonRoom(item.entries);
   const teachers = isAdmin() ? [...new Set(item.entries.map((e) => staffName(e.user_id)).filter(Boolean))] : [];
-  return [withNumber && item.lesson ? lessonLabel(schoolById(activeSchool), item.lesson) : "", room ? `каб. ${room}` : "", ...teachers]
+  const tag = tagById(item.entries[0]?.tag)?.name || "";       // «Робототехника» — какой это урок
+  return [tag, withNumber && item.lesson ? lessonLabel(schoolById(activeSchool), item.lesson) : "", room ? `каб. ${room}` : "", ...teachers]
     .filter(Boolean).map(escapeHtml).join(" · ");
 }
 

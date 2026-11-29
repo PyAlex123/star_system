@@ -27,7 +27,7 @@ def cell(client, lesson, weekday=1, class_id=1, **kw):
 def test_migration_adds_empty_second_time(teacher):
     school = teacher.get("/api/state").json()["schools"][0]
     assert school["bells2"] is None
-    assert load_db()["version"] == db.DB_VERSION == 16
+    assert load_db()["version"] == db.DB_VERSION == 17
 
 
 def test_second_time_saved_and_overlaps_main(teacher):

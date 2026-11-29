@@ -132,7 +132,8 @@ function bellSlots(school, mine) {
 function ownText(entries) {
   const names = combinedName(entries.map((e) => classById(e.class_id)?.name || "").filter(Boolean));
   const room = lessonRoom(entries);
-  return names + (room ? `, каб. ${room}` : "");
+  const tag = tagById(entries[0]?.tag)?.name || "";
+  return names + (tag ? ` · ${tag}` : "") + (room ? `, каб. ${room}` : "");
 }
 
 const slotName = (slot) => (slot.n ? `${slot.n}-й урок${slot.set ? ` · ${slot.set}` : ""}` : "урок");

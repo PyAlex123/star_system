@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends
 
 from .. import db, schemas
 from ..checkin import domain
-from ..security import require_panel
+from ..security import require_panel, require_superadmin
 from .common import bad_request, class_or_404, not_found, school_or_404
 
 # Расписание меняют учитель, администратор и администрация школы (свои школы).
@@ -82,6 +82,16 @@ def _who(database: Dict[str, Any], user_ids: Iterable[Optional[int]]) -> str:
     return ", ".join(_teacher_name(database, u) for u in ids) or "без учителя"
 
 
+def _class_default_tag(database: Dict[str, Any], class_id: int) -> Optional[str]:
+    """Метка нового урока класса — самая частая среди его действующих занятий (при равенстве —
+    раньше внесённая); у класса без меток — без метки."""
+    counts: Dict[str, int] = {}
+    for entry in database.get("schedule", []):
+        if entry.get("class_id") == class_id and entry.get("tag") and not _ended(entry):
+            counts[entry["tag"]] = counts.get(entry["tag"], 0) + 1
+    return max(counts, key=lambda t: counts[t]) if counts else None
+
+
 def _default_teachers(database: Dict[str, Any], school_id: int) -> List[int]:
     """Учителя нового урока по умолчанию — все учителя школы: обычно учитель один, а если их
     двое, они ведут урок вместе (лишнего снимают в клетке). Администратор — только вручную."""
@@ -125,7 +135,7 @@ def _set_lesson_teachers(database: Dict[str, Any], entry: Dict[str, Any], siblin
     base = kept[0] if kept else entry
     for teacher in missing:
         fresh = {k: base.get(k) for k in ("class_id", "weekday", "start", "end", "room", "lesson",
-                                          "valid_from", "valid_to")}
+                                          "valid_from", "valid_to", "tag")}
         fresh.update({"id": db.next_counted_id(database, "schedule"), "user_id": teacher, "created_at": db.today()})
         database["schedule"].append(fresh)
         kept.append(fresh)
@@ -280,6 +290,7 @@ def add_lessons(item: schemas.ScheduleCreate, user: Dict[str, Any] = Depends(req
     def _apply(database: Dict[str, Any]):
         cls = class_or_404(database, item.class_id, user)
         teachers = _teachers_of(database, item, cls["school_id"], _default_teachers(database, cls["school_id"]))
+        tag = item.tag if "tag" in item.model_fields_set else _class_default_tag(database, cls["id"])
         schedule = database.setdefault("schedule", [])
         created = []
         draft = {"created_at": db.today(), "valid_from": item.valid_from, "valid_to": item.valid_to}
@@ -293,7 +304,7 @@ def add_lessons(item: schemas.ScheduleCreate, user: Dict[str, Any] = Depends(req
                 entry = {"id": db.next_counted_id(database, "schedule"), "class_id": cls["id"], "weekday": weekday,
                          "start": item.start, "end": item.end, "room": item.room.strip(),
                          "user_id": teacher, "created_at": db.today(), "lesson": None,
-                         "valid_from": item.valid_from, "valid_to": item.valid_to}
+                         "valid_from": item.valid_from, "valid_to": item.valid_to, "tag": tag}
                 _place(database, entry, cls["school_id"])
                 schedule.append(entry)
                 created.append(entry)
@@ -302,10 +313,31 @@ def add_lessons(item: schemas.ScheduleCreate, user: Dict[str, Any] = Depends(req
         _log(database, cls["school_id"], user,
              f"Добавлено занятие {cls['name']}: {days} {item.start}–{item.end}"
              + (f", каб. {item.room.strip()}" if item.room.strip() else "")
-             + f", {_teachers_text(database, teachers)}")
+             + f", {_teachers_text(database, teachers)}"
+             + (f", метка — {db.tag_name(database, tag)}" if tag else ""))
         return created
 
     return {"ok": True, "created": db.transaction(_apply)}
+
+
+@router.put("/tags")
+def set_lesson_tags(item: schemas.LessonTags, user: Dict[str, Any] = Depends(require_superadmin)):
+    """Названия трёх меток уроков («Инф гос», «Инф кружок», «Робототехника») — у всей системы."""
+    names = {t.id: (t.name.strip(), t.short.strip()) for t in item.tags}
+    if set(names) != set(db.LESSON_TAG_IDS):
+        raise bad_request("Нужны все три метки")
+    if any(not name or not short for name, short in names.values()):
+        raise bad_request("У метки должны быть название и короткая подпись")
+
+    def _apply(database: Dict[str, Any]):
+        tags = [{"id": tag_id, "name": names[tag_id][0], "short": names[tag_id][1]} for tag_id in db.LESSON_TAG_IDS]
+        if tags == db.lesson_tags(database):
+            return db.NO_SAVE
+        database["lesson_tags"] = tags
+        return tags
+
+    result = db.transaction(_apply)
+    return {"ok": True, "lesson_tags": db.lesson_tags(db.load_db()) if result is db.NO_SAVE else result}
 
 
 @router.put("/bells/{school_id}")
@@ -471,7 +503,12 @@ def set_cell(item: schemas.ScheduleCell, user: Dict[str, Any] = Depends(require_
                 else:
                     drop.append(entry)
             create.extend((class_id, teacher) for teacher in missing)
-        if not drop and not create and not moved:
+        # Метка урока — общая у всех его занятий
+        before_tag = current[0].get("tag") if current else None
+        tag = (item.tag if "tag" in item.model_fields_set
+               else before_tag if current else _class_default_tag(database, wanted_ids[0]))
+        tag_changed = any(e.get("tag") != tag for e in keep)
+        if not drop and not create and not moved and not tag_changed:
             return db.NO_SAVE
 
         valid_from = since.isoformat() if since > today else None
@@ -491,9 +528,12 @@ def set_cell(item: schemas.ScheduleCell, user: Dict[str, Any] = Depends(require_
         for class_id, teacher in create:
             entry = {"id": db.next_counted_id(database, "schedule"), "class_id": class_id, "weekday": item.weekday,
                      "start": bell["start"], "end": bell["end"], "room": room, "user_id": teacher,
-                     "created_at": db.today(), "lesson": item.lesson, "valid_from": valid_from, "valid_to": None}
+                     "created_at": db.today(), "lesson": item.lesson, "valid_from": valid_from, "valid_to": None,
+                     "tag": tag}
             schedule.append(entry)
             keep.append(entry)
+        for entry in keep:
+            entry["tag"] = tag
         order = {c: i for i, c in enumerate(wanted_ids)}
         rank = {t: i for i, t in enumerate(slots)}
         keep.sort(key=lambda e: (order[e["class_id"]], rank.get(e.get("user_id"), 0)))
@@ -502,12 +542,17 @@ def set_cell(item: schemas.ScheduleCell, user: Dict[str, Any] = Depends(require_
         teachers_changed = {t for t in before_teachers if t is not None} != set(teachers)
         if not current:
             text = f"{where}: поставлен {after_names}, {_teachers_text(database, teachers)}"
-        elif set(e["class_id"] for e in current) != set(wanted_ids):
-            text = f"{where}: {before_names} → {after_names}"
-            if teachers_changed:
-                text += f"; учитель {_who(database, before_teachers)} → {_who(database, teachers)}"
+            if tag:
+                text += f", метка — {db.tag_name(database, tag)}"
         else:
-            text = f"{where}, {after_names}: учитель {_who(database, before_teachers)} → {_who(database, teachers)}"
+            classes_changed = set(e["class_id"] for e in current) != set(wanted_ids)
+            changes = [f"{before_names} → {after_names}"] if classes_changed else []
+            if teachers_changed or not (classes_changed or tag != before_tag):
+                changes.append(f"учитель {_who(database, before_teachers)} → {_who(database, teachers)}")
+            if tag != before_tag:
+                changes.append(f"метка {db.tag_name(database, before_tag) or '—'} → {db.tag_name(database, tag) or '—'}")
+            head = f"{where}: " if classes_changed else f"{where}, {after_names}: "
+            text = head + "; ".join(changes)
         _log(database, item.school_id, user, text)
         return {"entries": keep}
 
@@ -557,9 +602,11 @@ def update_lesson(entry_id: int, item: schemas.ScheduleUpdate, user: Dict[str, A
         _place(database, entry, cls["school_id"])
         if item.room is not None:
             entry["room"] = item.room.strip()
+        if "tag" in item.model_fields_set:
+            entry["tag"] = item.tag
         for sibling in siblings:
             sibling.update({k: entry.get(k) for k in ("weekday", "start", "end", "valid_from", "valid_to",
-                                                         "lesson", "room")})
+                                                         "lesson", "room", "tag")})
         partners = [p for p in partners if p not in siblings]
         before_teachers = [before.get("user_id"), *(s.get("user_id") for s in siblings)]
         if "user_ids" in item.model_fields_set and item.user_ids is not None:
@@ -570,12 +617,15 @@ def update_lesson(entry_id: int, item: schemas.ScheduleUpdate, user: Dict[str, A
             for partner in partners:
                 if item.room is not None:
                     partner["room"] = entry["room"]
+                if "tag" in item.model_fields_set:
+                    partner["tag"] = entry.get("tag")
                 if "user_id" in item.model_fields_set and partner.get("user_id") == before.get("user_id") \
                         and partner["class_id"] != entry["class_id"] \
                         and not any(p["class_id"] == partner["class_id"] and p.get("user_id") == entry["user_id"]
                                     for p in partners):
                     partner["user_id"] = entry["user_id"]
-            touched = [entry, *partners] if (item.room is not None or "user_id" in item.model_fields_set) else [entry]
+            shared = item.room is not None or "user_id" in item.model_fields_set or "tag" in item.model_fields_set
+            touched = [entry, *partners] if shared else [entry]
         else:
             touched = [entry]
         touched += siblings
@@ -585,6 +635,9 @@ def update_lesson(entry_id: int, item: schemas.ScheduleUpdate, user: Dict[str, A
                            f"{WEEKDAY_SHORT[entry['weekday'] - 1]} {entry['start']}–{entry['end']}")
         if (before.get("room") or "") != (entry.get("room") or ""):
             changes.append(f"кабинет {before.get('room') or '—'} → {entry.get('room') or '—'}")
+        if before.get("tag") != entry.get("tag"):
+            changes.append(f"метка {db.tag_name(database, before.get('tag')) or '—'} → "
+                           f"{db.tag_name(database, entry.get('tag')) or '—'}")
         after_teachers = [e.get("user_id") for e in [entry, *siblings]]
         if set(before_teachers) != set(after_teachers):
             changes.append(f"учитель {_who(database, before_teachers)} → {_who(database, after_teachers)}")

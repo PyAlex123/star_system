@@ -17,9 +17,11 @@ const MAX_BELLS = 12;
 const BELLS2_FROM = 100;      // номера уроков второго времени школы (school.bells2): 101, 102, …
 
 let scheduleClass = null;     // фильтр на вкладке «Расписание»: null — все классы
+let scheduleTag = null;       // фильтр по метке урока: null — все
 let scheduleTarget = null;    // занятие в окне правки; null — новое
 let scheduleDays = new Set();
 let scheduleTeacherPicks = new Set();   // учителя нового занятия в другое время (по умолчанию — учителя школы)
+let scheduleTagPick = null;             // метка урока в окне занятия
 let cellPick = null;          // открытая ячейка: { school, weekday, lesson, date, combine, draft }
                               // date — день открытой недели, combine — выбор нескольких классов,
                               // draft — отмеченные id
@@ -145,6 +147,38 @@ function bellRows(school) {
   return [...main, ...second].sort((a, b) => clockMinutes(a.start) - clockMinutes(b.start) || (a.set ? 1 : 0) - (b.set ? 1 : 0));
 }
 
+/* ── Метки уроков: «Инф гос», «Инф кружок», «Робототехника» (state.lesson_tags) ── */
+
+const LESSON_TAGS_DEFAULT = [{ id: "t1", name: "Инф гос", short: "Гос" },
+                             { id: "t2", name: "Инф кружок", short: "Кружок" },
+                             { id: "t3", name: "Робототехника", short: "Робо" }];
+
+function lessonTags() {
+  return typeof state !== "undefined" && state.lesson_tags?.length ? state.lesson_tags : LESSON_TAGS_DEFAULT;
+}
+
+function tagById(id) { return lessonTags().find((t) => t.id === id) || null; }
+
+/** Чип метки: цветная точка и подпись (short в клетке, полное имя — в подсказке). */
+function tagChip(id, { full = false } = {}) {
+  const tag = tagById(id);
+  if (!tag) return "";
+  return `<span class="tag-chip" data-tag="${tag.id}" title="${escapeHtml(tag.name)}"><i class="tag-dot" aria-hidden="true"></i>${escapeHtml(full ? tag.name : tag.short)}</span>`;
+}
+
+/** Метка нового урока класса — самая частая среди его занятий (как на сервере). */
+function classDefaultTag(classId) {
+  const counts = new Map();
+  const today = isoDate(new Date());
+  for (const e of (typeof state !== "undefined" && state.schedule) || []) {
+    if (e.class_id !== classId || !e.tag || (e.valid_to && e.valid_to < today)) continue;
+    counts.set(e.tag, (counts.get(e.tag) || 0) + 1);
+  }
+  let best = null;
+  for (const [tag, n] of counts) if (best === null || n > counts.get(best)) best = tag;
+  return best;
+}
+
 /** Урок школы по номеру из любого набора. */
 function bellOf(school, lesson) {
   return bellRows(school).find((row) => row.lesson === lesson) || null;
@@ -254,6 +288,7 @@ function renderTodayStrip() {
         onclick="${together ? `openJoint([${ids.join(",")}])` : `selectClass(${ids[0]})`}"
         title="${done ? "Урок проведён" : together ? `Открыть общий журнал: ${escapeHtml(names)}` : "Открыть журнал класса"}">
       <span class="ts-time">${escapeHtml(group[0].start)}</span>${together ? icon("users", "ic ic-xs") : ""}<b>${escapeHtml(entriesName(group))}</b>
+      ${tagChip(group[0].tag)}
       ${room ? `<span class="ts-room">каб. ${escapeHtml(room)}</span>` : ""}
       ${done ? icon("check", "ic ic-xs") : ""}</button>`;
   }).join("");
@@ -313,6 +348,10 @@ function renderSchedule() {
     .concat(classes.map((c) => `<button role="tab" aria-selected="${c.id === scheduleClass}" onclick="pickScheduleClass(${c.id})">${escapeHtml(c.name)}</button>`))
     .join("");
   $("scheduleClasses").hidden = classes.length < 2;
+  $("scheduleTags").innerHTML = [`<button type="button" role="radio" aria-checked="${scheduleTag === null}" onclick="pickScheduleTag(null)">Все</button>`]
+    .concat(lessonTags().map((t) => `<button type="button" role="radio" aria-checked="${scheduleTag === t.id}" data-tag="${t.id}"
+        title="${escapeHtml(t.name)}" onclick="pickScheduleTag('${t.id}')"><i class="tag-dot" aria-hidden="true"></i>${escapeHtml(t.short)}</button>`))
+    .join("");
   $("scheduleHint").textContent = scheduleEditable()
     ? "Нажмите на клетку, чтобы поставить класс на урок. Журнал подсказывает, какие уроки сегодня, а ученик видит свой следующий урок."
     : "Уроки школы по дням недели.";
@@ -369,7 +408,9 @@ function scheduleCell(weekday, lesson, all, date, today) {
   const entries = cellEntries(weekday, lesson, all);
   const where = `${WEEKDAYS_FULL[weekday - 1]}, ${lessonLabel(schoolById(activeSchool), lesson)}`;
   const open = cellPick?.weekday === weekday && cellPick?.lesson === lesson;
-  const dim = scheduleClass !== null && !entries.some((e) => e.class_id === scheduleClass);
+  const tag = entries[0]?.tag || null;
+  const dim = (scheduleClass !== null && !entries.some((e) => e.class_id === scheduleClass))
+    || (scheduleTag !== null && tag !== scheduleTag);
   let inner;
   let label;
   if (entries.length) {
@@ -386,11 +427,13 @@ function scheduleCell(weekday, lesson, all, date, today) {
     const bounds = entries.map((e) => entryBoundsLabel(e, today)).find(Boolean) || "";
     inner = `<span class="sg-fill ${done ? "done" : ""}">
       <b class="sg-class ${classes.length > 1 ? "joint" : ""}" title="${escapeHtml(full)}">${escapeHtml(name)}</b>
+      ${tagChip(tag)}
       ${meta ? `<span class="sg-meta">${meta}</span>` : ""}
       ${bounds ? `<span class="sg-valid">${escapeHtml(bounds)}</span>` : ""}
       ${done ? `<span class="sg-state ok">${icon("check", "ic ic-xs")}проведён</span>`
         : missed ? `<span class="sg-state">не отмечен</span>` : ""}</span>`;
-    label = `${where}: ${classes.length > 1 ? "вместе " : ""}${full}${teachers ? `, ${teachers}` : ""}${bounds ? `, ${bounds}` : ""}${done ? ", проведён" : ""}`;
+    const tagName = tagById(tag)?.name || "";
+    label = `${where}: ${classes.length > 1 ? "вместе " : ""}${full}${tagName ? `, ${tagName}` : ""}${teachers ? `, ${teachers}` : ""}${bounds ? `, ${bounds}` : ""}${done ? ", проведён" : ""}`;
   } else {
     inner = scheduleEditable() ? `<span class="sg-add">${icon("plus", "ic ic-sm")}</span>` : "";
     label = `${where}: свободно`;
@@ -412,7 +455,7 @@ function scheduleCard(entry, date, today) {
   const bounds = entryBoundsLabel(entry, today);
   const inner = `
     <span class="sch-time">${WEEKDAYS[entry.weekday - 1]} · ${escapeHtml(entry.start)}–${escapeHtml(entry.end)}${bounds ? `<span class="sch-valid">${escapeHtml(bounds)}</span>` : ""}</span>
-    <span class="sch-class">${escapeHtml(cls?.name || "")}</span>
+    <span class="sch-class">${escapeHtml(cls?.name || "")}${tagChip(entry.tag, { full: true })}</span>
     <span class="sch-meta">${entry.room ? `каб. ${escapeHtml(entry.room)}` : ""}${entry.room && teacher ? " · " : ""}${escapeHtml(teacher)}</span>
     ${tag}`;
   return scheduleEditable()
@@ -423,6 +466,38 @@ function scheduleCard(entry, date, today) {
 function pickScheduleClass(id) {
   scheduleClass = id;
   renderSchedule();
+}
+
+function pickScheduleTag(id) {
+  scheduleTag = id;
+  renderSchedule();
+}
+
+/* ── Названия меток (администратор) ───────────────────────── */
+
+function openLessonTags() {
+  $("lessonTagsList").innerHTML = lessonTags().map((t, i) => `
+    <div class="tag-name-row" data-tag="${t.id}">
+      <i class="tag-dot" aria-hidden="true"></i>
+      <div class="field"><label for="tagName${i}">Название</label>
+        <input type="text" id="tagName${i}" maxlength="30" value="${escapeHtml(t.name)}"></div>
+      <div class="field"><label for="tagShort${i}">Коротко</label>
+        <input type="text" id="tagShort${i}" maxlength="8" value="${escapeHtml(t.short)}"></div>
+    </div>`).join("");
+  openModal("modalLessonTags");
+}
+
+async function saveLessonTags() {
+  const tags = lessonTags().map((t, i) => ({ id: t.id, name: $(`tagName${i}`).value.trim(), short: $(`tagShort${i}`).value.trim() }));
+  if (tags.some((t) => !t.name || !t.short)) return toast("У каждой метки нужны название и короткая подпись", "error");
+  try {
+    await api("/api/schedule/tags", { method: "PUT", json: { tags } });
+    closeModal("modalLessonTags");
+    await loadState();
+    toast("Названия меток сохранены", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
 }
 
 /* ── Окошко ячейки: класс и учитель ───────────────────────── */
@@ -437,8 +512,9 @@ function openCell(event, weekday, lesson) {
   const entries = cellEntries(weekday, lesson);
   const ids = [...new Set(entries.map((e) => e.class_id))];
   const date = thisWeekDates(scheduleWeek)[weekday - 1];
+  // tag: метка урока; undefined — у пустой клетки «как у класса» (подставит сервер)
   cellPick = { school: activeSchool, weekday, lesson, date, combine: ids.length > 1, draft: new Set(ids),
-               teachers: new Set(cellTeacherIds(entries)) };
+               teachers: new Set(cellTeacherIds(entries)), tag: entries.length ? entries[0].tag || null : undefined };
   document.querySelectorAll("#weekGrid .sg-cell[aria-expanded]").forEach((b) =>
     b.setAttribute("aria-expanded", String(b.dataset.cell === `${weekday}-${lesson}`)));
   renderCellPop();
@@ -473,7 +549,10 @@ function renderCellPop() {
           title="${escapeHtml(c.name)}" onclick="pickCellClass(${c.id})">${escapeHtml(c.name)}</button>`);
   const picked = classes.filter((c) => draft.has(c.id)).map((c) => c.name);
   const changed = combine && (!sameIds(draft, entries.map((e) => e.class_id))
-    || (entries.length > 0 && !sameIds(picks, cellTeacherIds(entries))));
+    || (entries.length > 0 && !sameIds(picks, cellTeacherIds(entries)))
+    || (entries.length > 0 && (cellPick.tag || null) !== (entry.tag || null)));
+  const tagButtons = lessonTags().map((t) => `<button type="button" role="radio" aria-checked="${cellPick.tag === t.id}"
+      data-tag="${t.id}" title="${escapeHtml(t.name)}" onclick="pickCellTag('${t.id}')"><i class="tag-dot" aria-hidden="true"></i><span>${escapeHtml(t.name)}</span></button>`).join("");
   const comboFoot = `<div class="cp-combo">
       <span class="cp-hint">${picked.length > 1 ? `Вместе: <b>${escapeHtml(combinedName(picked))}</b>`
         : picked.length ? "Отметьте ещё класс, который занимается вместе с этим." : "Отметьте классы, которые занимаются вместе."}</span>
@@ -497,6 +576,11 @@ function renderCellPop() {
       </div>
       ${teachers.length ? (picks.size ? "" : `<p class="cp-hint">Без учителя: урок не попадёт в отметки и табель.</p>`)
         : `<p class="cp-hint">В школе пока нет учителей — назначьте их в разделе «Сотрудники».</p>`}
+    </div>
+    <div class="field">
+      <span class="cp-label" id="cpTagLabel">Метка урока</span>
+      <div class="cp-tags" role="radiogroup" aria-labelledby="cpTagLabel">${tagButtons}</div>
+      ${cellPick.tag === undefined ? `<p class="cp-hint">Не выбрана — как у других уроков класса.</p>` : ""}
     </div>
     ${entry && entryAuthor(entry) ? `<p class="cp-author">${icon("history", "ic ic-xs")}${escapeHtml(entryAuthor(entry))}</p>` : ""}
     ${entry ? `<div class="cp-foot">
@@ -581,11 +665,33 @@ function cellTeachersPicked() {
 
 /** Классы урока целиком ([] — убрать урок) и отмеченные учителя. */
 async function saveCell(classIds) {
-  const { weekday, lesson, date } = cellPick;
-  await api("/api/schedule/cell", {
-    method: "PUT",
-    json: { school_id: activeSchool, weekday, lesson, date, class_ids: classIds, user_ids: cellTeachersPicked() },
-  });
+  const { weekday, lesson, date, tag } = cellPick;
+  const json = { school_id: activeSchool, weekday, lesson, date, class_ids: classIds, user_ids: cellTeachersPicked() };
+  if (tag !== undefined) json.tag = tag;            // не выбрана у новой клетки — метка класса
+  await api("/api/schedule/cell", { method: "PUT", json });
+}
+
+/** Метка урока: повторное нажатие снимает. У занятой клетки — сохраняется сразу. */
+async function pickCellTag(id) {
+  if (!cellPick) return;
+  const entries = cellEntries(cellPick.weekday, cellPick.lesson);
+  const before = cellPick.tag;
+  cellPick.tag = before === id ? (entries.length ? null : undefined) : id;
+  if (!entries.length || cellPick.combine) {
+    renderCellPop();
+    $("cellPop").querySelector(`.cp-tags [data-tag="${id}"]`)?.focus({ preventScroll: true });
+    return;
+  }
+  try {
+    await saveCell([...new Set(entries.map((e) => e.class_id))]);
+    await loadState();
+    toast(cellPick?.tag ? `Метка: ${tagById(cellPick.tag)?.name}` : "Метка снята", "success");
+  } catch (error) {
+    if (cellPick) cellPick.tag = before;
+    renderCellPop();
+    toast(error.message, "error");
+  }
+  $("cellPop").querySelector(`.cp-tags [data-tag="${id}"]`)?.focus({ preventScroll: true });
 }
 
 async function pickCellClass(classId) {
@@ -593,7 +699,8 @@ async function pickCellClass(classId) {
   const { weekday, lesson } = cellPick;
   const entries = cellEntries(weekday, lesson);
   const ids = [...new Set(entries.map((e) => e.class_id))];
-  if (ids.length === 1 && ids[0] === classId && sameIds(cellPick.teachers, cellTeacherIds(entries))) return closeCellPop();
+  if (ids.length === 1 && ids[0] === classId && sameIds(cellPick.teachers, cellTeacherIds(entries))
+      && (cellPick.tag || null) === (entries[0].tag || null)) return closeCellPop();
   try {
     await saveCell(classId ? [classId] : []);
     closeCellPop();
@@ -834,6 +941,10 @@ function openScheduleEntry(id = null) {
   // Учителя урока: у нового — учителя школы, у существующего — кто его ведёт
   scheduleTeacherPicks = new Set(entry ? lessonTeachers(entry) : schoolTeachers().map((u) => u.id));
   renderScheduleTeachers();
+  // Метка: у существующего — его, у нового — частая метка класса (меняется вместе с классом)
+  scheduleTagPick = entry ? entry.tag || null : classDefaultTag(parseInt($("schClass").value));
+  $("schClass").onchange = entry ? null : () => { scheduleTagPick = classDefaultTag(parseInt($("schClass").value)); renderScheduleTags(); };
+  renderScheduleTags();
   $("schFromLabel").textContent = "Действует с";
   $("schFrom").value = entry?.valid_from || "";
   $("schTo").value = entry?.valid_to || "";
@@ -862,6 +973,17 @@ function renderScheduleTeachers() {
     ? teachers.map((u) => `<button type="button" role="checkbox" aria-checked="${scheduleTeacherPicks.has(u.id)}"
         data-teacher="${u.id}" onclick="toggleScheduleTeacher(${u.id})">${icon("check", "ic ic-sm")}<span>${escapeHtml(u.name)}</span></button>`).join("")
     : `<p class="cp-hint">В школе пока нет учителей.</p>`;
+}
+
+function renderScheduleTags() {
+  $("schTags").innerHTML = lessonTags().map((t) => `<button type="button" role="radio" aria-checked="${scheduleTagPick === t.id}"
+      data-tag="${t.id}" onclick="toggleScheduleTag('${t.id}')"><i class="tag-dot" aria-hidden="true"></i><span>${escapeHtml(t.name)}</span></button>`).join("");
+}
+
+function toggleScheduleTag(id) {
+  scheduleTagPick = scheduleTagPick === id ? null : id;
+  renderScheduleTags();
+  $("schTags").querySelector(`[data-tag="${id}"]`)?.focus();
 }
 
 /** Отмеченные в окне учителя — в порядке списка. */
@@ -925,16 +1047,18 @@ async function saveScheduleEntry() {
   const room = $("schRoom").value.trim();
   try {
     if (scheduleSplit) {
-      await splitScheduleEntry({ start, end, room, user_ids: userIds, valid_from: validFrom, valid_to: validTo });
+      await splitScheduleEntry({ start, end, room, user_ids: userIds, tag: scheduleTagPick,
+                                 valid_from: validFrom, valid_to: validTo });
     } else if (scheduleTarget) {
-      const fields = { weekday: [...scheduleDays][0], start, end, room, valid_from: validFrom, valid_to: validTo };
+      const fields = { weekday: [...scheduleDays][0], start, end, room, tag: scheduleTagPick,
+                       valid_from: validFrom, valid_to: validTo };
       if (!scheduleInGrid()) fields.user_ids = userIds;
       await api(`/api/schedule/${scheduleTarget}`, { method: "PATCH", json: fields });
     } else {
       await api("/api/schedule", {
         method: "POST",
         json: { class_id: parseInt($("schClass").value), weekdays: [...scheduleDays], start, end, room,
-                user_ids: userIds, valid_from: validFrom, valid_to: validTo },
+                user_ids: userIds, tag: scheduleTagPick, valid_from: validFrom, valid_to: validTo },
       });
     }
     closeModal("modalSchedule");

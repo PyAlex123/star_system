@@ -237,7 +237,8 @@ def class_schedule(database: Dict[str, Any], class_id: Optional[int]) -> List[Di
     names = {u["id"]: u.get("name", "") for u in database.get("users", [])}
     now = today()
     active = [e for e in database.get("schedule", []) if e.get("class_id") == class_id and entry_active_on(e, now)]
-    items = [dict(group[0], teacher=", ".join(n for n in dict.fromkeys(names.get(e.get("user_id"), "") for e in group) if n))
+    items = [dict(group[0], teacher=", ".join(n for n in dict.fromkeys(names.get(e.get("user_id"), "") for e in group) if n),
+                  tag_name=db.tag_name(database, group[0].get("tag")))
              for group in db.class_lessons(active)]
     return sorted(items, key=lambda e: (e["weekday"], e["start"]))
 

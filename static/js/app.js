@@ -599,7 +599,8 @@ function nextLessonText() {
     : offset === 0 ? `сегодня в ${escapeHtml(entry.start)}`
     : offset === 1 ? `завтра в ${escapeHtml(entry.start)}`
     : `${WEEKDAY_ON[entry.weekday - 1]} в ${escapeHtml(entry.start)}`;
-  const meta = [entry.room ? `каб.&nbsp;${escapeHtml(entry.room)}` : "", escapeHtml(entry.teacher || "")].filter(Boolean).join(" · ");
+  const meta = [escapeHtml(entry.tag_name || ""), entry.room ? `каб.&nbsp;${escapeHtml(entry.room)}` : "",
+                escapeHtml(entry.teacher || "")].filter(Boolean).join(" · ");
   return `<div class="act-next">${icon("clock", "ic")}<span><span>${next.now ? "Занятие" : "Следующее занятие"} <b>${when}</b></span>${
     meta ? `<small>${meta}</small>` : ""}</span></div>`;
 }
@@ -637,7 +638,9 @@ function renderMyLessons() {
   if (!list.length) return;
   const { weekday } = clockNow();
   $("myLessons").innerHTML = list.map((e) => {
-    const meta = [e.room ? `каб.&nbsp;${escapeHtml(e.room)}` : "", escapeHtml(e.teacher || "")].filter(Boolean).join(" · ");
+    // Метка урока («Робототехника») — первой: какой это урок
+    const meta = [escapeHtml(e.tag_name || ""), e.room ? `каб.&nbsp;${escapeHtml(e.room)}` : "",
+                  escapeHtml(e.teacher || "")].filter(Boolean).join(" · ");
     return `<div class="ml-row ${e.weekday === weekday ? "today" : ""}">
       <b class="ml-day">${WEEKDAY_SHORT[e.weekday - 1]}</b>
       <span class="ml-mid"><span class="ml-time">${escapeHtml(e.start)}–${escapeHtml(e.end)}</span>${meta ? `<span class="ml-meta">${meta}</span>` : ""}</span>

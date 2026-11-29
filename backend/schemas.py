@@ -4,7 +4,7 @@
 мегабайтное имя, и оно разъедется по рейтингу, карточкам и выгрузке.
 """
 from datetime import date
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
@@ -216,6 +216,20 @@ class StaffPosts(BaseModel):
 Clock = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 
 
+LessonTag = Optional[Literal["t1", "t2", "t3"]]     # метка урока: «Инф гос», «Инф кружок», «Робототехника»
+
+
+class LessonTagName(BaseModel):
+    id: Literal["t1", "t2", "t3"]
+    name: Annotated[str, Field(min_length=1, max_length=30)]
+    short: Annotated[str, Field(min_length=1, max_length=8)]
+
+
+class LessonTags(BaseModel):
+    """Названия трёх меток уроков (меняет администратор)."""
+    tags: List[LessonTagName] = Field(min_length=3, max_length=3)
+
+
 class ScheduleCreate(BaseModel):
     """Занятие класса — сразу на несколько дней недели (1 — понедельник … 7 — воскресенье)."""
     class_id: int
@@ -227,6 +241,7 @@ class ScheduleCreate(BaseModel):
     # Ни того, ни другого — все учителя школы
     user_ids: Optional[List[int]] = Field(default=None, max_length=10)
     user_id: Optional[int] = None
+    tag: LessonTag = None                      # не передано — самая частая метка класса
     valid_from: Optional[IsoDate] = None       # пусто — с сегодняшнего дня
     valid_to: Optional[IsoDate] = None         # пусто — без конца
 
@@ -239,6 +254,7 @@ class ScheduleUpdate(BaseModel):
     user_id: Optional[int] = None
     # Учителя урока целиком (урок вдвоём — занятие на каждого): лишние уходят, новые добавляются
     user_ids: Optional[List[int]] = Field(default=None, max_length=10)
+    tag: LessonTag = None                      # метка урока; не передано — без изменений
     valid_from: Optional[IsoDate] = None
     valid_to: Optional[IsoDate] = None
 
@@ -338,6 +354,9 @@ class ScheduleCell(BaseModel):
     class_ids: Optional[List[int]] = Field(default=None, max_length=30)
     user_ids: Optional[List[int]] = Field(default=None, max_length=10)
     user_id: Optional[int] = None
+    # Метка урока: передана — у всего урока; не передана — у занятой клетки прежняя, у новой —
+    # самая частая метка класса
+    tag: LessonTag = None
     date: Optional[IsoDate] = None     # день недели, открытой в таблице; пусто — сегодня
 
 

@@ -381,6 +381,11 @@
     <button class="btn btn-ghost sched-table-only" onclick="openBells()">
       <svg class="ic"><use href="#i-clock"></use></svg>Время уроков
     </button>
+    <div class="sched-tags sched-table-only">
+      <div class="seg tag-seg" id="scheduleTags" role="radiogroup" aria-label="Метка урока"></div>
+      <button class="icon-btn boxed admin-only" onclick="openLessonTags()" title="Названия меток" aria-label="Названия меток">
+        <svg class="ic ic-sm"><use href="#i-pencil"></use></svg></button>
+    </div>
   </div>
   <!-- План занятий (plans.js): фильтры и карточки по классам или по учителям -->
   <div class="sched-plan-only">
@@ -1139,6 +1144,10 @@
       <span class="cp-label" id="schTeachersLabel">Учитель</span>
       <div class="cp-teachers" id="schTeachers" role="group" aria-labelledby="schTeachersLabel"></div>
     </div>
+    <div class="field">
+      <span class="cp-label" id="schTagLabel">Метка урока</span>
+      <div class="cp-tags" id="schTags" role="radiogroup" aria-labelledby="schTagLabel"></div>
+    </div>
     <div class="sch-row two">
       <div class="field"><label for="schFrom" id="schFromLabel">Действует с</label><input type="date" id="schFrom"></div>
       <div class="field"><label for="schTo">по</label><input type="date" id="schTo"></div>
@@ -1317,6 +1326,20 @@
     <div class="modal-actions ruled">
       <button class="btn btn-ghost" onclick="closeModal('modalBells')">Отмена</button>
       <button class="btn" onclick="saveBells()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="backdrop" id="modalLessonTags" onclick="if(event.target===this) closeModal('modalLessonTags')">
+  <div class="modal" style="max-width:460px;" role="dialog" aria-labelledby="lessonTagsTitle">
+    <div>
+      <div class="modal-title" id="lessonTagsTitle">Метки уроков</div>
+      <p class="modal-sub">Названия для всех школ. Короткая подпись видна в клетке таблицы.</p>
+    </div>
+    <div class="tag-names" id="lessonTagsList"></div>
+    <div class="modal-actions ruled">
+      <button class="btn btn-ghost" onclick="closeModal('modalLessonTags')">Отмена</button>
+      <button class="btn" onclick="saveLessonTags()">Сохранить</button>
     </div>
   </div>
 </div>
