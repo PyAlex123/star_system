@@ -540,6 +540,19 @@ def test_early_arrival_picks_the_school_where_the_teacher_is():
     assert picked["result"] == "ok" and picked["school_id"] == 2 and [l["id"] for l in picked["open"]] == [2]
 
 
+def test_recheck_far_after_school_point_fixed():
+    """ForKids: точка школы стояла в 915 м от здания — отметка «далеко». Точку поправили — урок засчитан;
+    поправили, но всё ещё далеко — новое расстояние; ничего не поменялось — None."""
+    far = lesson(1, MON, "09:00", "09:45", status=d.NEEDS_REVIEW, flag="far", late_minutes=0)
+    point = {"lat": A_LAT, "lon": A_LON, "distance_m": 915}
+    assert d.recheck_geo(far, point, SCHOOL_A, 5) == {"status": "checked_in", "flag": "", "geo": "ok", "distance_m": 0}
+    moved = dict(SCHOOL_A, lat=A_LAT + 500 * METRE)
+    assert d.recheck_geo(far, point, moved, 5) == {"status": "needs_review", "flag": "far", "geo": "far", "distance_m": 500}
+    assert d.recheck_geo(far, dict(point, distance_m=500), moved, 5) is None
+    no_video = dict(far, flag="no_video,far")
+    assert d.recheck_geo(no_video, point, SCHOOL_A, 5)["flag"] == "no_video", "другие причины остаются"
+
+
 def test_window_closes_at_end_of_last_lesson():
     lessons = [lesson(1, MON, "09:00", "09:45"), lesson(2, MON, "09:55", "10:40")]
     assert d.pick_block(lessons, at(MON, "10:39"), A_LAT, A_LON, SCHOOLS, SETTINGS)["result"] == "ok"

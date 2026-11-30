@@ -415,6 +415,26 @@ def test_repeat_location_without_video_keeps_the_first_checkin():
     assert {(l["flag"], l["checkin_id"]) for l in after} == {("no_coords", first)}, "первая отметка осталась"
 
 
+def test_school_point_fixed_later_rechecks_far_checkins():
+    """ForKids 30.11: точка школы стояла в 915 м от здания — отметка «далеко». Точку поправили на карте —
+    отметка сверилась заново и урок засчитан; повторное сохранение ничего не меняет."""
+    prepare(entry(1))
+
+    def _wrong_point(database):
+        database["schools"][0].update(lat=LAT + 915 * METRE, lon=LON)
+    db.transaction(_wrong_point)
+    now_at(MON, "07:00")
+    service.tick()
+    checkin(now_at(MON, "08:55"))
+    video(now_at(MON, "08:56"))
+    assert (lessons()[0]["status"], lessons()[0]["flag"]) == ("needs_review", "far")
+    assert service.set_school_location(ADMIN, 1, "", LAT, LON, 150)["rechecked"] == 1
+    assert (lessons()[0]["status"], lessons()[0]["flag"]) == ("checked_in", "")
+    assert service.set_school_location(ADMIN, 1, "", LAT, LON, 150)["rechecked"] == 0
+    detail = service.lesson_detail(lessons()[0]["id"])
+    assert detail["checkin"]["school"] == {"lat": LAT, "lon": LON, "radius_m": 150}, "окну урока — круг школы для карты"
+
+
 def test_school_without_coords_goes_to_review():
     prepare(entry(1), coords=False)
     now_at(MON, "07:00")

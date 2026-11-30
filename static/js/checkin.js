@@ -48,17 +48,26 @@ function dayBefore(iso) {
 
 /* ── Точка школы на карте ─────────────────────────────────── */
 
-/** Координаты из того, что вставили: «41.311, 69.279», «41.311 69.279», ссылка Google Maps.
+const COORD = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
+
+/** Координаты из того, что вставили: «41.311, 69.279», «41.311 69.279», ссылка Google или Яндекс Карт.
+    В ссылке Google главнее метка здания (!3d…!4d…), чем «@…» — это центр экрана, он бывает в стороне;
+    у Яндекса метка — pt= и whatshere, центр экрана — ll= (порядок там «долгота, широта»).
     Пусто — null (очистить). Непонятное — ошибка с подсказкой. */
 function parseCoords(text) {
-  const value = String(text || "").trim();
+  let value = String(text || "").trim();
   if (!value) return null;
-  const fromLink = value.match(/@(-?\d{1,3}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/);
-  const plain = value.match(/^(-?\d{1,3}(?:\.\d+)?)°?\s*[NnСс]?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)°?\s*[EeВв]?$/);
-  const match = fromLink || plain;
-  if (!match) throw new Error("Не получилось прочитать координаты. Вставьте их как в картах: 41.311081, 69.279737");
-  const lat = Number(match[1]);
-  const lon = Number(match[2]);
+  try { value = decodeURIComponent(value); } catch (_) { /* не ссылка — как есть */ }
+  const yandex = /yandex/i.test(value);
+  const pick = (match, swap = false) => match && (swap ? [match[2], match[1]] : [match[1], match[2]]);
+  const pair = pick(value.match(new RegExp(String.raw`!3d${COORD}!4d${COORD}`)))
+    || pick(value.match(new RegExp(String.raw`(?:[?&]pt=|whatshere\[point\]=)${COORD},${COORD}`)), true)
+    || pick(value.match(new RegExp(String.raw`[?&](?:q|query|ll)=${COORD},\s*${COORD}`)), yandex)
+    || pick(value.match(new RegExp(String.raw`@${COORD},\s*${COORD}`)))
+    || pick(value.match(new RegExp(String.raw`^${COORD}°?\s*[NnСс]?\s*[,;\s]\s*${COORD}°?\s*[EeВв]?$`)));
+  if (!pair) throw new Error("Не получилось прочитать координаты. Вставьте их как в картах: 41.311081, 69.279737");
+  const lat = Number(pair[0]);
+  const lon = Number(pair[1]);
   if (!(lat >= -90 && lat <= 90) || !(lon >= -180 && lon <= 180)) {
     throw new Error("Широта — от −90 до 90, долгота — от −180 до 180. Проверьте, не перепутан ли порядок");
   }
@@ -74,22 +83,75 @@ function formatCoords(lat, lon) {
 }
 
 let locationTarget = null;
+let locationMap = null;           // управление картой окна (map.js → schoolMap)
+let locationFound = [];           // результаты поиска адреса
 
-function openSchoolLocation() {
+async function openSchoolLocation() {
   closeMenus();
   const school = schoolById(activeSchool);
   if (!school) return;
   locationTarget = school.id;
+  locationFound = [];
+  locationMap = null;
   $("locationSchool").textContent = school.name;
   $("locationCoords").value = formatCoords(school.lat, school.lon);
   $("locationRadius").value = school.radius_m || 150;
+  $("locationRadiusRange").value = Math.min(1000, school.radius_m || 150);
   $("locationAddress").value = school.address || "";
+  $("locationSearch").value = "";
+  $("locationResults").hidden = true;
+  $("locationPointsLegend").hidden = true;
+  $("locationPointsWarn").hidden = true;
   $("locationHere").hidden = !(navigator.geolocation && window.isSecureContext);
   updateLocationPreview();
   openModal("modalLocation");
+  try {
+    locationMap = await schoolMap($("locationMapBox"), {
+      lat: school.lat ?? null, lon: school.lon ?? null, radius: school.radius_m || 150, editable: true,
+      onPick: (lat, lon) => {
+        $("locationCoords").value = formatCoords(lat, lon);
+        updateLocationPreview();
+      },
+    });
+  } catch (error) {
+    $("locationMapBox").innerHTML = `<p class="loc-nomap">${escapeHtml(error.message)}</p>`;
+    return;
+  }
+  // Откуда учителя отмечались в этой школе — если они стоят в стороне, точка школы не там
+  try {
+    const { points } = await api(`/api/checkin/schools/${school.id}/points`);
+    if (locationTarget !== school.id || !locationMap) return;
+    locationMap.setPoints(points.map((p) => ({
+      ...p, label: `${formatStamp(p.at)}${p.distance_m !== null && p.distance_m !== undefined ? `, ${fmt(p.distance_m)} м` : ""}`,
+    })));
+    if (points.length) {
+      $("locationPointsLegend").hidden = false;
+      locationMap.fit();
+    }
+    updateLocationPointsWarn();
+  } catch (_) {
+    // без точек учителей карта всё равно работает
+  }
 }
 
-function updateLocationPreview() {
+/** Учителя кучно отмечаются в стороне от точки школы — подсказываем, что точка, скорее всего, не там. */
+function updateLocationPointsWarn() {
+  const warn = $("locationPointsWarn");
+  let point = null;
+  try { point = parseCoords($("locationCoords").value); } catch (_) { point = null; }
+  const center = locationMap && point ? pointsCenter(locationMap.points, point.lat, point.lon) : null;
+  const radius = parseInt($("locationRadius").value, 10) || 150;
+  warn.hidden = !center || center.distance <= radius;
+  if (!warn.hidden) {
+    warn.innerHTML = `${icon("warning", "ic ic-xs")}<span>${center.count === 1
+      ? `Учитель отмечался в ${fmt(center.distance)} м от этой точки — проверьте, что точка стоит на здании школы.`
+      : `Учителя отмечаются примерно в ${fmt(center.distance)} м от этой точки (${fmt(center.count)}
+         ${plural(center.count, "отметка", "отметки", "отметок")}) — похоже, точка школы стоит не на здании.`}</span>`;
+  }
+}
+
+/** fromInput — координаты набрали руками: карта переезжает к ним. */
+function updateLocationPreview(fromInput = false) {
   const error = $("locationError");
   const link = $("locationMap");
   try {
@@ -97,6 +159,11 @@ function updateLocationPreview() {
     error.hidden = true;
     link.hidden = !point;
     if (point) link.href = mapLink(point.lat, point.lon);
+    if (locationMap) {
+      locationMap.set(point ? point.lat : null, point ? point.lon : null, parseInt($("locationRadius").value, 10) || 150);
+      if (point && fromInput) locationMap.focus(point.lat, point.lon, 17);
+      updateLocationPointsWarn();
+    }
     return point;
   } catch (exc) {
     error.textContent = exc.message;
@@ -106,17 +173,66 @@ function updateLocationPreview() {
   }
 }
 
+/** Радиус: ползунок и поле — одно и то же, круг на карте меняется сразу. */
+function setLocationRadius(value, fromNumber = false) {
+  const radius = parseInt(value, 10);
+  if (!fromNumber) $("locationRadius").value = radius;
+  else if (radius >= 30) $("locationRadiusRange").value = Math.min(1000, radius);
+  if (!(radius >= 30 && radius <= 2000)) return;
+  updateLocationPreview();
+}
+
+/** Поиск адреса — Nominatim (OpenStreetMap): бесплатно, не чаще раза в секунду — только по кнопке. */
+async function searchSchoolAddress() {
+  const query = $("locationSearch").value.trim();
+  if (query.length < 3) return toast("Напишите адрес или название — хотя бы 3 буквы", "error");
+  const button = $("locationSearchBtn");
+  const box = $("locationResults");
+  button.disabled = true;
+  try {
+    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=uz&accept-language=ru&q="
+      + encodeURIComponent(query);
+    const response = await fetch(url, { referrerPolicy: "strict-origin-when-cross-origin", headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(String(response.status));
+    locationFound = await response.json();
+    box.innerHTML = locationFound.length
+      ? locationFound.map((place, i) => `<button type="button" class="loc-result" onclick="pickLocationResult(${i})">
+          ${icon("pin", "ic ic-sm")}<span>${escapeHtml(place.display_name)}</span></button>`).join("")
+      : `<p class="field-hint">Ничего не нашлось. Попробуйте улицу и номер дома — или найдите школу на карте и нажмите на здание.</p>`;
+    box.hidden = false;
+  } catch (_) {
+    toast("Поиск по адресу сейчас не отвечает — найдите школу на карте и нажмите на здание", "error");
+  } finally {
+    setTimeout(() => { button.disabled = false; }, 1000);
+  }
+}
+
+function pickLocationResult(index) {
+  const place = locationFound[index];
+  if (!place) return;
+  const lat = Number(place.lat);
+  const lon = Number(place.lon);
+  $("locationCoords").value = formatCoords(lat, lon);
+  if (!$("locationAddress").value.trim()) {
+    $("locationAddress").value = place.display_name.split(",").slice(0, 3).join(",").trim().slice(0, 255);
+  }
+  $("locationResults").hidden = true;
+  updateLocationPreview();
+  if (locationMap) locationMap.focus(lat, lon, 18);
+  toast("Проверьте на карте: если метка встала рядом, нажмите на само здание школы", "success");
+}
+
 function useMyLocation() {
   const button = $("locationHere");
   button.disabled = true;
   navigator.geolocation.getCurrentPosition((position) => {
     button.disabled = false;
     $("locationCoords").value = formatCoords(position.coords.latitude, position.coords.longitude);
-    updateLocationPreview();
+    updateLocationPreview(true);
     toast(`Точка определена с точностью около ${fmt(Math.round(position.coords.accuracy))} м`, "success");
   }, () => {
     button.disabled = false;
-    toast("Браузер не дал определить место — вставьте координаты из карт", "error");
+    toast("Браузер не дал определить место — найдите школу на карте", "error");
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 }
 
@@ -135,7 +251,7 @@ async function saveSchoolLocation() {
     closeModal("modalLocation");
     renderSchoolMenu();
     if (typeof renderSchoolsPage === "function") renderSchoolsPage();
-    // Отметки, ушедшие на проверку «у школы нет координат», сервер сверил заново по новой точке
+    // Отметки «у школы нет координат» и «далеко от школы» сервер сверил заново по новой точке
     const rechecked = result.school?.rechecked || 0;
     toast(!point ? "Координаты школы очищены"
       : rechecked ? `Точка школы сохранена. Отметок сверено заново: ${rechecked}`

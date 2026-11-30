@@ -5,11 +5,13 @@
 ставки и суммы. Кабинет преподавателя (свои уроки и часы, без денег) — отдельный my_router:
 его открывает любой сотрудник, и только про себя. Логика — в backend/checkin/service.py.
 """
+import asyncio
 import re
 from datetime import date
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends
+from aiogram.exceptions import TelegramAPIError
+from fastapi import APIRouter, Depends, Response
 
 from .. import config, schemas
 from ..checkin import clock, service
@@ -159,6 +161,35 @@ def audit(before_id: Optional[int] = None, limit: int = 50):
 @router.get("/teachers")
 def teachers():
     return {"teachers": service.teachers()}
+
+
+@router.get("/schools/{school_id}/points")
+def school_points(school_id: int):
+    """Откуда преподаватели отмечались в школе за 30 дней — точками в окне «Место на карте»."""
+    return {"points": service.school_points(school_id)}
+
+
+@router.get("/feed")
+def feed(date: Optional[str] = None):
+    """Лента отметок дня: точка, расстояние, уроки, кругляшок — и «нет урока» тоже."""
+    return service.feed(_day(date))
+
+
+@router.get("/media/checkin/{checkin_id}")
+async def checkin_media(checkin_id: int):
+    """Кругляшок отметки — бот скачивает его из Telegram (на диск не сохраняем)."""
+    file_id = await asyncio.to_thread(_call, service.checkin_video, checkin_id)
+    from ..bot import bot as tg_bot              # бот подключается позже роутеров
+    bot = tg_bot.get_bot()
+    if bot is None:
+        raise not_found("Видео недоступно: бот не запущен")
+    try:
+        found = await bot.get_file(file_id)
+        data = await bot.download_file(found.file_path)
+    except TelegramAPIError:
+        raise not_found("Telegram не отдал видео — попробуйте позже")
+    return Response(content=data.getvalue(), media_type="video/mp4",
+                    headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.put("/schools/{school_id}/location")

@@ -550,19 +550,21 @@ def lesson_outcome(lesson: Lesson, at: datetime, geo: str, video_ok: bool,
 
 def recheck_geo(lesson: Lesson, checkin: Dict[str, Any], school: Optional[Dict[str, Any]],
                 grace_minutes: int) -> Optional[Dict[str, Any]]:
-    """У школы появилась точка на карте: отметку, ушедшую на проверку «у школы нет координат»,
-    сверяем заново по той же геолокации. Рядом и других причин нет — урок засчитан (вовремя или
-    с опозданием, как было); далеко — на проверке «далеко от школы». None — менять нечего.
-    Возвращает {"status", "flag", "geo", "distance_m"}."""
+    """У школы появилась или поправлена точка на карте: отметку, ушедшую на проверку «у школы нет
+    координат» или «далеко от школы», сверяем заново по той же геолокации. Рядом и других причин нет —
+    урок засчитан (вовремя или с опозданием, как было); далеко — на проверке «далеко от школы».
+    None — менять нечего. Возвращает {"status", "flag", "geo", "distance_m"}."""
     flags = [f for f in (lesson.get("flag") or "").split(",") if f]
-    if lesson.get("status") != NEEDS_REVIEW or FLAG_NO_COORDS not in flags:
+    if lesson.get("status") != NEEDS_REVIEW or not {FLAG_NO_COORDS, FLAG_FAR} & set(flags):
         return None
     if checkin.get("lat") is None or checkin.get("lon") is None or not has_coords(school):
         return None
     geo, distance = geo_verdict(school, float(checkin["lat"]), float(checkin["lon"]))
-    rest = [f for f in flags if f != FLAG_NO_COORDS]
+    rest = [f for f in flags if f not in (FLAG_NO_COORDS, FLAG_FAR)]
     if geo == GEO_FAR:
         rest.append(FLAG_FAR)
+    if rest == flags and distance == checkin.get("distance_m"):
+        return None
     if rest:
         status = NEEDS_REVIEW
     else:

@@ -6,7 +6,7 @@
    права проверяет сервер. Данные раздела — в отдельной базе отметок, поэтому раздел
    грузит их сам, а не из /api/state. Любое ручное решение — с причиной. */
 
-const CK_TABS = ["today", "queue", "report", "calendar", "audit", "settings"];
+const CK_TABS = ["today", "feed", "queue", "report", "calendar", "audit", "settings"];
 const CK_STATES = {
   ok: "пришёл", late: "опоздал", missing: "нет отметки", review: "на проверке",
   now: "идёт", ahead: "впереди", cancelled: "отменён",
@@ -41,6 +41,7 @@ let ckLessonId = null;
 let ckDecision = null;       // { ids, action }
 let ckExKind = "holiday";
 let ckTicket = 0;
+let ckFeed = [];             // лента отметок дня
 
 /* ── Чистые помощники (проверяются тестами в Node) ───────── */
 
@@ -158,6 +159,7 @@ async function loadCheckin() {
     if (ticket !== ckTicket) return;
     host.innerHTML = html;
     if (ckTab === "queue") updateCheckinBulk();
+    if (ckTab === "feed") watchMaps(host, buildFeedMap);
   } catch (error) {
     if (ticket !== ckTicket) return;
     host.innerHTML = `<div class="card empty">${icon("warning", "ic ic-xl")}<b>Не загрузилось</b>${escapeHtml(error.message)}</div>`;
@@ -253,6 +255,24 @@ function openCheckinSchoolLocation(id) {
   openSchoolLocation();
 }
 
+/** День и школа над списком — «Сегодня» и «Лента». extra — кнопки справа. */
+function ckDayToolbar(data, schools, extra = "") {
+  const isToday = data.date === data.today;
+  return `
+    <div class="ck-toolbar">
+      <div class="week-nav" role="group" aria-label="День">
+        <button class="icon-btn boxed" onclick="shiftCheckinDay(-1)" title="Предыдущий день" aria-label="Предыдущий день">${icon("chevron-left", "ic ic-sm")}</button>
+        <button class="btn btn-ghost btn-sm" onclick="shiftCheckinDay(0)" title="К сегодняшнему дню">${isToday ? "Сегодня · " : ""}${escapeHtml(formatDay(data.date, { weekday: true }))}</button>
+        <button class="icon-btn boxed" onclick="shiftCheckinDay(1)" title="Следующий день" aria-label="Следующий день">${icon("chevron-right", "ic ic-sm")}</button>
+      </div>
+      ${schools.length > 1 ? `<select class="ck-select" onchange="ckSchool = this.value; loadCheckin()" aria-label="Школа">
+        <option value="">Все школы</option>${schools.map(([id, name]) => `<option value="${id}" ${String(id) === ckSchool ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
+      </select>` : ""}
+      <span class="grow"></span>
+      ${extra}
+    </div>`;
+}
+
 async function renderCheckinToday() {
   const data = await api(`/api/checkin/day${ckDay ? `?date=${ckDay}` : ""}`);
   ckDay = data.date;
@@ -264,20 +284,8 @@ async function renderCheckinToday() {
   for (const lesson of lessons) counts[lesson.state] = (counts[lesson.state] || 0) + 1;
   const tiles = ["ok", "late", "missing", "review", "now", "ahead", "cancelled"].filter((s) => counts[s])
     .map((s) => `<div class="tile ck-tile ${s}"><span>${ckStateLabel(s)}</span><b>${counts[s]}</b></div>`).join("");
-  const isToday = data.date === data.today;
-  const toolbar = `
-    <div class="ck-toolbar">
-      <div class="week-nav" role="group" aria-label="День">
-        <button class="icon-btn boxed" onclick="shiftCheckinDay(-1)" title="Предыдущий день" aria-label="Предыдущий день">${icon("chevron-left", "ic ic-sm")}</button>
-        <button class="btn btn-ghost btn-sm" onclick="shiftCheckinDay(0)" title="К сегодняшнему дню">${isToday ? "Сегодня · " : ""}${escapeHtml(formatDay(data.date, { weekday: true }))}</button>
-        <button class="icon-btn boxed" onclick="shiftCheckinDay(1)" title="Следующий день" aria-label="Следующий день">${icon("chevron-right", "ic ic-sm")}</button>
-      </div>
-      ${schools.length > 1 ? `<select class="ck-select" onchange="ckSchool = this.value; loadCheckin()" aria-label="Школа">
-        <option value="">Все школы</option>${schools.map(([id, name]) => `<option value="${id}" ${String(id) === ckSchool ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
-      </select>` : ""}
-      <span class="grow"></span>
-      <button class="btn btn-ghost btn-sm" onclick="openCheckinOneOff()">${icon("plus", "ic ic-sm")}Разовый урок</button>
-    </div>`;
+  const toolbar = ckDayToolbar(data, schools,
+    `<button class="btn btn-ghost btn-sm" onclick="openCheckinOneOff()">${icon("plus", "ic ic-sm")}Разовый урок</button>`);
   const list = lessons.length
     ? `<section class="card ck-list">${lessons.map((l) => lessonRow(l)).join("")}</section>`
     : `<div class="card empty">${icon("calendar", "ic ic-xl")}<b>Уроков нет</b>
@@ -288,6 +296,100 @@ async function renderCheckinToday() {
 function shiftCheckinDay(step) {
   ckDay = step === 0 || !ckDay ? null : shiftDay(ckDay, step);
   loadCheckin();
+}
+
+/* ── Лента: что присылали преподаватели ───────────────────── */
+
+const CK_FEED_CHIPS = { accepted: "ok", no_video: "review", no_lesson: "missing", replaced: "cancelled", await_video: "now" };
+
+/** Кругляшок в круге, как в Telegram: играет по нажатию, грузится с сервера (его скачивает бот). */
+function ckNoteVideo(checkinId, label) {
+  return `<div class="ck-note-box"><video src="${assetUrl(`/api/checkin/media/checkin/${checkinId}`)}" preload="none"
+      playsinline onerror="ckVideoMissing(this)" onended="this.parentElement.classList.remove('playing')"></video>
+    <button type="button" class="ck-note-play" onclick="ckPlayNote(this)" aria-label="${escapeHtml(label)}">${icon("play", "ic")}</button></div>`;
+}
+
+function ckPlayNote(button) {
+  const box = button.parentElement;
+  const video = box.querySelector("video");
+  if (!video) return;
+  if (video.paused) {
+    box.classList.add("playing");
+    video.play().catch(() => {});
+  } else {
+    video.pause();
+    box.classList.remove("playing");
+  }
+}
+
+function ckVideoMissing(video) {
+  const box = video.closest(".ck-note-box");
+  if (!box) return;
+  box.classList.remove("playing");
+  box.classList.add("empty");
+  box.textContent = "Видео сейчас недоступно";
+}
+
+/** Где была точка: «Бек · 23 м от школы · радиус 300 м» или ближайшая школа для «нет урока». */
+function ckFeedWhere(item) {
+  const accuracy = item.accuracy_m ? ` · точность ±${fmt(Math.round(item.accuracy_m))} м` : "";
+  if (!item.school) {
+    return item.nearest
+      ? `Урока не было. Ближе всего школа «${escapeHtml(item.nearest.name)}» — ${fmt(item.nearest.distance_m)} м${accuracy}`
+      : `Урока не было${accuracy}`;
+  }
+  const distance = item.geo === "ok" ? `${fmt(item.distance_m)} м от школы`
+    : item.geo === "far" ? `далеко от школы: ${fmt(item.distance_m)} м`
+    : "у школы нет точки на карте";
+  return `${escapeHtml(item.school.name)} · ${distance} · радиус ${fmt(item.school.radius_m)} м${accuracy}`;
+}
+
+function ckFeedItem(item) {
+  const video = item.video ? ckNoteVideo(item.id, `Кругляшок: ${item.teacher}, ${item.at}`)
+    : `<div class="ck-note-box empty">${item.status === "await_video" ? "ждём кругляшок" : "без кругляшка"}</div>`;
+  const lessons = item.lessons.length ? `<ul class="ck-feed-lessons">${item.lessons.map((l) => `<li><b>${l.start}–${l.end}</b>
+      ${escapeHtml(l.class)} — ${escapeHtml(l.status_label)}${l.flag_labels.length ? `: ${escapeHtml(l.flag_labels.join(", "))}` : ""}</li>`).join("")}</ul>` : "";
+  const group = tgMessageLink(item.report_chat_id, item.report_message_id);
+  const links = [
+    item.lat !== null && item.lat !== undefined ? `<a href="${mapLink(item.lat, item.lon)}" target="_blank" rel="noopener">точка на openstreetmap.org</a>` : "",
+    group ? `<a href="${group}" target="_blank" rel="noopener">в группе «Отметки»</a>` : "",
+  ].filter(Boolean).join(" · ");
+  return `<article class="card ck-feed-item">
+    ${video}
+    <div class="ck-feed-body">
+      <div class="ck-feed-head"><b>${item.at} · ${escapeHtml(item.teacher)}</b>
+        <span class="ck-chip ${CK_FEED_CHIPS[item.status] || "ahead"}">${escapeHtml(item.status_label)}</span></div>
+      <span>${ckFeedWhere(item)}</span>
+      ${lessons}
+      ${links ? `<small class="muted">${links}</small>` : ""}
+    </div>
+    ${item.lat !== null && item.lat !== undefined ? `<div class="ck-mapbox" data-map="${item.id}" aria-label="Карта: школа и точка преподавателя"></div>` : ""}
+  </article>`;
+}
+
+async function renderCheckinFeed() {
+  const data = await api(`/api/checkin/feed${ckDay ? `?date=${ckDay}` : ""}`);
+  ckDay = data.date;
+  ckFeed = data.items;
+  const schools = [...new Map(ckFeed.filter((i) => i.school).map((i) => [i.school.id, i.school.name])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1], "ru"));
+  if (ckSchool && !schools.some(([id]) => String(id) === ckSchool)) ckSchool = "";
+  const items = ckFeed.filter((i) => !ckSchool || String(i.school?.id) === ckSchool);
+  const list = items.length
+    ? `<div class="ck-feed">${items.map(ckFeedItem).join("")}</div>`
+    : `<div class="card empty">${icon("pin", "ic ic-xl")}<b>Отметок нет</b>
+        В этот день преподаватели не присылали геолокацию.</div>`;
+  return `${ckDayToolbar(data, schools)}
+    <p class="ck-note muted">Каждая присланная точка: где она на карте относительно круга школы, какие уроки закрыла,
+      и сам кругляшок — нажмите, чтобы посмотреть.</p>
+    ${list}`;
+}
+
+function buildFeedMap(box) {
+  const item = ckFeed.find((i) => String(i.id) === box.dataset.map);
+  if (!item) return;
+  checkinMap(box, { school: item.school, point: { lat: item.lat, lon: item.lon, accuracy: item.accuracy_m }, geo: item.geo })
+    .catch((error) => { box.innerHTML = `<p class="loc-nomap">${escapeHtml(error.message)}</p>`; });
 }
 
 /* ── Очередь ──────────────────────────────────────────────── */
@@ -362,7 +464,7 @@ function renderCheckinLesson(lesson) {
     if (checkin.accuracy_m) facts.push(["Точность", `±${fmt(Math.round(checkin.accuracy_m))} м`]);
     const link = tgMessageLink(checkin.report_chat_id, checkin.report_message_id);
     facts.push(["Кругляшок", checkin.video
-      ? (link ? `<a href="${link}" target="_blank" rel="noopener">в группе «Отметки»</a>` : "получен")
+      ? (link ? `получен · <a href="${link}" target="_blank" rel="noopener">в группе «Отметки»</a>` : "получен")
       : "не прислан"]);
   } else if (lesson.status !== "planned" && lesson.status !== "cancelled") {
     facts.push(["Отметка", "нет"]);
@@ -376,9 +478,21 @@ function renderCheckinLesson(lesson) {
       <b>${escapeHtml(item.user_name || "—")}</b> ${escapeHtml(what)}${changes.length ? `: ${escapeHtml(changes.join("; "))}` : ""}
       ${item.reason ? `<small>«${escapeHtml(item.reason)}»</small>` : ""}</li>`;
   }).join("");
+  // Сам кругляшок и точка на карте рядом с кругом школы
+  const hasPoint = checkin && checkin.lat !== null && checkin.lat !== undefined;
+  const media = checkin ? `<div class="ck-lesson-media">
+      ${checkin.video ? ckNoteVideo(checkin.id, `Кругляшок: ${lesson.teacher}, ${checkin.at}`) : `<div class="ck-note-box empty">без кругляшка</div>`}
+      ${hasPoint ? `<div class="ck-mapbox" id="ckLessonMap" aria-label="Карта: школа и точка преподавателя"></div>` : ""}
+    </div>` : "";
   $("ckLessonBody").innerHTML = `
     <div class="ck-facts">${facts.map(([k, v]) => `<span>${k}</span><div>${v}</div>`).join("")}</div>
+    ${media}
     ${history ? `<h3 class="eyebrow ck-h">История правок</h3><ul class="ck-history">${history}</ul>` : ""}`;
+  if (hasPoint) {
+    checkinMap($("ckLessonMap"), { school: checkin.school, point: { lat: checkin.lat, lon: checkin.lon, accuracy: checkin.accuracy_m },
+                                   geo: checkin.geo })
+      .catch((error) => { $("ckLessonMap").innerHTML = `<p class="loc-nomap">${escapeHtml(error.message)}</p>`; });
+  }
 
   const labels = { approve: "Засчитать", reject: "Не засчитывать", hours: "Часы вручную", cancel: "Отменить урок", reopen: "Вернуть урок" };
   const button = (action, cls) =>
@@ -754,4 +868,5 @@ async function saveCheckinSettings() {
 const CK_RENDER = {
   today: renderCheckinToday, queue: renderCheckinQueue, report: renderCheckinReport,
   calendar: renderCheckinCalendar, audit: renderCheckinAudit, settings: renderCheckinSettings,
+  feed: renderCheckinFeed,
 };

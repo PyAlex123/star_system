@@ -286,6 +286,49 @@ def test_one_off_lesson_through_api(teacher):
                                                       "reason": "x"}).status_code == 404
 
 
+def test_feed_points_and_video_note(teacher, monkeypatch):
+    """Лента дня: «нет урока» (с ближайшей школой) и отметка с кругляшком; точки учителей для карты;
+    сам кругляшок — через бота, без бота — понятный отказ."""
+    def _apply(database):
+        database["schools"][0].update(lat=LAT, lon=LON, radius_m=150)
+        db.find_user(database, 2).update(checkin_tracked=True, tg_id=900)
+        database["schedule"] = [{"id": 1, "class_id": 1, "weekday": 1, "start": "09:00", "end": "09:45", "room": "",
+                                 "user_id": 2, "created_at": "2026-01-01", "valid_from": None, "valid_to": None}]
+    db.transaction(_apply)
+    clock.freeze(clock.at(MON, "07:00"))
+    service.tick()
+    assert service.start_checkin(2, LAT + 0.01, LON, clock.at(MON, "06:00"))["result"] == "no_lesson"
+    clock.freeze(clock.at(MON, "08:55"))
+    service.start_checkin(2, LAT, LON, clock.now_utc())
+    service.finish_checkin(2, "video_note", False, "file-1", "uniq-1", clock.now_utc())
+
+    feed = teacher.get("/api/checkin/feed?date=2026-11-23").json()
+    first, second = feed["items"]
+    assert (first["status"], second["status"]) == ("no_lesson", "accepted")
+    assert first["school"] is None and first["nearest"]["id"] == 1 and 1100 < first["nearest"]["distance_m"] < 1125
+    assert second["school"] == {"id": 1, "name": second["school"]["name"], "lat": LAT, "lon": LON, "radius_m": 150}
+    assert second["geo"] == "ok" and second["video"] is True and second["lessons"][0]["start"] == "09:00"
+    points = teacher.get("/api/checkin/schools/1/points").json()["points"]
+    assert len(points) == 1 and points[0]["geo"] == "ok" and points[0]["teacher"]
+
+    r = teacher.get(f"/api/checkin/media/checkin/{second['id']}")
+    assert r.status_code == 404 and "бот не запущен" in r.text
+    assert teacher.get(f"/api/checkin/media/checkin/{first['id']}").status_code == 404, "кругляшка нет"
+
+    class FakeBot:
+        async def get_file(self, file_id):
+            assert file_id == "file-1"
+            return type("File", (), {"file_path": "videos/1.mp4"})()
+
+        async def download_file(self, path):
+            return io.BytesIO(b"mp4-bytes")
+
+    from backend.bot import bot as tg_bot
+    monkeypatch.setattr(tg_bot, "get_bot", lambda: FakeBot())
+    r = teacher.get(f"/api/checkin/media/checkin/{second['id']}")
+    assert r.status_code == 200 and r.content == b"mp4-bytes" and r.headers["content-type"] == "video/mp4"
+
+
 def test_healthz_reports_checkin(client):
     data = client.get("/healthz").json()["checkin"]
     assert data["bot_enabled"] is True and data["bot_username"] == "test_stars_bot" and "last_tick" in data

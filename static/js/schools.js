@@ -94,7 +94,8 @@ function renderSchoolCard(school) {
   const point = hasPoint(school);
   const rules = checkinRules
     ? `Приход засчитывается за <b>${checkinRules.before} мин</b> до начала урока, опоздание — позже
-       <b>${checkinRules.grace} мин</b> после начала. Одна отметка — на уроки подряд.`
+       <b>${checkinRules.grace} мин</b> после начала. ${checkinRules.wholeDay
+         ? "Одна отметка — на все уроки дня в школе." : "Одна отметка — на уроки подряд."}`
     : "Приход и опоздание считаются по урокам расписания.";
   $("schoolCard").innerHTML = `
     <div class="j-head sc-top">
@@ -130,9 +131,9 @@ function renderSchoolCard(school) {
         <section class="card sc-block">
           <h2 class="sc-title">${icon("pin", "ic ic-sm")}Место на карте</h2>
           ${point ? `
+            <div class="ck-mapbox sc-map" id="scMapBox" aria-label="Карта: точка школы и радиус"></div>
             <p>${school.address ? `${escapeHtml(school.address)}<br>` : ""}<span class="mono">${escapeHtml(formatCoords(school.lat, school.lon))}</span>
-              · радиус ${fmt(school.radius_m || 150)} м</p>
-            <a class="btn btn-link btn-sm" href="${escapeHtml(mapLink(school.lat, school.lon))}" target="_blank" rel="noopener">Открыть на карте</a>`
+              · радиус ${fmt(school.radius_m || 150)} м</p>`
             : `<p class="sc-warn">${icon("warning", "ic ic-xs")}Не задано: без точки отметки учителей уходят на проверку.</p>`}
           <button class="btn btn-ghost btn-sm" onclick="openSchoolLocation()">${point ? "Изменить" : "Задать место"}</button>
         </section>
@@ -166,6 +167,10 @@ function renderSchoolCard(school) {
         <button class="btn btn-danger-quiet btn-sm sc-delete" onclick="removeSchool()">${icon("trash", "ic ic-sm")}Удалить школу…</button>
       </div>
     </div>`;
+  if (point) {
+    schoolMap($("scMapBox"), { lat: school.lat, lon: school.lon, radius: school.radius_m || 150 })
+      .catch((error) => { $("scMapBox").innerHTML = `<p class="loc-nomap">${escapeHtml(error.message)}</p>`; });
+  }
 }
 
 /** Открыть карточку школы. Школа становится выбранной: окна «Оформление», «Время уроков»
@@ -209,7 +214,8 @@ async function loadCheckinRules() {
   if (checkinRules) return;
   try {
     const { values } = await api("/api/checkin/settings");
-    checkinRules = { before: values.checkin_window_before_min, grace: values.grace_minutes };
+    checkinRules = { before: values.checkin_window_before_min, grace: values.grace_minutes,
+                     wholeDay: values.checkin_once_per_day !== false };
     if (currentPage() === "schools") renderSchoolsPage();
   } catch (_) {
     // без правил карточка покажет общую фразу

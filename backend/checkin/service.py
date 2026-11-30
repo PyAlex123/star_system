@@ -773,11 +773,15 @@ def lesson_detail(lesson_id: int, now: Optional[datetime] = None) -> Dict[str, A
         if lesson.get("checkin_id"):
             checkin = store.row(conn.execute("SELECT * FROM checkins WHERE id = ?", (lesson["checkin_id"],)).fetchone())
             if checkin:
+                school = db.find_school(database, checkin.get("school_id") or lesson["school_id"]) or {}
                 item["checkin"].update({"lat": checkin["lat"], "lon": checkin["lon"],
                                         "accuracy_m": checkin["accuracy_m"],
                                         "video_received_at": checkin["video_received_at"],
                                         "report_chat_id": checkin["report_chat_id"],
-                                        "report_message_id": checkin["report_message_id"]})
+                                        "report_message_id": checkin["report_message_id"],
+                                        # Для карты в окне урока: школа и её круг
+                                        "school": {"lat": school.get("lat"), "lon": school.get("lon"),
+                                                   "radius_m": school.get("radius_m") or d.DEFAULT_RADIUS_M}})
         item["history"] = _audit_rows(store.rows(conn.execute(
             "SELECT * FROM audit_log WHERE entity = 'lesson' AND entity_id = ? ORDER BY id", (lesson_id,))))
     return item
@@ -930,8 +934,8 @@ def set_school_location(user: Dict[str, Any], school_id: int, address: str, lat:
 
 
 def recheck_school_geo(user: Dict[str, Any], school: Dict[str, Any]) -> int:
-    """Точку школы поставили или поправили — отметки «у школы нет координат» пересчитываются
-    по той же геолокации (domain.recheck_geo). Правка — в истории урока с причиной."""
+    """Точку школы поставили или поправили — отметки «у школы нет координат» и «далеко от школы»
+    пересчитываются по той же геолокации (domain.recheck_geo). Правка — в истории урока с причиной."""
     if not d.has_coords(school):
         return 0
     count = 0
@@ -939,7 +943,8 @@ def recheck_school_geo(user: Dict[str, Any], school: Dict[str, Any]) -> int:
         settings = store.get_settings(conn)
         lessons = store.rows(conn.execute(
             "SELECT * FROM planned_lessons WHERE school_id = ? AND status = ? AND checkin_id IS NOT NULL "
-            "AND flag LIKE ?", (school["id"], d.NEEDS_REVIEW, f"%{d.FLAG_NO_COORDS}%")))
+            "AND (flag LIKE ? OR flag LIKE ?)",
+            (school["id"], d.NEEDS_REVIEW, f"%{d.FLAG_NO_COORDS}%", f"%{d.FLAG_FAR}%")))
         for lesson in lessons:
             checkin = store.row(conn.execute("SELECT * FROM checkins WHERE id = ?", (lesson["checkin_id"],)).fetchone())
             change = d.recheck_geo(lesson, checkin or {}, school, settings["grace_minutes"])
@@ -953,6 +958,75 @@ def recheck_school_geo(user: Dict[str, Any], school: Dict[str, Any]) -> int:
                         "У школы отмечено место на карте — отметка сверена заново")
             count += 1
     return count
+
+
+def school_points(school_id: int, days: int = 30, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    """Откуда преподаватели отмечались в этой школе за days дней — точками на карте в окне
+    «Место на карте»: сразу видно, если точка школы стоит в стороне от того места, где они бывают."""
+    now = now or clock.now_utc()
+    names = {u["id"]: u.get("name", "") for u in db.load_db().get("users", [])}
+    with store.tx() as conn:
+        rows = store.rows(conn.execute(
+            "SELECT * FROM checkins WHERE school_id = ? AND lat IS NOT NULL AND created_at >= ? "
+            "AND status != 'replaced' ORDER BY id DESC LIMIT 300",
+            (school_id, clock.iso(now - timedelta(days=days)))))
+    return [{"lat": r["lat"], "lon": r["lon"], "accuracy_m": r["accuracy_m"], "distance_m": r["distance_m"],
+             "geo": r["geo"], "teacher": names.get(r["user_id"], ""), "at": r["created_at"]} for r in rows]
+
+
+FEED_STATUS = {"await_video": "ждём кругляшок", "accepted": "кругляшок принят", "no_video": "без кругляшка",
+               "no_lesson": "нет урока", "replaced": "прислал точку заново"}
+
+
+def feed(day: date, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Лента отметок дня: каждая присланная точка — откуда, далеко ли от школы, какие уроки закрыла,
+    есть ли кругляшок. И «нет урока» тоже: их раньше не было видно нигде. Для «нет урока» — ближайшая
+    школа с точкой и расстояние до неё."""
+    now = now or clock.now_utc()
+    database = db.load_db()
+    names = {u["id"]: u.get("name", "") for u in database.get("users", [])}
+    schools = {s["id"]: s for s in database.get("schools", [])}
+    with_point = [s for s in schools.values() if d.has_coords(s)]
+    start = clock.at(day, "00:00")
+    with store.tx() as conn:
+        rows = store.rows(conn.execute(
+            "SELECT * FROM checkins WHERE created_at >= ? AND created_at < ? ORDER BY created_at, id",
+            (clock.iso(start), clock.iso(start + timedelta(days=1)))))
+        items = []
+        for row in rows:
+            school = schools.get(row.get("school_id"))
+            nearest = None
+            if not school and with_point and row.get("lat") is not None:
+                distance, near = min(((d.distance_m(row["lat"], row["lon"], float(s["lat"]), float(s["lon"])), s)
+                                      for s in with_point), key=lambda pair: pair[0])
+                nearest = {"id": near["id"], "name": near.get("name", ""), "distance_m": int(round(distance))}
+            lessons = _present_many(conn, _checkin_lessons(conn, row), database, now)
+            items.append({
+                "id": row["id"], "user_id": row["user_id"], "teacher": names.get(row["user_id"], ""),
+                "at": clock.hhmm(clock.parse(row["created_at"])), "created_at": row["created_at"],
+                "status": row["status"], "status_label": FEED_STATUS.get(row["status"], row["status"]),
+                "lat": row["lat"], "lon": row["lon"], "accuracy_m": row["accuracy_m"],
+                "geo": row["geo"] or "", "distance_m": row["distance_m"],
+                "school": ({"id": school["id"], "name": school.get("name", ""), "lat": school.get("lat"),
+                            "lon": school.get("lon"), "radius_m": school.get("radius_m") or d.DEFAULT_RADIUS_M}
+                           if school else None),
+                "nearest": nearest, "video": bool(row.get("video_file_id")),
+                "report_chat_id": row.get("report_chat_id"), "report_message_id": row.get("report_message_id"),
+                "lessons": [{k: l[k] for k in ("id", "start", "end", "class", "state", "status_label", "flag_labels",
+                                               "late_minutes")} for l in lessons],
+            })
+    return {"date": day.isoformat(), "today": clock.today(now).isoformat(), "items": items}
+
+
+def checkin_video(checkin_id: int) -> str:
+    """file_id кругляшка отметки — для показа в панели (скачивает бот)."""
+    with store.tx() as conn:
+        row = conn.execute("SELECT video_file_id FROM checkins WHERE id = ?", (checkin_id,)).fetchone()
+    if not row:
+        raise NotFound("Отметка не найдена")
+    if not row[0]:
+        raise NotFound("Кругляшок к этой отметке не прислан")
+    return row[0]
 
 
 STAFF_AUDIT_FIELDS = ("hourly_rate", "checkin_tracked", "tg_id", "tg_username")

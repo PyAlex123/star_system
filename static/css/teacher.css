@@ -1067,6 +1067,58 @@ body:not(.can-desk) .desk-only { display: none !important; }
 .loc-map { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 14px; font-weight: 600;
   color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
 
+/* ── Карта OpenStreetMap (static/js/map.js): точка школы, радиус, отметки ── */
+.modal.loc-modal { max-width: 680px; }
+.loc-mapbox, .ck-mapbox { position: relative; z-index: 0; border-radius: var(--r12); border: var(--bw) solid var(--line);
+  overflow: hidden; background: var(--surface-2); }
+.loc-mapbox { height: 340px; }
+.ck-mapbox { height: 200px; }
+.sc-map { height: 180px; }
+.leaflet-container { font: inherit; }
+.map-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9); }
+.leaflet-container a { color: var(--accent-text); }
+.loc-nomap { margin: 0; padding: 24px; color: var(--muted); font-size: 14px; }
+.map-pin { box-sizing: border-box; border-radius: 50%; background: var(--primary); border: 3px solid var(--surface); cursor: grab; }
+.loc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: -6px 0 0; }
+.loc-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.loc-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--success); }
+.loc-dot.school { box-sizing: border-box; background: color-mix(in srgb, var(--primary) 25%, transparent); border: 2px solid var(--primary); }
+.loc-dot.far { background: var(--danger); }
+.loc-warn { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r12);
+  background: var(--danger-bg); color: var(--danger); font-size: 14px; line-height: 20px; }
+.loc-warn .ic { flex: none; margin-top: 3px; }
+.loc-results { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.loc-result { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 10px; border: var(--bw) solid var(--line);
+  border-radius: var(--r10); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; line-height: 20px;
+  text-align: left; cursor: pointer; }
+.loc-result:hover { background: var(--surface-2); }
+.loc-result .ic { flex: none; margin-top: 2px; color: var(--muted); }
+.loc-radius input[type="range"] { flex: 1 1 auto; accent-color: var(--primary); }
+.loc-radius input[type="number"] { flex: 0 0 110px; }
+.loc-manual summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--accent-text); padding: 4px 0; }
+.loc-manual[open] summary { margin-bottom: 8px; }
+
+/* Лента отметок: кругляшок, что прислал, карта */
+.ck-feed { display: flex; flex-direction: column; gap: 12px; }
+.ck-feed-item { display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(220px, 300px); gap: 16px; align-items: start;
+  padding: 16px; }
+.ck-note-box { position: relative; width: 112px; height: 112px; border-radius: 50%; overflow: hidden; background: var(--surface-3);
+  display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; line-height: 16px;
+  text-align: center; padding: 0; border: var(--bw) solid var(--line); }
+.ck-note-box video { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; background: transparent; }
+.ck-note-box.empty { padding: 12px; }
+.ck-note-play { position: absolute; inset: 0; margin: auto; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--inverse-bg) 65%, transparent); color: var(--inverse-fg); }
+.ck-note-box.playing .ck-note-play { opacity: 0; }
+.ck-note-box.playing .ck-note-play:focus-visible { opacity: 1; }
+.ck-feed-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 14px; line-height: 20px; }
+.ck-feed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ck-feed-head b { font-size: 16px; }
+.ck-feed-lessons { margin: 0; padding: 0; list-style: none; color: var(--muted); }
+.ck-feed-lessons b { color: var(--text); font-weight: 600; }
+.ck-lesson-media { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 14px; }
+
 /* ── Окна: классы, учителя, данные входа, тема ─────────────── */
 
 .class-grid { display: grid; grid-template-columns: 28px repeat(5, 1fr); gap: 4px; align-items: center; }
@@ -1635,6 +1687,13 @@ input[type="time"]:focus { outline: none; border-color: var(--accent-text); box-
   .sch-split { height: auto; min-height: 44px; white-space: normal; text-align: left; }
   .user-checkin .check { min-height: 44px; align-items: center; }
   .loc-map { min-height: 44px; }
+  .loc-mapbox { height: 280px; }
+  .loc-result, .loc-manual summary { min-height: 44px; }
+  .loc-radius input[type="number"] { flex-basis: 96px; }
+  .ck-feed-item { grid-template-columns: 88px minmax(0, 1fr); gap: 12px; }
+  .ck-feed-item .ck-mapbox { grid-column: 1 / -1; }
+  .ck-note-box { width: 88px; height: 88px; }
+  .ck-lesson-media { grid-template-columns: 88px minmax(0, 1fr); }
   .sch-row { grid-template-columns: 1fr 1fr; }
   .sch-row > .field:nth-child(3) { grid-column: 1 / -1; }
   /* Телефон: таблица остаётся таблицей — в ячейке только название класса */

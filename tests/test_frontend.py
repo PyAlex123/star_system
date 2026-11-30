@@ -155,6 +155,13 @@ CHECKIN = ("schedule.js", "checkin.js")
     ("  41.3;69.2 ", {"lat": 41.3, "lon": 69.2}),
     ("41.311081° N, 69.279737° E", {"lat": 41.311081, "lon": 69.279737}),
     ("https://www.google.com/maps/place/x/@41.3110811,69.2797372,17z/data=x", {"lat": 41.3110811, "lon": 69.2797372}),
+    # Метка здания (!3d…!4d…) главнее центра экрана (@…) — иначе точка уезжает в сторону
+    ("https://www.google.com/maps/place/School/@41.30,69.20,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d41.3111!4d69.2797",
+     {"lat": 41.3111, "lon": 69.2797}),
+    ("https://maps.google.com/?q=41.3111,69.2797", {"lat": 41.3111, "lon": 69.2797}),
+    # Яндекс: «долгота, широта»
+    ("https://yandex.uz/maps/10335/tashkent/?ll=69.279737%2C41.311081&z=17", {"lat": 41.311081, "lon": 69.279737}),
+    ("https://yandex.ru/maps/?pt=69.2797,41.3111&z=18&l=map", {"lat": 41.3111, "lon": 69.2797}),
     ("", None),
 ])
 def test_parse_coords(text, expected):
@@ -166,6 +173,16 @@ def test_parse_coords_rejects(text):
     result = eval_common(f"(() => {{ try {{ parseCoords({json.dumps(text)}); return 'ok'; }} "
                          f"catch (e) {{ return e.message; }} }})()", CHECKIN)
     assert result != "ok" and len(result) > 20, "понятное объяснение, а не молчание"
+
+
+def test_points_center_flags_misplaced_school_point():
+    """ForKids 30.11: учитель отметился в 915 м от точки школы — середина точек далеко от неё."""
+    points = "[{lat: 41.2830, lon: 69.3455}, {lat: 41.2831, lon: 69.3456}, {lat: 41.2829, lon: 69.3454}]"
+    center = eval_common(f"pointsCenter({points}, 41.291113, 69.343167)", ("map.js",))
+    assert center["count"] == 3 and 880 < center["distance"] < 950
+    assert eval_common("pointsCenter([], 1, 1)", ("map.js",)) is None
+    assert eval_common("pointsCenter([{lat: 41.2830, lon: 69.3455}], 41.291113, 69.343167).count", ("map.js",)) == 1
+    assert eval_common("Math.round(geoDistance(41, 69, 42, 69))", ("map.js",)) == pytest.approx(111_195, abs=50)
 
 
 def test_entry_active_on_matches_server_rule():
