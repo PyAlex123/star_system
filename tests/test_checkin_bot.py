@@ -342,11 +342,21 @@ def test_bad_locations():
 def test_no_lesson_and_already():
     prepare()
     chat = TeacherChat()
-    assert "за 60 мин до начала" in chat.location(at("07:30"))[0]
+    far = chat.location(at("07:30"), lat=LAT + 2000 * METRE)[0]
+    assert "нет урока" in far and "Ближайший урок — в 09:00, Наша школа. Отметка откроется в 08:00" in far
     chat.location(at("08:50"))
     chat.video_note(at("08:51"))
     assert "уже отмечены" in chat.location(at("08:58"))[0]
     assert "Сначала нажмите" in chat.video_note(at("08:59"), unique="vid-2")[0]
+
+
+def test_reply_after_video_closes_the_day():
+    """После кругляшка — что отметка на все уроки дня в школе и напоминаний не будет."""
+    prepare()
+    chat = TeacherChat()
+    chat.location(at("08:50"))
+    reply = chat.video_note(at("08:51"))[0]
+    assert "Кругляшок принят" in reply and "до конца дня отмечаться не нужно" in reply
 
 
 def test_uzbek_texts_in_checkin():

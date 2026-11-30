@@ -196,9 +196,11 @@ function renderCabinetMonth() {
     ["Не засчитано", fmt(s.rejected), s.rejected ? "missing" : ""],
   ].map(([label, value, kind]) => `<div class="tile ck-tile ${kind}"><span>${label}</span><b>${value}</b></div>`).join("");
   const r = data.rules;
+  const once = r.whole_day
+    ? "Одна отметка — на все уроки дня в этой школе: если вы уже в школе, можно отметиться и раньше"
+    : `Одна отметка — на уроки подряд в одной школе (перерыв до ${r.merge_gap} мин)`;
   $("meRules").innerHTML = `Приход засчитывается за ${r.before} мин до начала урока, опоздание — позже ${r.grace} мин
-    после начала. Одна отметка — на уроки подряд в одной школе (перерыв до ${r.merge_gap} мин); в другой школе
-    в тот же день — своя отметка. Часы — по расписанию.`;
+    после начала. ${once}; в другой школе в тот же день — своя отметка. Часы — по расписанию.`;
   const days = new Map();
   for (const lesson of data.lessons) {
     if (!days.has(lesson.date)) days.set(lesson.date, []);

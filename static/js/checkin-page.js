@@ -79,6 +79,7 @@ const CK_FIELD_NAMES = {
   grace_minutes: "не опоздание, мин", checkin_window_before_min: "отметка заранее, мин",
   video_note_deadline_sec: "время на кругляшок, с", review_after_min: "на проверку через, мин",
   merge_gap_min: "перерыв между уроками, мин", lesson_horizon_days: "уроки вперёд, дней",
+  checkin_once_per_day: "одна отметка на день", remind_before_min: "напомнить до урока, мин",
   notify_teacher_late: "напоминать преподавателю",
 };
 const CK_STATUS_NAMES = {

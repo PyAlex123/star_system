@@ -415,11 +415,13 @@ def plan_changes(expected: List[Lesson], existing: List[Lesson], now: datetime,
 
 # ── Отметка ───────────────────────────────────────────────────────────────────
 
-def blocks(lessons: Iterable[Lesson], merge_gap_min: int) -> List[List[Lesson]]:
+def blocks(lessons: Iterable[Lesson], merge_gap_min: int, whole_day: bool = False) -> List[List[Lesson]]:
     """Уроки одного преподавателя подряд в одной школе с перерывом не больше merge_gap_min.
 
     Другая школа или перерыв длиннее — новый блок. Дата не важна: урок в 00:30
     и урок в 23:50 накануне — соседи, если между ними 40 минут.
+    whole_day — настройка «Одна отметка на день в школе»: перерыв не важен, блок — все уроки дня
+    в этой школе, пока между ними нет урока в другой школе (А → Б → А — три блока).
     """
     ordered = sorted(lessons, key=lambda l: (l.get("user_id") or 0, _start(l), _id(l)))
     gap = timedelta(minutes=merge_gap_min)
@@ -429,13 +431,37 @@ def blocks(lessons: Iterable[Lesson], merge_gap_min: int) -> List[List[Lesson]]:
         last = groups[-1][-1] if groups else None
         if (last is not None and last.get("user_id") == lesson.get("user_id")
                 and last.get("school_id") == lesson.get("school_id")
-                and _start(lesson) - group_end <= gap):
+                and (_start(lesson) - group_end <= gap
+                     or (whole_day and last.get("date") is not None and last.get("date") == lesson.get("date")))):
             groups[-1].append(lesson)
             group_end = max(group_end, _end(lesson))
         else:
             groups.append([lesson])
             group_end = _end(lesson)
     return groups
+
+
+def block_of(lesson: Lesson, lessons: Iterable[Lesson], merge_gap_min: int, whole_day: bool = False) -> List[Lesson]:
+    """Блок, в котором стоит урок (уроки — того же преподавателя вокруг этого дня)."""
+    pool = [l for l in lessons if l.get("status") != CANCELLED and _id(l) != _id(lesson)] + [lesson]
+    for block in blocks(pool, merge_gap_min, whole_day):
+        if any(_id(l) == _id(lesson) for l in block):
+            return block
+    return [lesson]
+
+
+def first_missed_in_block(lesson: Lesson, block: Iterable[Lesson], reminded_ids: Iterable[int]) -> bool:
+    """Напомнить ли преподавателю «урок идёт, а отметки нет» (и поставить ли карточку в группу):
+    только если по другим урокам этого блока такого ещё не было. Одно напоминание на блок —
+    а не на каждый урок дня."""
+    reminded = set(reminded_ids)
+    return not any(_id(other) in reminded for other in block if _id(other) != _id(lesson))
+
+
+def checkin_applies(previous_checkin_status: Optional[str], video_ok: bool) -> bool:
+    """Ложится ли итог новой отметки на урок. Урок, который уже закрыла отметка с принятым
+    кругляшком, повторная отметка без кругляшка (не успел, не прислал) не портит."""
+    return video_ok or previous_checkin_status != "accepted"
 
 
 def pick_block(lessons: Iterable[Lesson], at: datetime, lat: float, lon: float,
@@ -445,26 +471,45 @@ def pick_block(lessons: Iterable[Lesson], at: datetime, lat: float, lon: float,
     Окно блока — от начала первого урока минус checkin_window_before_min до конца
     последнего. Если открыто несколько блоков (две школы), берём школу ближе к точке;
     школы без координат — после школ с координатами, затем — что раньше начинается.
+    Пришёл раньше окна: точка рядом со школой, где сегодня дальше есть уроки, — отметка идёт
+    на первый такой блок дня (ранний приход).
 
     Результат: {"result": "ok", block, open, school_id, distance_m, geo}
                {"result": "already", block} — в ближайшем блоке всё уже отмечено
-               {"result": "no_lesson"}      — подходящего урока нет
+               {"result": "no_lesson", next} — подходящего урока нет; next — ближайший урок
+                                               сегодня {starts_at, school_id, opens_at} или None
     """
     window = timedelta(minutes=settings["checkin_window_before_min"])
     live = [l for l in lessons if l["status"] != CANCELLED]
-    candidates = []
-    for block in blocks(live, settings["merge_gap_min"]):
+    candidates, upcoming = [], []
+    today = clock.today(at).isoformat()
+    for block in blocks(live, settings["merge_gap_min"], bool(settings.get("checkin_once_per_day"))):
         first_start = min(_start(l) for l in block)
         last_end = max(_end(l) for l in block)
-        if not first_start - window <= at < last_end:
-            continue
         school = schools.get(block[0]["school_id"])
-        geo, distance = geo_verdict(school, lat, lon)
-        open_lessons = [l for l in block if l["status"] in OPEN_FOR_CHECKIN]
-        candidates.append({"block": block, "open": open_lessons, "school_id": block[0]["school_id"],
-                           "distance_m": distance, "geo": geo, "_start": first_start})
+        if first_start - window <= at < last_end:
+            geo, distance = geo_verdict(school, lat, lon)
+            open_lessons = [l for l in block if l["status"] in OPEN_FOR_CHECKIN]
+            candidates.append({"block": block, "open": open_lessons, "school_id": block[0]["school_id"],
+                               "distance_m": distance, "geo": geo, "_start": first_start})
+        elif at < first_start and block[0].get("date") == today:
+            upcoming.append((first_start, block, school))
     if not candidates:
-        return {"result": "no_lesson"}
+        upcoming.sort(key=lambda item: item[0])
+        for first_start, block, school in upcoming:
+            geo, distance = geo_verdict(school, lat, lon)
+            if geo == GEO_OK:
+                candidates.append({"block": block, "open": [l for l in block if l["status"] in OPEN_FOR_CHECKIN],
+                                   "school_id": block[0]["school_id"], "distance_m": distance, "geo": geo,
+                                   "_start": first_start, "early": True})
+                break
+    if not candidates:
+        nearest = None
+        if upcoming:
+            first_start, block, _ = upcoming[0]
+            nearest = {"starts_at": clock.iso(first_start), "school_id": block[0]["school_id"],
+                       "opens_at": clock.iso(first_start - window)}
+        return {"result": "no_lesson", "next": nearest}
 
     def order(c: Dict[str, Any]):
         known = c["distance_m"] is not None
@@ -534,16 +579,17 @@ def due_for_review(lesson: Lesson, now: datetime, review_after_min: int, pending
 
 
 def soon_reminders(lessons: Iterable[Lesson], now: datetime, remind_before_min: int,
-                   merge_gap_min: int) -> List[Lesson]:
+                   merge_gap_min: int, whole_day: bool = False) -> List[Lesson]:
     """Кому напомнить отметиться заранее: первые уроки блоков (уроки подряд в одной школе —
     blocks), которые начнутся в ближайшие remind_before_min минут, если в блоке ещё нет отметки.
     Вторая школа за день — свой блок и своё напоминание. 0 — не напоминать.
-    lessons — уроки вокруг now, включая уже начавшиеся: по ним видно, что урок продолжает блок."""
+    lessons — уроки вокруг now, включая уже начавшиеся: по ним видно, что урок продолжает блок.
+    whole_day — блок на весь день в школе: напоминание только перед первым уроком дня."""
     if remind_before_min <= 0:
         return []
     soon = now + timedelta(minutes=remind_before_min)
     result: List[Lesson] = []
-    for block in blocks([l for l in lessons if l.get("status") != CANCELLED], merge_gap_min):
+    for block in blocks([l for l in lessons if l.get("status") != CANCELLED], merge_gap_min, whole_day):
         first = block[0]
         if now < _start(first) <= soon and all(l.get("status") == PLANNED for l in block):
             result.append(first)

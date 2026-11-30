@@ -154,6 +154,35 @@ def test_far_checkin_copy_and_review_card():
     assert len(card.reply_markup.inline_keyboard) == 1, "на http-адресе кнопки «Открыть в панели» нет"
 
 
+def test_far_checkin_one_card_for_the_whole_day():
+    """Отметка «далеко» на день из трёх уроков — одна карточка со списком, а не три.
+    «Засчитать» решает все три, даже ещё не начавшиеся (по ним есть отметка)."""
+    teacher, group = setup_group()
+
+    def _more(database):
+        base = {"class_id": 1, "weekday": 1, "room": "", "user_id": 2, "created_at": "2026-01-01",
+                "valid_from": None, "valid_to": None}
+        database["schedule"] += [dict(base, id=2, start="11:00", end="11:45"),
+                                 dict(base, id=3, start="14:00", end="14:45")]
+    db.transaction(_more)
+    at("07:00")
+    service.tick()
+    teacher.location(at("08:55"), lat=LAT + 2000 * METRE)
+    before = len(teacher.session.calls)
+    teacher.video_note(at("08:56"))
+    cards = [c for c in sent_to(teacher.session.calls[before:], GROUP) if "На проверке" in c.text]
+    assert len(cards) == 1, "одна карточка на день, а не на каждый урок"
+    assert "09:00–14:45" in cards[0].text and cards[0].text.count("на проверке: далеко от школы") == 3
+    at("09:10")
+    calls = group.tap("ck:approve:1", card_message_id(group))
+    with store.tx() as conn:
+        assert [r[0] for r in conn.execute("SELECT status FROM planned_lessons WHERE date = ? ORDER BY starts_at",
+                                               (MON.isoformat(),))] == ["approved"] * 3
+    edit = next(c for c in calls if isinstance(c, EditMessageText))
+    assert "✅ Засчитан — Администратор" in edit.text and edit.reply_markup is None
+    assert edit.text.count("засчитан") == 3
+
+
 def test_old_checkins_are_not_copied_when_group_connects_late():
     prepare()
     bind_admin()

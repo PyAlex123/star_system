@@ -83,6 +83,31 @@ def _enqueue(conn, lesson_id: int, kind: str) -> None:
                  "VALUES (?, ?, 'pending', ?)", (lesson_id, kind, store.now()))
 
 
+def _block(conn, lesson: Dict[str, Any], settings: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Блок урока (domain.blocks): уроки преподавателя вокруг его дня — в той же школе подряд
+    или весь день (настройка «Одна отметка на день в школе»)."""
+    day = date.fromisoformat(lesson["date"])
+    around = store.rows(conn.execute(
+        "SELECT * FROM planned_lessons WHERE user_id = ? AND date BETWEEN ? AND ? ORDER BY starts_at",
+        (lesson.get("user_id"), (day - timedelta(days=1)).isoformat(), (day + timedelta(days=1)).isoformat())))
+    return d.block_of(lesson, around, settings["merge_gap_min"], bool(settings["checkin_once_per_day"]))
+
+
+def _enqueue_once_per_block(conn, lesson: Dict[str, Any], kind: str, settings: Dict[str, Any],
+                            open_cards_only: bool = False) -> None:
+    """Одно уведомление на блок: «урок идёт, а отметки нет» и карточка в группу — не на каждый урок.
+    open_cards_only — для карточек: блок без открытой карточки (её решили) получает новую."""
+    block = _block(conn, lesson, settings)
+    ids = [l["id"] for l in block if l.get("id") != lesson["id"]]
+    done: set = set()
+    if ids:
+        query = (f"SELECT lesson_id FROM notifications WHERE kind = ? AND lesson_id IN ({', '.join('?' * len(ids))})"
+                 + (" AND status IN ('pending', 'sent')" if open_cards_only else ""))
+        done = {row[0] for row in conn.execute(query, (kind, *ids))}
+    if d.first_missed_in_block(lesson, block, done):
+        _enqueue(conn, lesson["id"], kind)
+
+
 # ── Раскладка расписания по датам ─────────────────────────────────────────────
 
 def reconcile(now: Optional[datetime] = None, database: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
@@ -175,7 +200,12 @@ def start_checkin(user_id: int, lat: float, lon: float, at: datetime, accuracy: 
         if picked["result"] == "no_lesson":
             checkin_id = _insert_checkin(conn, dict(base, status="no_lesson"))
             store.log_event(conn, "no_lesson", user_id, user.get("tg_id"), {"checkin_id": checkin_id})
-            return {"result": "no_lesson", "checkin_id": checkin_id}
+            nearest = picked.get("next")
+            if nearest:
+                nearest = {"time": clock.hhmm(clock.parse(nearest["starts_at"])),
+                           "opens": clock.hhmm(clock.parse(nearest["opens_at"])),
+                           "school": (schools.get(nearest["school_id"]) or {}).get("name", "")}
+            return {"result": "no_lesson", "checkin_id": checkin_id, "next": nearest}
         if picked["result"] == "already":
             store.log_event(conn, "already", user_id, user.get("tg_id"),
                             {"lessons": [l["id"] for l in picked["block"]]})
@@ -187,7 +217,7 @@ def start_checkin(user_id: int, lat: float, lon: float, at: datetime, accuracy: 
             geo=picked["geo"], lesson_ids=store.dumps(open_ids)))
         store.log_event(conn, "location_accepted", user_id, user.get("tg_id"),
                         {"checkin_id": checkin_id, "geo": picked["geo"], "distance_m": picked["distance_m"],
-                         "lessons": open_ids})
+                         "lessons": open_ids, "early": bool(picked.get("early"))})
         school = schools.get(picked["school_id"]) or {}
         return {
             "result": "await_video", "checkin_id": checkin_id, "geo": picked["geo"],
@@ -207,17 +237,23 @@ def _insert_checkin(conn, fields: Dict[str, Any]) -> int:
 
 def _close_checkin(conn, checkin: Dict[str, Any], video_ok: bool, settings: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Статусы уроков блока по итогу отметки. Урок, который за это время решил
-    администратор (или он уже отмечен), не трогаем."""
+    администратор (или он уже отмечен), не трогаем. Урок, который уже закрыла отметка
+    с принятым кругляшком, повторная отметка без кругляшка не портит (domain.checkin_applies)."""
     at = clock.parse(checkin["created_at"])
     results = []
     for lesson_id in store.loads(checkin["lesson_ids"]) or []:
         found = store.row(conn.execute("SELECT * FROM planned_lessons WHERE id = ?", (lesson_id,)).fetchone())
         if not found or found["status"] not in d.OPEN_FOR_CHECKIN:
             continue
+        previous = found.get("checkin_id")
+        if previous and previous != checkin["id"]:
+            row = conn.execute("SELECT status FROM checkins WHERE id = ?", (previous,)).fetchone()
+            if not d.checkin_applies(row[0] if row else None, video_ok):
+                continue
         outcome = d.lesson_outcome(found, at, checkin["geo"], video_ok, settings)
         _update_lesson(conn, lesson_id, dict(outcome, checkin_id=checkin["id"]))
         if outcome["status"] == d.NEEDS_REVIEW:
-            _enqueue(conn, lesson_id, "review")
+            _enqueue_once_per_block(conn, dict(found, **outcome), "review", settings, open_cards_only=True)
         results.append(dict(_summary(found), **outcome))
     return results
 
@@ -254,7 +290,8 @@ def finish_checkin(user_id: int, kind: str, forwarded: bool, file_id: Optional[s
         store.log_event(conn, "video_accepted", user_id,
                         payload={"checkin_id": pending["id"], "message_id": message_id})
         return {"result": "accepted", "checkin_id": pending["id"], "geo": pending["geo"],
-                "distance_m": pending["distance_m"], "lessons": lessons}
+                "distance_m": pending["distance_m"], "lessons": lessons,
+                "whole_day": bool(settings["checkin_once_per_day"])}
 
 
 # ── Планировщик ───────────────────────────────────────────────────────────────
@@ -292,9 +329,11 @@ def mark_no_checkin(now: Optional[datetime] = None) -> int:
             if not d.due_for_review(lesson, now, settings["review_after_min"], pending=lesson["id"] in waiting):
                 continue
             _update_lesson(conn, lesson["id"], {"status": d.NO_CHECKIN})
-            _enqueue(conn, lesson["id"], "review")
+            # Одна карточка и одно «урок идёт, а отметки нет» на блок, а не на каждый урок
+            missed = dict(lesson, status=d.NO_CHECKIN)
+            _enqueue_once_per_block(conn, missed, "review", settings, open_cards_only=True)
             if settings["notify_teacher_late"]:
-                _enqueue(conn, lesson["id"], "late_teacher")
+                _enqueue_once_per_block(conn, missed, "late_teacher", settings)
             count += 1
     return count
 
@@ -313,7 +352,8 @@ def remind_before(now: Optional[datetime] = None) -> int:
         lessons = store.rows(conn.execute(
             "SELECT * FROM planned_lessons WHERE starts_at >= ? AND starts_at <= ?",
             (clock.iso(now - timedelta(hours=12)), clock.iso(now + timedelta(minutes=minutes)))))
-        for lesson in d.soon_reminders(lessons, now, minutes, settings["merge_gap_min"]):
+        for lesson in d.soon_reminders(lessons, now, minutes, settings["merge_gap_min"],
+                                       bool(settings["checkin_once_per_day"])):
             before = conn.total_changes
             _enqueue(conn, lesson["id"], "soon_teacher")
             count += conn.total_changes > before
@@ -362,7 +402,8 @@ def _target(lesson: Dict[str, Any], action: str, now: datetime) -> Optional[Dict
     if action in ("approve", "reject"):
         if status == d.CANCELLED:
             raise CheckinError(f"{title}: урок отменён — сначала верните его")
-        if not started:
+        # Урок со спорной отметкой можно решить и до начала: отметка на весь день — утром
+        if not started and not lesson.get("checkin_id"):
             raise CheckinError(f"{title}: урок ещё не начался")
         target = d.APPROVED if action == "approve" else d.REJECTED
         return None if status == target else {"status": target}
@@ -388,6 +429,7 @@ def decide(user: Dict[str, Any], lesson_ids: Iterable[int], action: str, reason:
     now = now or clock.now_utc()
     ids = list(dict.fromkeys(lesson_ids))
     with store.tx() as conn:
+        settings = store.get_settings(conn)
         lessons = [_lesson(conn, i) for i in ids]
         plan = [(lesson, _target(lesson, action, now)) for lesson in lessons]
         stamp = store.now()
@@ -401,7 +443,7 @@ def decide(user: Dict[str, Any], lesson_ids: Iterable[int], action: str, reason:
                 fields["note"] = reason
             _update_lesson(conn, lesson["id"], fields)
             if change["status"] == d.NO_CHECKIN:
-                _enqueue(conn, lesson["id"], "review")
+                _enqueue_once_per_block(conn, dict(lesson, **fields), "review", settings, open_cards_only=True)
             after = dict(lesson, **fields)
             store.audit(conn, user, "lesson", lesson["id"], action, _snap(lesson), _snap(after), reason)
             result.append(after)
@@ -1124,7 +1166,7 @@ def teacher_cabinet(user_id: int, year: int, month: int, now: Optional[datetime]
         "lessons": [_cabinet_lesson(item) for item in shown],
         "today_lessons": [_cabinet_lesson(item) for item in shown_today],
         "rules": {"before": settings["checkin_window_before_min"], "grace": settings["grace_minutes"],
-                  "merge_gap": settings["merge_gap_min"]},
+                  "merge_gap": settings["merge_gap_min"], "whole_day": bool(settings["checkin_once_per_day"])},
     }
 
 
@@ -1203,6 +1245,23 @@ def _checkin_lessons(conn, checkin: Dict[str, Any]) -> List[Dict[str, Any]]:
         f"SELECT * FROM planned_lessons WHERE id IN ({', '.join('?' * len(ids))}) ORDER BY starts_at", ids))
 
 
+def _card(conn, lesson: Dict[str, Any], database: Dict[str, Any], now: datetime,
+          settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Урок для карточки в группе. Карточка одна на блок (domain.blocks): если в блоке уроков
+    несколько, в group — все они; кнопки карточки решают те из них, что ждут решения."""
+    head = _present_many(conn, [lesson], database, now)[0]
+    block = sorted((l for l in _block(conn, lesson, settings) if l["status"] != d.CANCELLED),
+                   key=lambda l: l["starts_at"])
+    if len(block) > 1:
+        head["group"] = _present_many(conn, block, database, now)
+    return head
+
+
+def _block_awaits(conn, lesson: Dict[str, Any], settings: Dict[str, Any]) -> bool:
+    """Ждёт ли решения хоть один урок блока — тогда карточка блока ещё нужна."""
+    return any(l["status"] in d.AWAITING_DECISION for l in _block(conn, lesson, settings))
+
+
 def outbox(now: Optional[datetime] = None) -> Dict[str, Any]:
     """Что отправить: копии отметок, карточки уроков, напоминания, карточки к закрытию.
 
@@ -1215,7 +1274,8 @@ def outbox(now: Optional[datetime] = None) -> Dict[str, Any]:
     names = {uid: u.get("name", "") for uid, u in users.items()}
     schools = {s["id"]: s.get("name", "") for s in database.get("schools", [])}
     with store.tx() as conn:
-        chat_id = store.get_settings(conn)["report_chat_id"]
+        settings = store.get_settings(conn)
+        chat_id = settings["report_chat_id"]
         stamp = store.now()
         oldest_report = clock.iso(now - REPORT_MAX_AGE)
         conn.execute("UPDATE checkins SET report_message_id = 0, updated_at = ? WHERE report_message_id IS NULL "
@@ -1240,7 +1300,7 @@ def outbox(now: Optional[datetime] = None) -> Dict[str, Any]:
             if not lesson:
                 conn.execute("UPDATE notifications SET status = 'skipped' WHERE id = ?", (note["id"],))
                 continue
-            if note["kind"] == "review" and lesson["status"] not in d.AWAITING_DECISION:
+            if note["kind"] == "review" and not _block_awaits(conn, lesson, settings):
                 conn.execute("UPDATE notifications SET status = 'skipped' WHERE id = ?", (note["id"],))
                 continue
             if note["kind"] == "late_teacher" and (lesson["status"] != d.NO_CHECKIN
@@ -1255,18 +1315,23 @@ def outbox(now: Optional[datetime] = None) -> Dict[str, Any]:
             if note["kind"] == "review" and not chat_id:
                 continue                                  # ждём, пока подключат группу
             teacher = users.get(lesson.get("user_id")) or {}
-            notes.append({"note": note, "lesson": _present_many(conn, [lesson], database, now)[0],
+            shown = (_card(conn, lesson, database, now, settings) if note["kind"] == "review"
+                     else _present_many(conn, [lesson], database, now)[0])
+            notes.append({"note": note, "lesson": shown,
                           "teacher": {k: teacher.get(k) for k in ("id", "name", "tg_id", "lang", "tg_blocked_at",
                                                                   "consent_at")}})
 
+        # Карточка закрывается, когда в её блоке не осталось уроков, ждущих решения
         closing = []
         for note in store.rows(conn.execute(
-                "SELECT n.* FROM notifications n JOIN planned_lessons l ON l.id = n.lesson_id "
-                "WHERE n.kind = 'review' AND n.status = 'sent' AND l.status NOT IN (?, ?) LIMIT 60",
-                (d.NO_CHECKIN, d.NEEDS_REVIEW))):
+                "SELECT * FROM notifications WHERE kind = 'review' AND status = 'sent' ORDER BY id")):
             lesson = store.row(conn.execute("SELECT * FROM planned_lessons WHERE id = ?",
                                             (note["lesson_id"],)).fetchone())
-            closing.append({"note": note, "lesson": _present_many(conn, [lesson], database, now)[0]})
+            if not lesson or _block_awaits(conn, lesson, settings):
+                continue
+            closing.append({"note": note, "lesson": _card(conn, lesson, database, now, settings)})
+            if len(closing) >= 60:
+                break
     return {"chat_id": chat_id, "reports": reports, "notifications": notes, "closing": closing}
 
 
@@ -1299,7 +1364,7 @@ def card_for(lesson_id: int, now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or clock.now_utc()
     database = db.load_db()
     with store.tx() as conn:
-        return _present_many(conn, [_lesson(conn, lesson_id)], database, now)[0]
+        return _card(conn, _lesson(conn, lesson_id), database, now, store.get_settings(conn))
 
 
 def close_cards(lesson_id: int) -> List[Dict[str, Any]]:
@@ -1313,11 +1378,16 @@ def close_cards(lesson_id: int) -> List[Dict[str, Any]]:
 
 
 def decide_from_chat(tg_id: int, lesson_id: int, action: str, reason: str) -> Dict[str, Any]:
-    """Решение кнопкой в группе — те же правила, что в панели, и тот же журнал правок."""
+    """Решение кнопкой в группе — те же правила, что в панели, и тот же журнал правок.
+    Карточка одна на блок: решение ложится на все уроки блока, которые ждут решения."""
     admin = chat_admin(tg_id)
     if not admin:
         raise CheckinError("Решать уроки могут только администратор и ответственный за отметки")
-    decide(_actor(admin) | {"role": admin.get("role")}, [lesson_id], action, reason)
+    with store.tx() as conn:
+        lesson = _lesson(conn, lesson_id)
+        waiting = [l["id"] for l in _block(conn, lesson, store.get_settings(conn))
+                   if l["status"] in d.AWAITING_DECISION]
+    decide(_actor(admin) | {"role": admin.get("role")}, waiting or [lesson_id], action, reason)
     return admin
 
 

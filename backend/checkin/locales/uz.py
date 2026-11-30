@@ -57,8 +57,8 @@ TEXTS = {
     "dist_far": "⚠️ Siz maktabdan uzoqdasiz (taxminan {meters} m) — belgi tekshiruvga yuboriladi.",
     "dist_no_coords": "ℹ️ Maktabning xaritadagi joyi belgilanmagan — belgini administrator tekshiradi.",
     "loc_already": "✅ Siz bu darsga allaqachon belgilangansiz.",
-    "loc_no_lesson": "Hozir belgilanadigan dars yoʻq: belgi dars boshlanishidan {window} daqiqa oldin ochiladi. "
-                     "«📅 Bugungi darslarim»ni koʻring.",
+    "loc_no_lesson": "Hozir belgilanadigan dars yoʻq. «📅 Bugungi darslarim»ni koʻring.",
+    "loc_next_lesson": "Eng yaqin dars — soat {time} da, {school}. Belgi soat {opens} da ochiladi.",
     "loc_forwarded": "Uzatilgan joylashuv qabul qilinmaydi. «📍 Darsga keldim» tugmasini bosing.",
     "loc_venue": "Bu roʻyxatdagi joy, sizning joylashuvingiz kerak. «📍 Darsga keldim» tugmasini bosing.",
     "loc_live": "Jonli joylashuv mos emas. «📍 Darsga keldim» tugmasini bosing — oddiy joylashuv yuboriladi.",
@@ -72,6 +72,8 @@ TEXTS = {
     "vid_late": "⌛ Video uchun vaqt tugadi — dars tekshiruvga yuboriladi. Agar joyida boʻlsangiz, "
                 "«📍 Darsga keldim»ni yana bosing va darhol video yozing.",
     "done_header": "✅ Video qabul qilindi.",
+    "done_whole_day": "Bu — bugun ushbu maktabdagi barcha darslaringiz: kun oxirigacha qayta belgilanish "
+                      "shart emas, eslatma boʻlmaydi.",
     "line_ok": "• {time} {cls} — oʻz vaqtida",
     "line_late": "• {time} {cls} — {minutes} daqiqa kechikish",
     "line_review": "• {time} {cls} — tekshiruvda: {reasons}",

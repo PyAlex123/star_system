@@ -372,8 +372,40 @@ def test_blocks_split_by_school_and_teacher():
     lessons = [lesson(1, MON, "09:00", "09:45", school_id=1), lesson(2, MON, "09:50", "10:35", school_id=2),
                lesson(3, MON, "10:40", "11:25", school_id=1)]
     assert [[l["id"] for l in b] for b in d.blocks(lessons, 30)] == [[1], [2], [3]], "A-B-A — три блока"
+    assert [[l["id"] for l in b] for b in d.blocks(lessons, 30, whole_day=True)] == [[1], [2], [3]], \
+        "и при отметке на весь день: между уроками A был урок в B"
     other = lesson(4, MON, "09:50", "10:35", user_id=3)
     assert len(d.blocks([lessons[0], other], 30)) == 2, "у разных преподавателей — разные блоки"
+
+
+def test_whole_day_block_ignores_breaks():
+    """Тимур 30.11: уроки 09:40, 11:25, 12:15, 13:40, 15:05 в одной школе. Перерывы 40–60 минут
+    разбивали день на 4 блока (4 отметки и 4 напоминания) — теперь это один блок."""
+    day = [lesson(1, MON, "09:40", "10:25"), lesson(2, MON, "11:25", "12:10"), lesson(3, MON, "12:15", "13:00"),
+           lesson(4, MON, "13:40", "14:25"), lesson(5, MON, "15:05", "15:50")]
+    assert [[l["id"] for l in b] for b in d.blocks(day, 30)] == [[1], [2, 3], [4], [5]]
+    assert [[l["id"] for l in b] for b in d.blocks(day, 30, whole_day=True)] == [[1, 2, 3, 4, 5]]
+    assert [l["id"] for l in d.block_of(day[3], day, 30, whole_day=True)] == [1, 2, 3, 4, 5]
+    assert [l["id"] for l in d.block_of(day[3], day, 30)] == [4]
+    next_day = lesson(6, TUE, "09:00", "09:45")
+    assert len(d.blocks(day + [next_day], 30, whole_day=True)) == 2, "другой день — другой блок"
+
+
+def test_one_late_reminder_per_block():
+    """«Урок идёт, а отметки нет» — одно на блок: по второму уроку блока уже не пишем."""
+    day = [lesson(1, MON, "09:40", "10:25"), lesson(2, MON, "11:25", "12:10")]
+    assert d.first_missed_in_block(day[0], day, set())
+    assert not d.first_missed_in_block(day[1], day, {1}), "по первому уроку блока уже напомнили"
+    assert d.first_missed_in_block(day[1], day, {2}), "повтор по тому же уроку решает очередь (UNIQUE)"
+
+
+def test_repeat_checkin_without_video_keeps_accepted_one():
+    """Суннат 30.11: отметился с кругляшком, потом прислал точку ещё раз и не успел кругляшок —
+    уроки, закрытые первой отметкой, не портятся. Новая отметка с кругляшком — ложится как обычно."""
+    assert not d.checkin_applies("accepted", video_ok=False)
+    assert d.checkin_applies("accepted", video_ok=True)
+    assert d.checkin_applies("no_video", video_ok=False)
+    assert d.checkin_applies(None, video_ok=False)
 
 
 def test_schedule_lessons_of_all_teachers_with_calendar():
@@ -445,6 +477,14 @@ def test_soon_reminders_one_per_school_block():
     assert d.soon_reminders(day, at(TUE, "12:51"), 0, 30) == [], "0 — не напоминать"
 
 
+def test_soon_reminder_once_a_day_per_school():
+    """Отметка на весь день: «скоро урок» — только перед первым уроком дня в школе."""
+    day = [lesson(1, TUE, "09:40", "10:25"), lesson(2, TUE, "11:25", "12:10", status=d.PLANNED)]
+    assert [l["id"] for l in d.soon_reminders(day, at(TUE, "11:16"), 10, 30)] == [2], "по перерыву — новый блок"
+    assert d.soon_reminders(day, at(TUE, "11:16"), 10, 30, whole_day=True) == [], "весь день — один блок"
+    assert [l["id"] for l in d.soon_reminders(day, at(TUE, "09:31"), 10, 30, whole_day=True)] == [1]
+
+
 def test_soon_reminders_skip_checked_and_cancelled():
     checked = [lesson(1, TUE, "13:00", "13:45", status=d.CHECKED_IN), lesson(2, TUE, "13:50", "14:35")]
     assert d.soon_reminders(checked, at(TUE, "12:55"), 10, 30) == [], "в блоке уже отметился"
@@ -466,11 +506,38 @@ B_LAT, B_LON = SCHOOL_B["lat"], SCHOOL_B["lon"]
 
 
 def test_window_opens_60_minutes_before():
+    """Окно — за 60 минут; раньше — только если учитель уже у школы (ранний приход)."""
     lessons = [lesson(1, MON, "09:00", "09:45")]
-    assert d.pick_block(lessons, at(MON, "07:59"), A_LAT, A_LON, SCHOOLS, SETTINGS) == {"result": "no_lesson"}
+    far_lat = A_LAT + 2000 * METRE
+    assert d.pick_block(lessons, at(MON, "07:59"), far_lat, A_LON, SCHOOLS, SETTINGS) == {
+        "result": "no_lesson", "next": {"starts_at": lessons[0]["starts_at"], "school_id": 1,
+                                        "opens_at": clock.iso(at(MON, "08:00"))}}
     picked = d.pick_block(lessons, at(MON, "08:00"), A_LAT, A_LON, SCHOOLS, SETTINGS)
     assert picked["result"] == "ok" and [l["id"] for l in picked["open"]] == [1]
     assert picked["geo"] == "ok" and picked["distance_m"] == 0 and picked["school_id"] == 1
+
+
+def test_early_arrival_at_school_is_accepted():
+    """Спартак 30.11: в 07:50 уже в школе, первый урок в 09:45 — отметка на уроки дня, а не «нет урока».
+    Далеко от школы или у школы нет точки — как раньше: «нет урока», с ближайшим уроком."""
+    day = [lesson(1, MON, "09:45", "10:25"), lesson(2, MON, "12:45", "13:25"), lesson(3, MON, "15:00", "15:40")]
+    picked = d.pick_block(day, at(MON, "07:50"), A_LAT + 50 * METRE, A_LON, SCHOOLS, SETTINGS)
+    assert picked["result"] == "ok" and picked["early"] is True and picked["geo"] == "ok"
+    assert [l["id"] for l in picked["open"]] == [1, 2, 3], "отметка на весь день в школе"
+    outcomes = [d.lesson_outcome(l, at(MON, "07:50"), "ok", True, SETTINGS)["status"] for l in picked["open"]]
+    assert outcomes == ["checked_in"] * 3
+    no_point = [lesson(1, MON, "09:45", "10:25", school_id=3)]
+    assert d.pick_block(no_point, at(MON, "07:50"), A_LAT, A_LON, SCHOOLS, SETTINGS)["result"] == "no_lesson"
+    tomorrow = [lesson(1, TUE, "09:00", "09:45")]
+    assert d.pick_block(tomorrow, at(MON, "18:00"), A_LAT, A_LON, SCHOOLS, SETTINGS) == {
+        "result": "no_lesson", "next": None}, "уроки завтра — не сегодня"
+
+
+def test_early_arrival_picks_the_school_where_the_teacher_is():
+    """Утром у школы B, а первый урок дня — в A: отметка на уроки B."""
+    day = [lesson(1, MON, "09:00", "09:45", school_id=1), lesson(2, MON, "11:00", "11:45", school_id=2)]
+    picked = d.pick_block(day, at(MON, "07:30"), B_LAT, B_LON, SCHOOLS, SETTINGS)
+    assert picked["result"] == "ok" and picked["school_id"] == 2 and [l["id"] for l in picked["open"]] == [2]
 
 
 def test_window_closes_at_end_of_last_lesson():

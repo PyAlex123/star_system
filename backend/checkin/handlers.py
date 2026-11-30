@@ -28,7 +28,7 @@ from aiogram.types import (BotCommand, BotCommandScopeChat, CallbackQuery, ChatM
                            ReplyKeyboardMarkup, ReplyParameters, WebAppInfo)
 
 from .. import config, db
-from . import notify, service, store
+from . import notify, service
 from .locales import LANGS, day_title, lang_of, minutes, month_title, t
 
 log = logging.getLogger("stars.checkin.bot")
@@ -144,14 +144,19 @@ VIDEO_PROBLEMS = {"no_pending": "vid_no_pending", "not_video_note": "vid_not_not
                   "forwarded": "vid_forwarded", "duplicate": "vid_duplicate", "late": "vid_late"}
 
 
-def location_reply(lang: str, result: Dict[str, Any], window: int) -> str:
+def location_reply(lang: str, result: Dict[str, Any]) -> str:
     kind = result["result"]
     if kind == "problem":
         return t(lang, LOCATION_PROBLEMS.get(result["problem"], "loc_forwarded"))
     if kind == "already":
         return t(lang, "loc_already")
     if kind == "no_lesson":
-        return t(lang, "loc_no_lesson", window=window)
+        text = t(lang, "loc_no_lesson")
+        nearest = result.get("next")
+        if nearest:
+            text += "\n" + t(lang, "loc_next_lesson", time=nearest["time"], school=esc(nearest["school"]),
+                             opens=nearest["opens"])
+        return text
     if kind == "not_tracked":
         return t(lang, "not_tracked")
     geo = result["geo"]
@@ -178,6 +183,8 @@ def video_reply(lang: str, result: Dict[str, Any]) -> str:
             lines.append(t(lang, "line_review", reasons=reasons, **args))
         else:
             lines.append(t(lang, "line_ok", **args))
+    if result.get("whole_day"):
+        lines.append(t(lang, "done_whole_day"))
     return "\n".join(lines)
 
 
@@ -343,9 +350,7 @@ def build_router() -> Router:
                              accuracy=loc.horizontal_accuracy, live_period=loc.live_period,
                              venue=message.venue is not None, forwarded=message.forward_origin is not None,
                              message_id=message.message_id)
-        settings = await _call(store.get_settings)
-        await message.answer(location_reply(lang, result, settings["checkin_window_before_min"]),
-                             reply_markup=menu_keyboard(lang))
+        await message.answer(location_reply(lang, result), reply_markup=menu_keyboard(lang))
 
     @router.message(F.video_note | F.video | F.photo | F.document | F.animation)
     async def on_media(message: Message) -> None:
@@ -483,8 +488,11 @@ def build_group_router() -> Router:
         elif action == "reject" and callback.message:
             lesson = await _call(service.card_for, lesson_id)
             mention = f'<a href="tg://user?id={callback.from_user.id}">{esc(admin.get("name"))}</a>'
+            group = lesson.get("group") or []
+            what = (f"уроки {group[0]['start']}–{group[-1]['end']}" if len(group) > 1
+                    else f"урок {lesson['start']}")
             prompt = await callback.message.answer(
-                f"{mention}, почему не засчитываем урок {lesson['start']} ({esc(lesson['teacher'])})? "
+                f"{mention}, почему не засчитываем {what} ({esc(lesson['teacher'])})? "
                 "Ответьте на это сообщение — причина попадёт в историю правок.",
                 reply_markup=ForceReply(selective=True),
                 reply_parameters=ReplyParameters(message_id=callback.message.message_id))

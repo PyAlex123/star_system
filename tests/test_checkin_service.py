@@ -62,6 +62,12 @@ def morning(*entries, **kwargs):
     service.tick()
 
 
+def by_breaks():
+    """Отметка на уроки подряд, а не на весь день — для сценариев про две отдельные отметки."""
+    with store.tx() as conn:
+        store.set_setting(conn, "checkin_once_per_day", False)
+
+
 def checkin(at, lat=LAT, lon=LON, **extra):
     return service.start_checkin(2, lat, lon, at, **extra)
 
@@ -338,6 +344,77 @@ def test_far_from_school_goes_to_review_with_a_card():
     assert notifications() == [(lesson["id"], "review", "pending")]
 
 
+# ── Дни из журнала 30.11: одна отметка на день, ранний приход, повторная отметка ──
+
+TIMUR_DAY = [("09:40", "10:25"), ("11:25", "12:10"), ("12:15", "13:00"), ("13:40", "14:25"), ("15:05", "15:50")]
+
+
+def _ticks(*times):
+    for hhmm in times:
+        now_at(MON, hhmm)
+        service.tick()
+
+
+def test_timur_day_one_checkin_one_reminder():
+    """Тимур 30.11: пять уроков в одной школе с перерывами 40–60 минут, на сервере «на проверку через
+    1 минуту». Было: 4 «скоро урок» и 5 «урок идёт, а отметки нет». Стало: одно напоминание до урока,
+    одно «отметки нет», а отметка в 10:21 закрыла весь день."""
+    prepare(*[entry(i, start=s, end=e) for i, (s, e) in enumerate(TIMUR_DAY, 1)])
+    with store.tx() as conn:
+        store.set_setting(conn, "review_after_min", 1)
+    _ticks("07:00", "09:31", "09:41")
+    checkin(now_at(MON, "10:21"))
+    video(now_at(MON, "10:21"))
+    _ticks("11:16", "11:26", "12:16", "13:31", "13:41", "14:56", "15:06")
+    assert [(l["status"], l["late_minutes"]) for l in lessons()] == [
+        ("late", 41), ("checked_in", 0), ("checked_in", 0), ("checked_in", 0), ("checked_in", 0)]
+    kinds = [kind for _, kind, _ in notifications()]
+    assert kinds.count("soon_teacher") == 1 and kinds.count("late_teacher") == 1 and kinds.count("review") == 1
+
+
+def test_no_checkin_all_day_one_reminder_and_one_card():
+    """Не отметился весь день: одно «отметки нет» преподавателю и одна карточка в группу на блок."""
+    prepare(*[entry(i, start=s, end=e) for i, (s, e) in enumerate(TIMUR_DAY, 1)])
+    _ticks("07:00", "09:56", "11:41", "12:31", "13:56", "15:21")
+    assert {l["status"] for l in lessons()} == {"no_checkin"}
+    assert [(kind, status) for _, kind, status in notifications() if kind != "soon_teacher"] == [
+        ("review", "pending"), ("late_teacher", "pending")]
+
+
+def test_spartak_early_arrival_closes_the_day():
+    """Спартак 30.11: в 07:50 уже в школе (50 м), первый урок в 09:45 — бот четыре раза отвечал
+    «нет урока». Теперь отметка принимается на все уроки дня, напоминаний больше нет."""
+    prepare(entry(1, start="09:45", end="10:25"), entry(2, start="12:45", end="13:25"),
+            entry(3, start="15:00", end="15:40"))
+    _ticks("07:00")
+    started = checkin(now_at(MON, "07:50"), lat=LAT + 50 * METRE)
+    assert started["result"] == "await_video" and [l["start"] for l in started["lessons"]] == ["09:45", "12:45", "15:00"]
+    done = video(now_at(MON, "07:51"))
+    assert done["whole_day"] is True and {l["status"] for l in done["lessons"]} == {"checked_in"}
+    _ticks("09:36", "10:01", "12:36", "13:01")
+    assert notifications() == [], "ни «скоро урок», ни «отметки нет»"
+    far = checkin(now_at(MON, "16:30"), lat=LAT + 2000 * METRE)
+    assert far == {"result": "no_lesson", "checkin_id": far["checkin_id"], "next": None}
+
+
+def test_repeat_location_without_video_keeps_the_first_checkin():
+    """Суннат 30.11: в 09:35 отметился с кругляшком (у школы ещё не было точки — на проверке),
+    в 10:56 прислал точку ещё раз и не успел кругляшок. Уроки не должны стать «без кругляшка»."""
+    prepare(entry(1, start="09:45", end="10:25"), entry(2, start="10:30", end="11:10"), coords=False)
+    _ticks("07:00")
+    first = checkin(now_at(MON, "09:35"))["checkin_id"]
+    video(now_at(MON, "09:35"))
+    assert {(l["status"], l["flag"]) for l in lessons()} == {("needs_review", "no_coords")}
+
+    def _point(database):
+        database["schools"][0].update(lat=LAT, lon=LON)
+    db.transaction(_point)
+    assert checkin(now_at(MON, "10:56"))["result"] == "await_video"
+    _ticks("10:59")                                           # кругляшок не пришёл за 2 минуты
+    after = lessons()
+    assert {(l["flag"], l["checkin_id"]) for l in after} == {("no_coords", first)}, "первая отметка осталась"
+
+
 def test_school_without_coords_goes_to_review():
     prepare(entry(1), coords=False)
     now_at(MON, "07:00")
@@ -351,6 +428,7 @@ def test_school_location_set_later_rechecks_checkins():
     """Точку школы поставили после отметки: отметка сверяется заново по той же геолокации —
     рядом — урок засчитан; далеко — на проверке «далеко от школы»."""
     prepare(entry(1), entry(2, start="11:00", end="11:45"), coords=False)
+    by_breaks()
     now_at(MON, "07:00")
     service.tick()
     checkin(now_at(MON, "08:55"))
@@ -420,6 +498,7 @@ def test_bad_videos_are_rejected_and_wait_continues():
 
 def test_same_video_twice_is_rejected():
     prepare(entry(1), entry(2, start="12:00", end="12:45"))
+    by_breaks()
     checkin(now_at(MON, "08:50"))
     video(now_at(MON, "08:51"), unique="same")
     checkin(now_at(MON, "11:50"))
@@ -563,6 +642,7 @@ def test_one_off_lesson_survives_reconcile():
 
 def test_day_view_states_and_stars_hint():
     morning(entry(1), entry(2, start="12:00", end="12:45"))
+    by_breaks()
 
     def _stars(database):
         database["lessons"].append({"id": 900, "class_id": 1, "date": MON.isoformat(), "awards": {"101": 2},

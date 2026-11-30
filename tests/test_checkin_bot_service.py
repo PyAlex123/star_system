@@ -84,9 +84,9 @@ def test_today_and_month_for_teacher():
     service.finish_checkin(2, "video_note", False, "f", "u", clock.now_utc())
     today = service.today_for(2)
     assert today["date"] == MON
-    assert [(l["start"], l["status"]) for l in today["lessons"]] == [("09:00", "checked_in"), ("11:00", "planned")]
+    assert [(l["start"], l["status"]) for l in today["lessons"]] == [("09:00", "checked_in"), ("11:00", "checked_in")],         "одна отметка — на все уроки дня в школе"
     month = service.month_for(2)
-    assert (month["year"], month["month"], month["confirmed"], month["minutes"]) == (2026, 11, 1, 60)
+    assert (month["year"], month["month"], month["confirmed"], month["minutes"]) == (2026, 11, 2, 120)
     assert "amount" not in month, "сумму преподаватель в боте не видит"
     assert service.month_for(1)["planned"] == 0
 

@@ -75,24 +75,44 @@ HEADS = {
 }
 
 
+def lesson_state(lesson: Dict[str, Any]) -> str:
+    """Состояние урока одной строкой: «вовремя», «опоздание 5 мин», «на проверке: …»."""
+    if lesson["status"] == "late":
+        return f"опоздание {lesson['late_minutes']} мин"
+    if lesson["status"] == "needs_review":
+        return "на проверке: " + ", ".join(e(f) for f in lesson["flag_labels"])
+    if lesson["status"] == "checked_in":
+        return "вовремя"
+    return e(lesson["status_label"])
+
+
 def card_text(lesson: Dict[str, Any], decision: str = "") -> str:
-    """Карточка урока в группе. decision — строка итога, когда карточка закрывается."""
-    lines = [f"{HEADS.get(lesson['status'], e(lesson['status_label']))} · {short_day(lesson['date'])} "
-             f"{lesson['start']}–{lesson['end']}",
-             f"👤 {e(lesson['teacher'])}",
-             f"🏫 {e(lesson['school'])}, {e(lesson['class'])}"]
+    """Карточка в группе. decision — строка итога, когда карточка закрывается.
+    Карточка одна на блок: если в блоке несколько уроков (group), они идут списком."""
+    group = lesson.get("group") or []
+    if len(group) > 1:
+        lines = [f"{HEADS.get(lesson['status'], e(lesson['status_label']))} · {short_day(lesson['date'])} "
+                 f"{group[0]['start']}–{group[-1]['end']}",
+                 f"👤 {e(lesson['teacher'])}",
+                 f"🏫 {e(lesson['school'])}"]
+        lines += [f"• {item['start']}–{item['end']} {e(item['class'])} — {lesson_state(item)}" for item in group]
+    else:
+        lines = [f"{HEADS.get(lesson['status'], e(lesson['status_label']))} · {short_day(lesson['date'])} "
+                 f"{lesson['start']}–{lesson['end']}",
+                 f"👤 {e(lesson['teacher'])}",
+                 f"🏫 {e(lesson['school'])}, {e(lesson['class'])}"]
     if lesson.get("original_teacher"):
         lines.append(f"🔁 Замена за {e(lesson['original_teacher'])}")
-    if lesson.get("flag_labels"):
+    if lesson.get("flag_labels") and len(group) <= 1:
         lines.append("Причина: " + ", ".join(e(f) for f in lesson["flag_labels"]))
     checkin = lesson.get("checkin")
     if checkin:
         extra = f", {checkin['distance_m']} м от школы" if checkin.get("distance_m") is not None else ""
         video = "" if checkin.get("video") else ", без кругляшка"
         lines.append(f"📍 Отметка в {checkin['at']}{extra}{video}")
-    if lesson.get("late_minutes"):
+    if lesson.get("late_minutes") and len(group) <= 1:
         lines.append(f"⏰ Опоздание: {lesson['late_minutes']} мин")
-    if lesson.get("stars_given"):
+    if lesson.get("stars_given") and len(group) <= 1:
         lines.append("⭐ В журнале звёзд урок проведён")
     if decision:
         lines.append("")
@@ -133,15 +153,7 @@ def report_text(report: Dict[str, Any]) -> str:
     if report["school"]:
         lines.append(f"🏫 {e(report['school'])}")
     for lesson in report["lessons"]:
-        if lesson["status"] == "late":
-            state = f"опоздание {lesson['late_minutes']} мин"
-        elif lesson["status"] == "needs_review":
-            state = "на проверке: " + ", ".join(e(f) for f in lesson["flag_labels"])
-        elif lesson["status"] == "checked_in":
-            state = "вовремя"
-        else:
-            state = e(lesson["status_label"])
-        lines.append(f"• {lesson['start']}–{lesson['end']} {e(lesson['class'])} — {state}")
+        lines.append(f"• {lesson['start']}–{lesson['end']} {e(lesson['class'])} — {lesson_state(lesson)}")
     geo, distance = checkin.get("geo"), checkin.get("distance_m")
     if geo == "ok":
         lines.append(f"📏 {distance} м от школы")
