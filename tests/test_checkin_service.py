@@ -347,6 +347,34 @@ def test_school_without_coords_goes_to_review():
     assert lessons()[0]["flag"] == "no_coords"
 
 
+def test_school_location_set_later_rechecks_checkins():
+    """Точку школы поставили после отметки: отметка сверяется заново по той же геолокации —
+    рядом — урок засчитан; далеко — на проверке «далеко от школы»."""
+    prepare(entry(1), entry(2, start="11:00", end="11:45"), coords=False)
+    now_at(MON, "07:00")
+    service.tick()
+    checkin(now_at(MON, "08:55"))
+    video(now_at(MON, "08:56"))
+    first = lessons()[0]
+    assert (first["status"], first["flag"]) == ("needs_review", "no_coords")
+    school = service.set_school_location(ADMIN, 1, "ул. Навои, 1", LAT, LON, 150)
+    assert school["rechecked"] == 1
+    first = lessons()[0]
+    assert (first["status"], first["flag"]) == ("checked_in", ""), "рядом со школой — засчитан"
+    with store.tx() as conn:
+        audit = store.rows(conn.execute("SELECT * FROM audit_log WHERE entity = 'lesson' AND action = 'recheck'"))
+        geo = conn.execute("SELECT geo FROM checkins").fetchone()[0]
+    assert audit and "место на карте" in audit[0]["reason"] and geo == "ok"
+
+    service.set_school_location(ADMIN, 1, "", None, None, 150)          # точку убрали
+    second_checkin = service.start_checkin(2, LAT + 2000 * METRE, LON, now_at(MON, "10:55"))
+    assert second_checkin["geo"] == "no_coords"
+    video(now_at(MON, "10:56"), unique="vid-2")
+    service.set_school_location(ADMIN, 1, "", LAT, LON, 150)
+    second = lessons()[1]
+    assert (second["status"], second["flag"]) == ("needs_review", "far"), "далеко — остаётся на проверке"
+
+
 def test_location_without_lesson_is_logged():
     morning(entry(1))
     result = checkin(now_at(MON, "12:00"))

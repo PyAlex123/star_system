@@ -165,7 +165,8 @@ def teachers():
 def school_location(school_id: int, item: schemas.SchoolLocation,
                     user: Dict[str, Any] = Depends(require_checkin_admin)):
     school = _call(service.set_school_location, user, school_id, item.address, item.lat, item.lon, item.radius_m)
-    return {"ok": True, "school": {k: school.get(k) for k in ("id", "name", "address", "lat", "lon", "radius_m")}}
+    return {"ok": True, "school": {k: school.get(k) for k in ("id", "name", "address", "lat", "lon", "radius_m",
+                                                               "rechecked")}}
 
 
 # ── Кабинет преподавателя: только свои данные ─────────────────────────────────

@@ -99,7 +99,11 @@ def reconcile(now: Optional[datetime] = None, database: Optional[Dict[str, Any]]
         expected = d.expected_lessons(database, start, end, exceptions)
         existing = store.rows(conn.execute(
             "SELECT * FROM planned_lessons WHERE date >= ? AND entry_id IS NOT NULL", (start.isoformat(),)))
-        changes = d.plan_changes(expected, existing, now, tracked)
+        # Уроки, на которые преподаватель как раз отмечается (ждём кругляшок), сверка не двигает
+        locked = set()
+        for checkin in store.rows(conn.execute("SELECT lesson_ids FROM checkins WHERE status = 'await_video'")):
+            locked.update(store.loads(checkin["lesson_ids"]) or [])
+        changes = d.plan_changes(expected, existing, now, tracked, locked)
         stamp = store.now()
         for item in changes["insert"]:
             values = [item.get(f) for f in INSERT_FIELDS]
@@ -878,7 +882,35 @@ def set_school_location(user: Dict[str, Any], school_id: int, address: str, lat:
     if result["before"] != result["after"]:
         with store.tx() as conn:
             store.audit(conn, user, "school", school_id, "location", result["before"], result["after"])
+    # И без изменений: точку могли поставить раньше, чем появился пересчёт — «Сохранить» ещё раз
+    result["school"]["rechecked"] = recheck_school_geo(user, result["school"])
     return result["school"]
+
+
+def recheck_school_geo(user: Dict[str, Any], school: Dict[str, Any]) -> int:
+    """Точку школы поставили или поправили — отметки «у школы нет координат» пересчитываются
+    по той же геолокации (domain.recheck_geo). Правка — в истории урока с причиной."""
+    if not d.has_coords(school):
+        return 0
+    count = 0
+    with store.tx() as conn:
+        settings = store.get_settings(conn)
+        lessons = store.rows(conn.execute(
+            "SELECT * FROM planned_lessons WHERE school_id = ? AND status = ? AND checkin_id IS NOT NULL "
+            "AND flag LIKE ?", (school["id"], d.NEEDS_REVIEW, f"%{d.FLAG_NO_COORDS}%")))
+        for lesson in lessons:
+            checkin = store.row(conn.execute("SELECT * FROM checkins WHERE id = ?", (lesson["checkin_id"],)).fetchone())
+            change = d.recheck_geo(lesson, checkin or {}, school, settings["grace_minutes"])
+            if not change:
+                continue
+            fields = {"status": change["status"], "flag": change["flag"]}
+            _update_lesson(conn, lesson["id"], fields)
+            conn.execute("UPDATE checkins SET geo = ?, distance_m = ?, updated_at = ? WHERE id = ?",
+                         (change["geo"], change["distance_m"], store.now(), checkin["id"]))
+            store.audit(conn, user, "lesson", lesson["id"], "recheck", _snap(lesson), _snap(dict(lesson, **fields)),
+                        "У школы отмечено место на карте — отметка сверена заново")
+            count += 1
+    return count
 
 
 STAFF_AUDIT_FIELDS = ("hourly_rate", "checkin_tracked", "tg_id", "tg_username")

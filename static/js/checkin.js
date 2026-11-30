@@ -135,7 +135,11 @@ async function saveSchoolLocation() {
     closeModal("modalLocation");
     renderSchoolMenu();
     if (typeof renderSchoolsPage === "function") renderSchoolsPage();
-    toast(point ? "Точка школы сохранена" : "Координаты школы очищены", "success");
+    // Отметки, ушедшие на проверку «у школы нет координат», сервер сверил заново по новой точке
+    const rechecked = result.school?.rechecked || 0;
+    toast(!point ? "Координаты школы очищены"
+      : rechecked ? `Точка школы сохранена. Отметок сверено заново: ${rechecked}`
+      : "Точка школы сохранена", "success");
   } catch (error) {
     toast(error.message, "error");
   }

@@ -251,16 +251,16 @@ def test_combined_classes_split_by_teacher_or_cancel():
 
 
 def test_combined_lesson_change_today_keeps_one_lesson():
-    """Сегодня из объединённого урока убрали первый класс: сегодняшний урок остаётся,
-    второй на то же время не появляется; со следующей недели урок держится за оставшееся занятие."""
+    """Сегодня до урока из объединённого урока убрали первый класс: урок держится за оставшееся
+    занятие — и сегодня, и дальше; двух уроков на одно время не бывает."""
     now = at(MON, "08:00")
     rows = _apply([], _plan(_joint_db(entry(1), entry(2, class_id=4)), [], now))
     assert len(rows) == 2, "сегодня и через неделю"
     changes = _plan(_joint_db(entry(2, class_id=4)), rows, now)
-    assert [(l["entry_id"], l["date"]) for l in changes["insert"]] == [(2, "2026-11-30")]
-    assert [x["lesson"]["date"] for x in changes["delete"]] == ["2026-11-30"]
+    assert sorted((l["entry_id"], l["date"]) for l in changes["insert"]) == [(2, "2026-11-23"), (2, "2026-11-30")]
+    assert sorted(x["lesson"]["date"] for x in changes["delete"]) == ["2026-11-23", "2026-11-30"]
     rows = _apply(rows, changes, next_id=200)
-    assert sorted((l["entry_id"], l["date"]) for l in rows) == [(1, "2026-11-23"), (2, "2026-11-30")]
+    assert sorted((l["entry_id"], l["date"]) for l in rows) == [(2, "2026-11-23"), (2, "2026-11-30")]
 
 
 def test_first_run_inserts_only_lessons_not_started():
@@ -278,25 +278,33 @@ def test_reconcile_is_idempotent():
     assert _plan(db, rows, now) == {"insert": [], "update": [], "delete": []}
 
 
-def test_schedule_edit_moves_only_future_lessons():
-    """Время занятия сдвинули в день урока — сегодняшний урок остаётся как был."""
+def test_schedule_edit_moves_today_lesson_before_it_starts():
+    """Время занятия сдвинули утром в день урока — сегодняшний урок тоже на новом времени
+    («Обзор» и бот видят его сразу); урок, на который как раз отмечаются, не двигается."""
     now = at(MON, "08:00")
     rows = _apply([], _plan(database(entry(1)), [], now))
     changes = _plan(database(entry(1, start="10:00", end="10:45")), rows, now)
-    assert len(changes["update"]) == 1
-    update = changes["update"][0]
-    moved = next(l for l in rows if l["id"] == update["id"])
-    assert moved["date"] == "2026-11-30" and update["reason"] == "schedule"
-    assert update["set"]["starts_at"] == "2026-11-30T05:00:00+00:00"
-    assert update["before"]["starts_at"] == "2026-11-30T04:00:00+00:00"
+    moved = {next(l for l in rows if l["id"] == u["id"])["date"]: u for u in changes["update"]}
+    assert set(moved) == {"2026-11-23", "2026-11-30"}
+    assert moved["2026-11-23"]["set"]["starts_at"] == "2026-11-23T05:00:00+00:00" and moved["2026-11-23"]["reason"] == "schedule"
+    assert moved["2026-11-23"]["before"]["starts_at"] == "2026-11-23T04:00:00+00:00"
+    today_id = next(l for l in rows if l["date"] == "2026-11-23")["id"]
+    held = d.plan_changes(d.expected_lessons(database(entry(1, start="10:00", end="10:45")), MON, NEXT_MON, []),
+                          rows, now, {2, 3}, locked=[today_id])
+    assert [u["id"] for u in held["update"]] != [] and today_id not in {u["id"] for u in held["update"]}
+    late = _plan(database(entry(1, start="07:00", end="07:45")), rows, now)
+    assert {next(l for l in rows if l["id"] == u["id"])["date"] for u in late["update"]} == {"2026-11-30"}, \
+        "новое время сегодня уже прошло — сегодняшний урок прежний"
 
 
-def test_deleted_entry_removes_future_lessons_but_not_today():
+def test_deleted_entry_removes_lessons_not_started_today_too():
     now = at(MON, "08:00")
     rows = _apply([], _plan(database(entry(1)), [], now))
     changes = _plan(database(), rows, now)
-    assert [x["lesson"]["date"] for x in changes["delete"]] == ["2026-11-30"]
+    assert sorted(x["lesson"]["date"] for x in changes["delete"]) == ["2026-11-23", "2026-11-30"]
     assert changes["delete"][0]["reason"] == "schedule"
+    started = _plan(database(), rows, at(MON, "09:10"))
+    assert [x["lesson"]["date"] for x in started["delete"]] == ["2026-11-30"], "начавшийся урок не трогаем"
 
 
 def test_holiday_added_today_cancels_today_and_removing_it_brings_lesson_back():

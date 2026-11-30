@@ -346,7 +346,7 @@ def _expected_one(entry: Dict[str, Any], day: date, cls: Dict[str, Any], school:
 
 # Поля урока, которые задаёт календарь (замена, отмена) — меняются до начала урока, даже сегодня
 CALENDAR_FIELDS = ("status", "cancel_source", "user_id", "original_user_id", "teacher_name", "note")
-# Поля, которые задаёт само занятие — меняются только с завтрашнего дня
+# Поля, которые задаёт само занятие — меняются у неначавшегося урока без отметки, и сегодня тоже
 SCHEDULE_FIELDS = ("starts_at", "ends_at", "room", "school_id", "class_id", "school_name", "class_name")
 
 
@@ -359,17 +359,20 @@ def _managed(lesson: Lesson) -> bool:
 
 
 def plan_changes(expected: List[Lesson], existing: List[Lesson], now: datetime,
-                 tracked_ids: Set[int]) -> Dict[str, List[Dict[str, Any]]]:
+                 tracked_ids: Set[int], locked: Iterable[int] = ()) -> Dict[str, List[Dict[str, Any]]]:
     """Что поменять в planned_lessons, чтобы привести их к расписанию и календарю.
 
     - начавшиеся уроки, разовые, отмеченные и решённые — не трогаем никогда;
     - замены, отмены и снятые праздники действуют до начала урока, даже сегодня;
-    - правка самого занятия (время, кабинет, удалённое занятие) — только с завтрашнего дня:
-      сегодняшний урок нельзя «сдвинуть» перед отметкой;
+    - правка самого занятия (время, кабинет, удалённое занятие) — тоже до начала урока, и сегодня:
+      «Обзор» и бот сразу видят новое время. Новое время уже наступило — сегодняшний урок остаётся
+      прежним (иначе он сразу «начался бы без отметки»); locked — уроки, на которые преподаватель
+      как раз отмечается (ждём кругляшок), — их не двигаем и не убираем;
     - снят с отметок или удалён преподаватель — его неначавшиеся уроки уходят;
     - новые уроки появляются, только если ещё не начались.
     """
     today = clock.today(now)
+    hold = set(locked)
     have_by_key = {(l["entry_id"], l["date"]): l for l in existing if l.get("entry_id") is not None}
     want_by_key = {(l["entry_id"], l["date"]): l for l in expected}
 
@@ -383,11 +386,11 @@ def plan_changes(expected: List[Lesson], existing: List[Lesson], now: datetime,
             if _start(want) > now:
                 inserts.append(dict(want, reason="schedule"))
             continue
-        if not _managed(have) or _start(have) <= now:
+        if not _managed(have) or _start(have) <= now or have.get("id") in hold:
             continue
         changes = {f: want.get(f) for f in CALENDAR_FIELDS if have.get(f) != want.get(f)}
         schedule_changes = {f: want.get(f) for f in SCHEDULE_FIELDS if have.get(f) != want.get(f)}
-        if schedule_changes and _day(have["date"]) > today:
+        if schedule_changes and (_day(have["date"]) > today or _start(want) > now):
             changes.update(schedule_changes)
         if changes:
             reason = "schedule" if set(changes) & set(SCHEDULE_FIELDS) else "calendar"
@@ -395,13 +398,11 @@ def plan_changes(expected: List[Lesson], existing: List[Lesson], now: datetime,
                             "before": {f: have.get(f) for f in changes}, "reason": reason})
 
     for key, have in have_by_key.items():
-        if key in want_by_key or not _managed(have) or _start(have) <= now:
+        if key in want_by_key or not _managed(have) or _start(have) <= now or have.get("id") in hold:
             continue
-        if have.get("user_id") not in tracked_ids:
-            deletes.append({"id": have["id"], "lesson": have, "reason": "untracked"})
-        elif _day(have["date"]) > today:
-            deletes.append({"id": have["id"], "lesson": have, "reason": "schedule"})
-        # Сегодняшний урок исчезнувшего занятия остаётся: решит администратор
+        # Занятие убрали или перенесли «с даты» — неначавшийся урок уходит, и сегодняшний тоже
+        reason = "untracked" if have.get("user_id") not in tracked_ids else "schedule"
+        deletes.append({"id": have["id"], "lesson": have, "reason": reason})
 
     # У преподавателя не бывает двух уроков, начинающихся в одну минуту. Так бывает, когда
     # у объединённого урока сегодня сменился состав классов: сегодняшний урок остался,
@@ -500,6 +501,28 @@ def lesson_outcome(lesson: Lesson, at: datetime, geo: str, video_ok: bool,
     else:
         status = LATE if late > settings["grace_minutes"] else CHECKED_IN
     return {"status": status, "late_minutes": late, "flag": ",".join(flags)}
+
+
+def recheck_geo(lesson: Lesson, checkin: Dict[str, Any], school: Optional[Dict[str, Any]],
+                grace_minutes: int) -> Optional[Dict[str, Any]]:
+    """У школы появилась точка на карте: отметку, ушедшую на проверку «у школы нет координат»,
+    сверяем заново по той же геолокации. Рядом и других причин нет — урок засчитан (вовремя или
+    с опозданием, как было); далеко — на проверке «далеко от школы». None — менять нечего.
+    Возвращает {"status", "flag", "geo", "distance_m"}."""
+    flags = [f for f in (lesson.get("flag") or "").split(",") if f]
+    if lesson.get("status") != NEEDS_REVIEW or FLAG_NO_COORDS not in flags:
+        return None
+    if checkin.get("lat") is None or checkin.get("lon") is None or not has_coords(school):
+        return None
+    geo, distance = geo_verdict(school, float(checkin["lat"]), float(checkin["lon"]))
+    rest = [f for f in flags if f != FLAG_NO_COORDS]
+    if geo == GEO_FAR:
+        rest.append(FLAG_FAR)
+    if rest:
+        status = NEEDS_REVIEW
+    else:
+        status = LATE if int(lesson.get("late_minutes") or 0) > grace_minutes else CHECKED_IN
+    return {"status": status, "flag": ",".join(rest), "geo": geo, "distance_m": distance}
 
 
 def due_for_review(lesson: Lesson, now: datetime, review_after_min: int, pending: bool = False) -> bool:
