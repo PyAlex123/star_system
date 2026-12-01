@@ -316,9 +316,13 @@ function renderSchoolMenu() {
   const count = sortedClasses(activeSchool).length;
   $("schoolLabel").textContent = school?.name || "Нет школы";
   $("schoolCount").textContent = school ? `${count} ${plural(count, "класс", "класса", "классов")}` : "";
-  const items = state.schools.map((s) => `
+  const item = (s) => `
     <button role="menuitemradio" aria-checked="${s.id === activeSchool}" class="${s.id === activeSchool ? "checked" : ""}"
-            onclick="selectSchool(${s.id})"><span>${escapeHtml(s.name)}</span>${s.id === activeSchool ? icon("check", "ic ic-sm") : ""}</button>`);
+            onclick="selectSchool(${s.id})"><span>${escapeHtml(s.name)}</span>${s.id === activeSchool ? icon("check", "ic ic-sm") : ""}</button>`;
+  // Детские сады — отдельной группой под подзаголовком
+  const gardens = state.schools.filter(isKindergarten);
+  const items = state.schools.filter((s) => !isKindergarten(s)).map(item);
+  if (gardens.length) items.push(`<div class="menu-caption" role="presentation">Детские сады</div>`, ...gardens.map(item));
   if (state.schools.length) items.push(`<div class="menu-sep"></div>`);
   if (school) items.push(`<button role="menuitem" onclick="openTheme()">${icon("palette", "ic ic-sm")}Оформление школы…</button>`);
   // Сотрудники, место на карте, переименование и удаление — в разделе «Школы»
@@ -589,6 +593,9 @@ function selectClass(id) {
   });
 }
 
+/** Детский сад (вид школы, схема 18). */
+function isKindergarten(school) { return school?.kind === "kindergarten"; }
+
 /** «5-А», «5а», «5 А» — один и тот же класс. */
 function classKey(name) { return String(name).toLowerCase().replace(/[\s-]/g, ""); }
 
@@ -598,7 +605,15 @@ function openClassGrid() {
   if (!activeSchool) return toast("Сначала выберите школу", "error");
   const existing = new Set(sortedClasses(activeSchool).map((c) => classKey(c.name)));
   pickedClasses = new Set();
+  const garden = isKindergarten(schoolById(activeSchool));
+  $("classGridTitle").textContent = garden ? "Добавить группы" : "Добавить классы";
+  $("classGridSub").innerHTML = garden
+    ? `Названия групп детского сада <b id="classGridSchool"></b> — через запятую.`
+    : `Отметьте нужные. Серые уже есть в школе <b id="classGridSchool"></b>.`;
   $("classGridSchool").textContent = schoolById(activeSchool)?.name || "—";
+  $("classGrid").hidden = garden;
+  $("classOtherLabel").textContent = garden ? "Названия групп" : "Другие названия";
+  $("classOther").placeholder = garden ? "Младшая, Средняя, Старшая, Подготовительная" : "Робототехника, 10-Ф1 — через запятую";
   $("classOther").value = "";
 
   let html = `<span></span>` + GRID_LETTERS.map((l) => `<span class="grid-head">${l}</span>`).join("");
@@ -634,7 +649,10 @@ function updateClassGridButton() {
   const count = classGridNames().length;
   const button = $("classGridSubmit");
   button.disabled = count === 0;
-  button.textContent = count ? `Создать ${count} ${plural(count, "класс", "класса", "классов")}` : "Создать";
+  const garden = isKindergarten(schoolById(activeSchool));
+  button.textContent = !count ? "Создать"
+    : garden ? `Создать ${count} ${plural(count, "группу", "группы", "групп")}`
+    : `Создать ${count} ${plural(count, "класс", "класса", "классов")}`;
 }
 
 async function submitClassGrid() {
@@ -657,29 +675,44 @@ async function submitClassGrid() {
   }
 }
 
-function openSchool(id = null) {
+let schoolKind = "school";
+
+function openSchool(id = null, kind = "school") {
   closeMenus();
   schoolTarget = id;
   const school = id ? schoolById(id) : null;
-  $("schoolModalTitle").textContent = school ? "Переименовать школу" : "Новая школа";
+  $("schoolModalTitle").textContent = school ? "Школа или детский сад" : kind === "kindergarten" ? "Новый детский сад" : "Новая школа";
   $("schoolName").value = school?.name || "";
+  $("schoolName").placeholder = (school ? school.kind : kind) === "kindergarten" ? "Детский сад «Солнышко»" : "Школа № 1";
+  pickSchoolKind(school ? (school.kind || "school") : kind);
   openModal("modalSchool");
+}
+
+function pickSchoolKind(kind) {
+  schoolKind = kind;
+  document.querySelectorAll("#schoolKind button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.kind === kind)));
+  const editing = Boolean(schoolTarget);
+  $("schoolKindHint").textContent = kind === "kindergarten"
+    ? (editing ? "В разделе «Школы» — среди детских садов. Школьные каникулы его уроки не снимают."
+      : "Сразу: занятия по 30 минут с 09:30 без перемен, без системы наград — всё можно поменять в карточке. Школьные каникулы его уроки не снимают.")
+    : "Школьные каникулы снимают уроки школы, кроме групп детского сада.";
 }
 
 async function saveSchool() {
   const name = $("schoolName").value.trim();
-  if (!name) return toast("Введите название школы", "error");
+  if (!name) return toast("Введите название", "error");
+  const garden = schoolKind === "kindergarten";
   try {
     if (schoolTarget) {
-      await api(`/api/schools/${schoolTarget}`, { method: "PATCH", json: { name } });
+      await api(`/api/schools/${schoolTarget}`, { method: "PATCH", json: { name, kind: schoolKind } });
     } else {
-      const created = await api("/api/schools", { method: "POST", json: { name } });
+      const created = await api("/api/schools", { method: "POST", json: { name, kind: schoolKind } });
       activeSchool = created.school.id;
       activeClass = null;
     }
     closeModal("modalSchool");
     await loadState();
-    toast(schoolTarget ? "Название школы изменено" : "Школа добавлена", "success");
+    toast(schoolTarget ? "Сохранено" : garden ? "Детский сад добавлен" : "Школа добавлена", "success");
   } catch (error) {
     toast(error.message, "error");
   }
@@ -713,6 +746,9 @@ function editClass() {
   $("classRoomInput").value = cls.room || "";
   $("classHeadInput").value = cls.head_name || "";
   $("classHeadPhone").value = cls.head_phone || "";
+  // В детском саду все группы садовские — галочка не нужна
+  $("classKgField").hidden = isKindergarten(schoolById(cls.school_id));
+  $("classKgInput").checked = Boolean(cls.kindergarten);
   openModal("modalClass");
 }
 
@@ -723,7 +759,7 @@ async function saveClass() {
     await api(`/api/classes/${activeClass}`, {
       method: "PATCH",
       json: { name, room: $("classRoomInput").value.trim(), head_name: $("classHeadInput").value.trim(),
-              head_phone: $("classHeadPhone").value.trim() },
+              head_phone: $("classHeadPhone").value.trim(), kindergarten: $("classKgInput").checked },
     });
     closeModal("modalClass");
     await loadState();

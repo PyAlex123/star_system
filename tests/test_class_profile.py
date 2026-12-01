@@ -36,8 +36,9 @@ def test_v13_gets_class_and_staff_fields():
                       "password_hash": "x", "session_key": "k"}]
     config.DB_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     migrated = db.load_db()
-    assert migrated["version"] == db.DB_VERSION == 17
-    assert migrated["classes"][0] == {"id": 1, "school_id": 1, "name": "5-А", "room": "", "head_name": "", "head_phone": ""}
+    assert migrated["version"] == db.DB_VERSION == 18
+    assert migrated["classes"][0] == {"id": 1, "school_id": 1, "name": "5-А", "room": "", "head_name": "", "head_phone": "",
+                                     "kindergarten": False}
     assert migrated["classes"][1]["room"] == "7", "заполненное не затирается"
     assert all(u["phone"] == "" for u in migrated["users"])
     mtime = config.DB_FILE.stat().st_mtime_ns

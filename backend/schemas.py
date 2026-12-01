@@ -27,12 +27,18 @@ def _iso_date(value: str) -> str:
 IsoDate = Annotated[str, Field(max_length=10), AfterValidator(_iso_date)]
 
 
+SchoolKind = Annotated[str, Field(pattern="^(school|kindergarten)$")]
+
+
 class SchoolCreate(BaseModel):
     name: Name
+    kind: SchoolKind = "school"
 
 
 class SchoolUpdate(BaseModel):
-    name: Name
+    """Название и вид (школа или детский сад). Пустое поле — не менять."""
+    name: Optional[Name] = None
+    kind: Optional[SchoolKind] = None
 
 
 Theme = Annotated[str, Field(pattern="^(notebook|quest|sky|clear|sticker)$")]
@@ -71,6 +77,7 @@ class ClassUpdate(BaseModel):
     room: Optional[Annotated[str, Field(max_length=20)]] = None
     head_name: Optional[Annotated[str, Field(max_length=80)]] = None
     head_phone: Optional[Phone] = None
+    kindergarten: Optional[bool] = None             # группа детского сада (нулевка) в обычной школе
 
 
 class StudentCreate(BaseModel):
@@ -310,6 +317,8 @@ class CheckinException(BaseModel):
     entry_id: Optional[int] = None
     user_id: Optional[int] = None
     substitute_user_id: Optional[int] = None
+    # Каникулы для кого: "" — все, school — школьные классы, kindergarten — детские сады и группы
+    scope: Annotated[str, Field(pattern="^(|school|kindergarten)$")] = ""
     reason: Reason = ""
 
 

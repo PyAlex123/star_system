@@ -65,7 +65,10 @@ _lock = threading.RLock()
 #         (школа, день, номер). Наложения со звонками основного времени разрешены.
 # 16 -> 17: метки уроков lesson_tags — три вида урока на всю систему ({id: t1–t3, name, short}),
 #         названия меняет администратор; у занятия tag: id метки или None. Урок в клетке — общая метка.
-DB_VERSION = 17
+# 17 -> 18: детские сады. У школы kind: "school" | "kindergarten" (в «Школах» — отдельным разделом),
+#         у класса kindergarten: группа сада внутри школы (нулевка). Садовский урок (domain.is_kindergarten):
+#         школа-сад, класс-группа или урок во втором времени уроков — школьные каникулы его не снимают.
+DB_VERSION = 18
 
 # Метки уроков: ровно три, меняются только названия. short — подпись в узкой клетке таблицы.
 LESSON_TAG_IDS = ("t1", "t2", "t3")
@@ -106,7 +109,9 @@ STAFF_CHECKIN_DEFAULTS: Dict[str, Any] = {
 SCHOOL_CHECKIN_DEFAULTS: Dict[str, Any] = {"address": "", "lat": None, "lon": None, "radius_m": 150}
 # Класс (схема 14): кабинет и классный руководитель — учитель школы, в систему он не входит.
 # Телефон руководителя видят все, у кого класс есть в панели; ученику он не отдаётся.
-CLASS_PROFILE_DEFAULTS: Dict[str, Any] = {"room": "", "head_name": "", "head_phone": ""}
+CLASS_PROFILE_DEFAULTS: Dict[str, Any] = {"room": "", "head_name": "", "head_phone": "", "kindergarten": False}
+# Вид школы (схема 18): обычная школа или детский сад
+SCHOOL_KINDS = ("school", "kindergarten")
 # Сотрудник (схема 14): телефон видят сам сотрудник и администратор; коллегам (staff) — нет.
 STAFF_PROFILE_DEFAULTS: Dict[str, Any] = {"phone": ""}
 # Система наград в школе (схема 13). rewards=False — школа работает только с расписанием,
@@ -181,7 +186,7 @@ DEFAULT_PRIZES = [
 
 DEFAULT_DB: Dict[str, Any] = {
     "version": DB_VERSION,
-    "schools": [{"id": 1, "name": "Наша школа", "theme": "notebook"}],
+    "schools": [{"id": 1, "name": "Наша школа", "theme": "notebook", "kind": "school"}],
     "classes": [
         {"id": 1, "school_id": 1, "name": "5-А", **CLASS_PROFILE_DEFAULTS},
         {"id": 2, "school_id": 1, "name": "5-Б", **CLASS_PROFILE_DEFAULTS},
@@ -604,6 +609,12 @@ def _hhmm(minutes: int) -> str:
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
+def kindergarten_bells() -> List[Dict[str, str]]:
+    """Время занятий нового детского сада: 5 занятий с 09:30 по 30 минут, без перемен."""
+    first, length = 9 * 60 + 30, 30
+    return [{"start": _hhmm(first + i * length), "end": _hhmm(first + (i + 1) * length)} for i in range(5)]
+
+
 def default_bells() -> List[Dict[str, str]]:
     """Время уроков новой школы: 7 уроков с 08:00, по 45 минут, перемены по 10."""
     first, length, pause = 8 * 60, 45, 10
@@ -815,6 +826,9 @@ def migrate(db: Dict[str, Any]) -> bool:
             changed = True
         if "bells2" not in school:                     # схема 16: второго времени уроков нет
             school["bells2"] = None
+            changed = True
+        if school.get("kind") not in SCHOOL_KINDS:     # схема 18: детские сады
+            school["kind"] = "school"
             changed = True
         for field, default in {**SCHOOL_CHECKIN_DEFAULTS, **SCHOOL_REWARDS_DEFAULTS}.items():
             if field not in school:

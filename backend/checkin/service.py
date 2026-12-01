@@ -735,7 +735,11 @@ def add_exception(user: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
             raise CheckinError("Преподаватель не может заменять сам себя")
         # Заменяющий без отметок в боте тоже можно: его часы посчитает расписание (domain.month_lessons)
 
+    scope = data.get("scope") or ""
+    if scope not in ("", d.SCOPE_SCHOOL, d.SCOPE_KINDERGARTEN):
+        raise CheckinError("Для кого каникулы: все, школьные классы или детские сады")
     row = {"kind": kind, "date_from": first.isoformat(), "date_to": last.isoformat(), "school_id": school_id,
+           "scope": scope if kind == d.HOLIDAY else "",
            "entry_id": entry_id, "user_id": user_id,
            "substitute_user_id": substitute if kind == d.SUBSTITUTE else None,
            "reason": reason, "created_by": user.get("id"), "created_at": store.now()}

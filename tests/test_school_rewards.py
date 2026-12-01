@@ -18,7 +18,7 @@ def test_defaults_and_migration_from_12():
     database = db.load_db()
     school = database["schools"][0]
     assert school["rewards"] is True and school["self_buy"] is False
-    assert database["orders"] == [] and database["version"] == db.DB_VERSION == 17
+    assert database["orders"] == [] and database["version"] == db.DB_VERSION == 18
 
     old = load_db()
     old["version"] = 12

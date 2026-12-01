@@ -208,6 +208,10 @@ MIGRATIONS: List[str] = [
     CREATE INDEX ix_closings_user ON closings (user_id, date);
     CREATE INDEX ix_closings_status ON closings (status);
     """,
+    # 3 — каникулы «для кого»: '' — все, school — школьные классы, kindergarten — детские сады и группы
+    """
+    ALTER TABLE exceptions ADD COLUMN scope TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

@@ -619,14 +619,14 @@
     <div class="page-head">
       <div>
         <h1 class="page-title">Школы</h1>
-        <p class="page-sub">У каждой школы — свои сотрудники и должности, место на карте для отметок учителей,
-          время уроков и оформление.</p>
+        <p class="page-sub">Школы и детские сады: у каждого — свои сотрудники и должности, место на карте для отметок
+          учителей, время уроков и оформление.</p>
       </div>
       <button class="btn" onclick="openSchool()">
         <svg class="ic"><use href="#i-plus"></use></svg>Добавить школу
       </button>
     </div>
-    <div class="school-grid" id="schoolTiles"></div>
+    <div id="schoolTiles"></div>
   </div>
   <div id="schoolCard" hidden></div>
 </main>
@@ -817,8 +817,16 @@
       <p class="modal-sub">Название печатается на карточках с QR-кодами и видно детям в кабинете.</p>
     </div>
     <div class="field">
-      <label for="schoolName">Название школы</label>
+      <label for="schoolName">Название</label>
       <input type="text" id="schoolName" placeholder="Школа № 1">
+    </div>
+    <div class="field">
+      <span class="field-label" id="schoolKindLabel">Вид</span>
+      <div class="seg seg-fill" role="radiogroup" aria-labelledby="schoolKindLabel" id="schoolKind">
+        <button type="button" role="radio" data-kind="school" onclick="pickSchoolKind('school')">Школа</button>
+        <button type="button" role="radio" data-kind="kindergarten" onclick="pickSchoolKind('kindergarten')">Детский сад</button>
+      </div>
+      <p class="field-hint" id="schoolKindHint"></p>
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modalSchool')">Отмена</button>
@@ -911,6 +919,9 @@
       <input type="tel" id="classHeadPhone" placeholder="+998 90 123-45-67" maxlength="30" autocomplete="off">
       <p class="field-hint">Учитель школы — для связи. В систему он не входит.</p>
     </div>
+    <label class="check ck-setting" id="classKgField"><input type="checkbox" id="classKgInput">
+      <span><b>Группа детского сада</b>
+        <small>Нулевка или садовская группа в школе: школьные каникулы её уроки не снимают.</small></span></label>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modalClass')">Отмена</button>
       <button class="btn" onclick="saveClass()">Сохранить</button>
@@ -1066,12 +1077,12 @@
 <div class="backdrop" id="modalClasses" onclick="if(event.target===this) closeModal('modalClasses')">
   <div class="modal" style="max-width:460px;">
     <div>
-      <div class="modal-title">Добавить классы</div>
-      <p class="modal-sub">Отметьте нужные. Серые уже есть в школе <b id="classGridSchool">—</b>.</p>
+      <div class="modal-title" id="classGridTitle">Добавить классы</div>
+      <p class="modal-sub" id="classGridSub">Отметьте нужные. Серые уже есть в школе <b id="classGridSchool">—</b>.</p>
     </div>
     <div class="class-grid" id="classGrid"></div>
     <div class="field">
-      <label for="classOther">Другие названия</label>
+      <label for="classOther" id="classOtherLabel">Другие названия</label>
       <input type="text" id="classOther" placeholder="Робототехника, 10-Ф1 — через запятую" oninput="updateClassGridButton()">
     </div>
     <div class="modal-actions">
@@ -1240,6 +1251,14 @@
     <div class="sch-row two">
       <div class="field"><label for="ckExFrom">С</label><input type="date" id="ckExFrom"></div>
       <div class="field"><label for="ckExTo">По</label><input type="date" id="ckExTo"></div>
+    </div>
+    <div class="field" id="ckExScopeField">
+      <label for="ckExScope">Для кого</label>
+      <select id="ckExScope">
+        <option value="school">Школьные классы</option>
+        <option value="kindergarten">Детские сады и группы</option>
+        <option value="">Все</option>
+      </select>
     </div>
     <div class="field" id="ckExSchoolField">
       <label for="ckExSchool">Школа</label>
@@ -1500,10 +1519,22 @@
       <div class="field"><label for="sheetHolFrom">С</label><input type="date" id="sheetHolFrom"></div>
       <div class="field"><label for="sheetHolTo">По</label><input type="date" id="sheetHolTo"></div>
     </div>
-    <div class="field">
-      <label for="sheetHolSchool">Школы</label>
-      <select id="sheetHolSchool"></select>
+    <div class="sch-row two">
+      <div class="field">
+        <label for="sheetHolScope">Для кого</label>
+        <select id="sheetHolScope">
+          <option value="school">Школьные классы</option>
+          <option value="kindergarten">Детские сады и группы</option>
+          <option value="">Все</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="sheetHolSchool">Где</label>
+        <select id="sheetHolSchool"></select>
+      </div>
     </div>
+    <p class="field-hint">Детский сад на школьные каникулы не уходит: «Школьные классы» его уроки не снимают.
+      Праздник для всех (Навруз) — «Все».</p>
     <div class="modal-actions ruled">
       <button class="btn btn-ghost" onclick="closeModal('modalSheetHoliday')">Закрыть</button>
       <button class="btn" onclick="saveSheetHoliday()">Добавить</button>

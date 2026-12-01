@@ -1875,6 +1875,11 @@ a.class-tile { text-decoration: none; }
 /* ── Раздел «Школы» ──────────────────────────────────────────── */
 
 .school-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.sc-section { display: flex; align-items: baseline; gap: 8px; margin: 28px 0 12px; font-size: 18px; line-height: 24px;
+  font-weight: 700; color: var(--text); }
+.sc-section span { font-size: 14px; font-weight: 600; color: var(--muted); }
+.menu-caption { padding: 8px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted); }
 .school-tile {
   display: flex;
   flex-direction: column;

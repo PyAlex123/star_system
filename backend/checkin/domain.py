@@ -140,10 +140,30 @@ def _covers(exception: Dict[str, Any], day: date) -> bool:
     return start is not None and end is not None and start <= day <= end
 
 
+KINDERGARTEN_LESSON_FROM = 100      # урок во втором времени уроков: 101, 102, … (db.BELLS2_FROM)
+SCOPE_SCHOOL, SCOPE_KINDERGARTEN = "school", "kindergarten"
+
+
+def is_kindergarten(school: Optional[Dict[str, Any]], cls: Optional[Dict[str, Any]], lesson_no: Any = None) -> bool:
+    """Садовский ли урок: школа — детский сад, класс — группа сада (нулевка) или урок стоит
+    во втором времени уроков школы (номер больше 100). Школьные каникулы такой урок не снимают."""
+    if (school or {}).get("kind") == "kindergarten" or (cls or {}).get("kindergarten"):
+        return True
+    return isinstance(lesson_no, int) and lesson_no > KINDERGARTEN_LESSON_FROM
+
+
+def _scope_fits(exception: Dict[str, Any], kindergarten: bool) -> bool:
+    """Каникулы «для кого»: пусто — для всех, school — только школьные классы, kindergarten — только сад."""
+    scope = exception.get("scope") or ""
+    return not scope or (scope == SCOPE_KINDERGARTEN) == kindergarten
+
+
 def _matches(exception: Dict[str, Any], entry_id: int, user_ids: Iterable[Optional[int]],
-             school_id: int) -> bool:
-    """Заданные в исключении фильтры (занятие, преподаватель, школа) совпадают все.
+             school_id: int, kindergarten: bool = False) -> bool:
+    """Заданные в исключении фильтры (занятие, преподаватель, школа, «для кого») совпадают все.
     Пустой фильтр — «любой»: праздник без школы касается всех школ."""
+    if exception.get("kind") == HOLIDAY and not _scope_fits(exception, kindergarten):
+        return False
     if exception.get("entry_id") is not None and exception["entry_id"] != entry_id:
         return False
     if exception.get("school_id") is not None and exception["school_id"] != school_id:
@@ -154,7 +174,7 @@ def _matches(exception: Dict[str, Any], entry_id: int, user_ids: Iterable[Option
 
 
 def cancelled_by_calendar(entry: Dict[str, Any], day: date, school_id: int,
-                          exceptions: Iterable[Dict[str, Any]]) -> bool:
+                          exceptions: Iterable[Dict[str, Any]], kindergarten: bool = False) -> bool:
     """Снят ли урок занятия в этот день праздником или отменой — по тем же правилам, что и в сверке
     (_expected_one): отмена касается и исходного преподавателя, и заменяющего. Замена урок не снимает.
     Для плана занятий (stats.plan_status): там не важно, отмечается ли преподаватель в боте."""
@@ -165,8 +185,8 @@ def cancelled_by_calendar(entry: Dict[str, Any], day: date, school_id: int,
                    and _matches(e, entry.get("id"), [original], school_id)]
     if substitutes:
         teacher = substitutes[-1]["substitute_user_id"]
-    return any(e.get("kind") in (HOLIDAY, CANCEL) and _matches(e, entry.get("id"), [original, teacher], school_id)
-               for e in rules)
+    return any(e.get("kind") in (HOLIDAY, CANCEL)
+               and _matches(e, entry.get("id"), [original, teacher], school_id, kindergarten) for e in rules)
 
 
 def _valid_clock(value: Any) -> bool:
@@ -318,9 +338,11 @@ def _expected_one(entry: Dict[str, Any], day: date, cls: Dict[str, Any], school:
     if not require_tracked and teacher.get("role") == "superadmin":
         return None                               # часы без отметок — только учителям, не администратору
 
-    # Отмена сильнее замены: заболевший заменяющий отменяет и урок, который он заменял
+    # Отмена сильнее замены: заболевший заменяющий отменяет и урок, который он заменял.
+    # Каникулы «для школьных классов» не снимают садовские уроки, и наоборот
+    garden = is_kindergarten(school, cls, entry.get("lesson"))
     cancels = [e for e in today_rules if e.get("kind") in (HOLIDAY, CANCEL)
-               and _matches(e, entry["id"], [original, teacher_id], school["id"])]
+               and _matches(e, entry["id"], [original, teacher_id], school["id"], garden)]
     cancelled = bool(cancels)
     if cancelled:
         note = cancels[-1].get("reason") or ""

@@ -22,7 +22,9 @@ function schoolCounts(id) {
 
 function countsLine(id) {
   const n = schoolCounts(id);
-  return `${n.classes} ${plural(n.classes, "класс", "класса", "классов")} · ${n.students} ${kids(n.students)} · `
+  const groups = isKindergarten(schoolById(id))
+    ? `${n.classes} ${plural(n.classes, "группа", "группы", "групп")}` : `${n.classes} ${plural(n.classes, "класс", "класса", "классов")}`;
+  return `${groups} · ${n.students} ${kids(n.students)} · `
     + `${n.staff} ${plural(n.staff, "сотрудник", "сотрудника", "сотрудников")}`;
 }
 
@@ -48,7 +50,7 @@ function renderSchoolsPage() {
   $("schoolsHome").hidden = Boolean(school);
   $("schoolCard").hidden = !school;
   if (school) return renderSchoolCard(school);
-  $("schoolTiles").innerHTML = state.schools.map((s) => {
+  const tile = (s) => {
     const directors = schoolStaff(s.id).filter((u) => postsOf(u, s.id).includes("director")).map((u) => u.name);
     return `
       <button type="button" class="school-tile" onclick="openSchoolCard(${s.id})" aria-label="${escapeHtml(s.name)}: открыть школу">
@@ -62,8 +64,16 @@ function renderSchoolsPage() {
           ${s.rewards === false ? `<span class="st-flag off">${icon("star-line", "ic ic-xs")}Без системы наград</span>` : ""}
         </span>
       </button>`;
-  }).join("") + `
-    <button type="button" class="school-tile add" onclick="openSchool()">${icon("plus")}<span>Добавить школу</span></button>`;
+  };
+  // Детские сады — отдельным разделом: уроки по 30 минут, на школьные каникулы не уходят
+  const gardens = state.schools.filter(isKindergarten);
+  const schools = state.schools.filter((s) => !isKindergarten(s));
+  $("schoolTiles").innerHTML = `
+    <div class="school-grid">${schools.map(tile).join("")}
+      <button type="button" class="school-tile add" onclick="openSchool()">${icon("plus")}<span>Добавить школу</span></button></div>
+    <h2 class="sc-section">Детские сады <span>${gardens.length ? fmt(gardens.length) : ""}</span></h2>
+    <div class="school-grid">${gardens.map(tile).join("")}
+      <button type="button" class="school-tile add" onclick="openSchool(null, 'kindergarten')">${icon("plus")}<span>Добавить детский сад</span></button></div>`;
 }
 
 function staffRows(users, schoolId) {
@@ -104,10 +114,10 @@ function renderSchoolCard(school) {
           ${icon("arrow-left", "ic ic-sm")}<span>Все школы</span></button>
         <div class="j-title-text">
           <h1 class="page-title" title="${escapeHtml(school.name)}">${escapeHtml(school.name)}</h1>
-          <p class="page-sub">${countsLine(school.id)}</p>
+          <p class="page-sub">${isKindergarten(school) ? "Детский сад · " : ""}${countsLine(school.id)}</p>
         </div>
       </div>
-      <button class="btn btn-ghost" onclick="openSchool(${school.id})">${icon("pencil", "ic ic-sm")}Переименовать</button>
+      <button class="btn btn-ghost" onclick="openSchool(${school.id})">${icon("pencil", "ic ic-sm")}Название и вид</button>
     </div>
     <div class="sc-grid">
       <section class="card sc-staff" aria-labelledby="scStaffTitle">

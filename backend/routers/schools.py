@@ -29,9 +29,12 @@ def add_school(item: schemas.SchoolCreate):
     def _apply(database: Dict[str, Any]):
         if any(s["name"].strip().lower() == name.lower() for s in database["schools"]):
             raise bad_request("Такая школа уже есть")
+        garden = item.kind == "kindergarten"
+        # Детский сад: занятия по 30 минут с 09:30 без перемен, без системы наград (её можно включить)
         school = {"id": db.next_counted_id(database, "schools"), "name": name, "theme": themes.DEFAULT_THEME,
-                  "bells": db.default_bells(), "bells2": None, "days": db.SCHOOL_DAYS[0], **db.SCHOOL_CHECKIN_DEFAULTS,
-                  **db.SCHOOL_REWARDS_DEFAULTS}
+                  "kind": item.kind, "bells": db.kindergarten_bells() if garden else db.default_bells(),
+                  "bells2": None, "days": db.SCHOOL_DAYS[0], **db.SCHOOL_CHECKIN_DEFAULTS,
+                  **db.SCHOOL_REWARDS_DEFAULTS, **({"rewards": False} if garden else {})}
         database["schools"].append(school)
         return school
 
@@ -40,11 +43,17 @@ def add_school(item: schemas.SchoolCreate):
 
 @router.patch("/schools/{school_id}", dependencies=[Depends(require_superadmin)])
 def rename_school(school_id: int, item: schemas.SchoolUpdate):
-    name = clean_name(item.name, "Введите название школы")
+    """Название и вид: школа или детский сад (время уроков и награды при смене вида не трогаются)."""
+    name = clean_name(item.name, "Введите название школы") if item.name is not None else None
 
     def _apply(database: Dict[str, Any]):
         school = school_or_404(database, school_id)
-        school["name"] = name
+        if name is not None:
+            if any(s["id"] != school_id and s["name"].strip().lower() == name.lower() for s in database["schools"]):
+                raise bad_request("Такая школа уже есть")
+            school["name"] = name
+        if item.kind is not None:
+            school["kind"] = item.kind
         return school
 
     return {"ok": True, "school": db.transaction(_apply)}
@@ -205,6 +214,8 @@ def update_class(class_id: int, item: schemas.ClassUpdate,
             cls["head_name"] = " ".join(item.head_name.split())
         if head_phone is not None:
             cls["head_phone"] = head_phone
+        if item.kindergarten is not None:
+            cls["kindergarten"] = item.kindergarten
 
         if item.school_id is not None:
             school_or_404(database, item.school_id, user, need=TEACH)

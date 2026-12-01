@@ -19,7 +19,7 @@ def tags_of(weekday=1, lesson=1):
 def test_migration_adds_tags(teacher):
     state = teacher.get("/api/state").json()
     assert [t["name"] for t in state["lesson_tags"]] == ["Инф гос", "Инф кружок", "Робототехника"]
-    assert load_db()["version"] == db.DB_VERSION == 17
+    assert load_db()["version"] == db.DB_VERSION == 18
 
 
 def test_tag_is_common_for_the_whole_lesson(teacher):

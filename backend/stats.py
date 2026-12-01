@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional
 
 from . import db
-from .checkin.domain import cancelled_by_calendar, entry_active_on, entry_bounds
+from .checkin.domain import cancelled_by_calendar, entry_active_on, entry_bounds, is_kindergarten
 
 TOP_SIZE = 5
 IDLE_LESSONS = 3          # столько уроков подряд без звёзд — «давно без звёзд»
@@ -289,6 +289,7 @@ def scheduled_by_day(database: Dict[str, Any], class_id: int, start: date, end: 
     if not cls:
         return {}
     calendar = list(exceptions)
+    school = db.find_school(database, cls["school_id"])
     result: Dict[date, int] = {}
     # Урок вдвоём — один урок класса; снят, только если сняли его у всех учителей
     for group in db.class_lessons(e for e in database.get("schedule", []) if e.get("class_id") == class_id):
@@ -301,7 +302,8 @@ def scheduled_by_day(database: Dict[str, Any], class_id: int, start: date, end: 
         last = min(end, valid_to) if valid_to else end
         day = first + timedelta(days=(weekday - first.isoweekday()) % 7)
         while day <= last:
-            if not all(cancelled_by_calendar(e, day, cls["school_id"], calendar) for e in group):
+            if not all(cancelled_by_calendar(e, day, cls["school_id"], calendar,
+                                             is_kindergarten(school, cls, e.get("lesson"))) for e in group):
                 result[day] = result.get(day, 0) + 1
             day += timedelta(weeks=1)
     return result

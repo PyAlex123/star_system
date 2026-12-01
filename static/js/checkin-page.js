@@ -15,7 +15,7 @@ const CK_MONTHS = ["январь", "февраль", "март", "апрель",
                    "сентябрь", "октябрь", "ноябрь", "декабрь"];
 const CK_KIND_NAMES = { holiday: "Праздник", cancel: "Отмена", substitute: "Замена" };
 const CK_KIND_HINTS = {
-  holiday: "Уроков в эти дни нет — во всех школах или в одной. Часы за них не считаются.",
+  holiday: "Уроков в эти дни нет — во всех школах или в одной. Часы за них не считаются. Детский сад на школьные каникулы не уходит.",
   cancel: "Отменить занятие, все уроки преподавателя (болеет) или уроки одной школы. Выберите хотя бы что-то одно.",
   substitute: "Уроки ведёт другой преподаватель: отметится и получит часы он. Выберите, кого заменяют, и кто заменяет.",
 };
@@ -674,6 +674,7 @@ async function checkinTeachers() {
 function exceptionScope(item) {
   const parts = [];
   parts.push(item.school ? `школа «${item.school}»` : item.kind === "holiday" ? "все школы" : "");
+  if (item.kind === "holiday") parts.push({ school: "школьные классы", kindergarten: "детские сады и группы" }[item.scope] || "для всех");
   if (item.teacher) parts.push(item.kind === "substitute" ? `заменяют: ${item.teacher}` : `преподаватель: ${item.teacher}`);
   if (item.entry) parts.push(`занятие: ${item.entry}`);
   if (item.substitute) parts.push(`заменяет: ${item.substitute}`);
@@ -722,6 +723,7 @@ async function openCheckinException() {
   $("ckExReason").value = "";
   $("ckExSchool").innerHTML = `<option value="">Все школы</option>` +
     state.schools.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("");
+  $("ckExScope").value = "school";
   const tracked = ckTeachers.filter((u) => u.checkin_tracked);
   $("ckExTeacher").innerHTML = `<option value="">Любой</option>` +
     tracked.map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("");
@@ -736,6 +738,7 @@ function pickCheckinExKind(kind) {
   document.querySelectorAll("#ckExKind button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.kind === kind)));
   $("ckExHint").textContent = CK_KIND_HINTS[kind];
   $("ckExTeacherField").hidden = kind === "holiday";
+  $("ckExScopeField").hidden = kind !== "holiday";
   $("ckExEntryField").hidden = kind === "holiday";
   $("ckExSubField").hidden = kind !== "substitute";
   $("ckExTeacherLabel").textContent = kind === "substitute" ? "Кого заменяют" : "Преподаватель";
@@ -761,6 +764,7 @@ async function saveCheckinException() {
   const body = {
     kind: ckExKind, date_from: $("ckExFrom").value, date_to: $("ckExTo").value || null,
     school_id: num("ckExSchool"), reason: $("ckExReason").value.trim(),
+    scope: ckExKind === "holiday" ? $("ckExScope").value : "",
     user_id: ckExKind === "holiday" ? null : num("ckExTeacher"),
     entry_id: ckExKind === "holiday" ? null : num("ckExEntry"),
     substitute_user_id: ckExKind === "substitute" ? num("ckExSub") : null,
