@@ -2532,7 +2532,7 @@ async function dropUserPhoto(id) {
   try {
     await api(`/api/users/${id}/photo`, { method: "DELETE" });
     await loadState();
-    openUser(id);
+    if (userView !== id) openUser(id);           // на странице сотрудника она перерисуется сама
     toast("Фото сотрудника убрано", "success");
   } catch (error) {
     toast(error.message, "error");
@@ -2597,6 +2597,17 @@ function schoolTags(user) {
 }
 
 function renderUsers() {
+  const person = userView ? staffUser() : null;
+  if (userView && !person) userView = null;
+  if ($("usersHome")) {
+    $("usersHome").hidden = Boolean(person);
+    $("staffPage").hidden = !person;
+    $("page-users").classList.toggle("narrow", !person);
+  }
+  if (person) {
+    if (currentPage() === "users") renderStaffPage();     // страница сотрудника — static/js/staff.js
+    return;
+  }
   const rank = (u) => u.role === "superadmin" ? 0
     : Object.values(u.posts || {}).flat().some((p) => ADMIN_POSTS.includes(p)) ? 1 : 2;
   const users = (state.users || []).slice()
@@ -2608,14 +2619,14 @@ function renderUsers() {
     const roleTag = admin ? `<span class="tag tag-star">администратор</span>` : postTags(user) || `<span class="muted">—</span>`;
     const badges = checkinBadges(user);
     return `
-      <div class="user-row">
-        <span class="n">${staffAvatar(user)}<span class="n-text"><span>${escapeHtml(user.name)}${self ? ` <span class="muted">(вы)</span>` : ""}</span>${badges ? `<span class="user-sub">${badges}</span>` : ""}<span class="user-now" data-user="${user.id}" hidden></span></span></span>
+      <div class="user-row" onclick="if (!event.target.closest('button, a, input')) openStaffPage(${user.id})">
+        <span class="n">${staffAvatar(user)}<span class="n-text"><span><button type="button" class="link user-open" onclick="openStaffPage(${user.id})">${escapeHtml(user.name)}</button>${self ? ` <span class="muted">(вы)</span>` : ""}</span>${badges ? `<span class="user-sub">${badges}</span>` : ""}<span class="user-now" data-user="${user.id}" hidden></span></span></span>
         <span class="login-cell"><span class="code-chip" title="${escapeHtml(user.login)}">${escapeHtml(user.login)}</span>${phoneLink(user.phone, "user-phone")}</span>
         <span>${staffPassword(user)}</span>
         <span class="tag-row">${roleTag}</span>
         <span class="tag-row">${schools}</span>
         <span class="acts">
-          <button class="icon-btn boxed" title="${admin ? "Имя и отметки" : "Имя, должности в школах и отметки"}" aria-label="Изменить" onclick="openUser(${user.id})">${icon("pencil", "ic ic-sm")}</button>
+          <button class="icon-btn boxed" title="Страница сотрудника: настройки, работа, отметки" aria-label="Открыть" onclick="openStaffPage(${user.id})">${icon("pencil", "ic ic-sm")}</button>
           ${self ? "" : `<button class="icon-btn boxed" title="Выдать новый пароль" aria-label="Новый пароль" onclick="resetUserPassword(${user.id})">${icon("key", "ic ic-sm")}</button>`}
           ${self ? "" : `<button class="icon-btn boxed danger" title="Удалить" aria-label="Удалить" onclick="removeUser(${user.id})">${icon("trash", "ic ic-sm")}</button>`}
         </span>
@@ -2629,9 +2640,13 @@ function renderUsers() {
 
 /* Окно сотрудника: должности по школам — в каждой строке школы переключатели. */
 let userPosts = {};          // { "<id школы>": Set(должности) } — черновик окна
+let userPostsAt = "modal";   // где редактор: "modal" — окно «Новый сотрудник», "page" — страница сотрудника
 
 function renderUserPosts() {
-  $("userPosts").innerHTML = state.schools.map((s) => {
+  const onPage = userPostsAt === "page";
+  const host = $(onPage ? "staffPosts" : "userPosts");
+  if (!host) return;
+  host.innerHTML = state.schools.map((s) => {
     const mine = userPosts[String(s.id)] || new Set();
     return `
       <div class="post-row">
@@ -2643,9 +2658,10 @@ function renderUserPosts() {
       </div>`;
   }).join("") || `<span class="muted">Сначала добавьте школу</span>`;
   // Отметки в боте — у тех, кто ведёт уроки
-  const target = (state.users || []).find((u) => u.id === userTarget);
+  const target = (state.users || []).find((u) => u.id === (onPage ? userView : userTarget));
   const teaches = Object.values(userPosts).some((set) => set.has("teacher"));
-  $("userCheckinField").hidden = target?.role !== "superadmin" && !teaches;
+  const field = $(onPage ? "staffCheckinField" : "userCheckinField");
+  if (field) field.hidden = target?.role !== "superadmin" && !teaches;
 }
 
 function toggleUserPost(school, post) {
@@ -2665,6 +2681,7 @@ function postsPayload() {
 /** preset — для «Новый сотрудник» из раздела «Школы»: { school, post }. */
 function openUser(id = null, preset = null) {
   userTarget = id;
+  userPostsAt = "modal";
   const user = id ? (state.users || []).find((u) => u.id === id) : null;
   const admin = user?.role === "superadmin";
   $("userModalTitle").textContent = !user ? "Новый сотрудник" : admin ? "Администратор" : user.name;
@@ -2766,6 +2783,7 @@ function removeUser(id) {
     "Войти под этим логином больше не получится. Классы, ученики и расписание останутся.",
     async () => {
       await api(`/api/users/${id}`, { method: "DELETE" });
+      if (userView === id) { userView = null; setRoute(true); }
       await loadState();
       toast("Сотрудник удалён", "success");
     }, "Удалить");
@@ -2800,6 +2818,7 @@ function currentPage() { return document.querySelector(".page.active")?.id.repla
 function switchPage(name) {
   if (name === "journal" && currentPage() === "journal" && journalView === "class") { closeMenus(); return goJournalHome(); }
   if (name === "schools") schoolView = null;          // из меню — список школ
+  if (name === "users") userView = null;              // из меню — список сотрудников
   showPage(name);
   setRoute();
 }
@@ -2823,7 +2842,7 @@ function showPage(name) {
   if (name === "journal") renderJournal();
   if (name === "cards") renderCardsPage();
   if (name === "schools") renderSchoolsPage();
-  if (name === "users") loadPresence();
+  if (name === "users") { renderUsers(); loadPresence(); if (userView) loadStaffPage(); }
   if (name === "overview") { renderOverview(); loadOverview(); }
   if (name === "me") loadCabinet();
   if (name === "stats") loadStats();
@@ -2837,11 +2856,12 @@ function showPage(name) {
 }
 
 /* Адрес помнит место: #schedule, #journal, #journal/12 (класс), #journal/12+13 (общий урок),
-   #schools/3 (карточка школы).
+   #schools/3 (карточка школы), #users/5 (страница сотрудника).
    После обновления страницы открывается то же самое, «Назад» в браузере работает. */
 function routeHash() {
   const page = currentPage();
   if (page === "schools") return schoolView ? `#schools/${schoolView}` : "#schools";
+  if (page === "users") return userView ? `#users/${userView}` : "#users";
   if (page === "schedule") return scheduleView === "plan" ? "#schedule/plan" : "#schedule";
   if (page !== "journal") return `#${page}`;
   return journalView === "class" ? `#journal/${(jointClasses || [activeClass]).join("+")}` : "#journal";
@@ -2863,6 +2883,11 @@ function applyRoute() {
     if (schoolView) loadCheckinRules();
   }
   if (page === "schedule") scheduleView = arg === "plan" ? "plan" : "table";
+  if (page === "users") {
+    const id = Number(arg);
+    const next = arg && staffUser(id) ? id : null;
+    if (next !== userView) { userView = next; staffMonth = null; staffData = null; }
+  }
   if (page === "journal") {
     const known = sortedClasses(activeSchool).map((c) => c.id);
     const wanted = String(arg || "").split("+").map(Number);

@@ -104,6 +104,8 @@ def update_user(user_id: int, item: schemas.UserUpdate, me: Dict[str, Any] = Dep
             user["name"] = clean_name(item.name, "Введите имя учителя")
         if phone is not None:
             user["phone"] = phone
+        if item.note is not None:
+            user["note"] = item.note.strip()
         if item.role is not None and item.role != user.get("role") and db.is_superadmin(user):
             raise bad_request("Роль администратора не меняется")
         if not db.is_superadmin(user) and (item.posts is not None or item.school_ids is not None
@@ -181,8 +183,8 @@ def unbind_telegram(user_id: int, me: Dict[str, Any] = Depends(require_superadmi
 
 
 @router.post("/{user_id}/password")
-def reset_user_password(user_id: int, item: schemas.PasswordReset):
-    """Новый пароль учителю. Все его входы завершаются."""
+def reset_user_password(user_id: int, item: schemas.PasswordReset, me: Dict[str, Any] = Depends(require_superadmin)):
+    """Новый пароль учителю. Все его входы завершаются. В истории — только сам факт, без пароля."""
     password = _password(item.password)
 
     def _apply(database: Dict[str, Any]):
@@ -193,11 +195,12 @@ def reset_user_password(user_id: int, item: schemas.PasswordReset):
         return None
 
     db.transaction(_apply)
+    checkin.audit_staff_event(me, user_id, "password")
     return {"ok": True, "password": password}
 
 
 @router.delete("/{user_id}/photo")
-def drop_user_photo(user_id: int):
+def drop_user_photo(user_id: int, me: Dict[str, Any] = Depends(require_superadmin)):
     """Убрать фото сотрудника (например, неподходящее) — снова инициалы."""
     removed: Dict[str, Any] = {}
 
@@ -209,6 +212,7 @@ def drop_user_photo(user_id: int):
 
     user = db.transaction(_apply)
     images.drop_upload(removed.get("url"))
+    checkin.audit_staff_event(me, user_id, "photo")
     return {"ok": True, "user": db.public_user(user, with_password=True)}
 
 

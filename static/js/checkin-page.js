@@ -85,6 +85,7 @@ const CK_FIELD_NAMES = {
   close_photo_enabled: "фото кабинета", close_photo_before_min: "фото кабинета — до конца урока, мин",
   close_photo_deadline_min: "фото кабинета — ждать, мин",
   notify_teacher_late: "напоминать преподавателю",
+  name: "имя", phone: "телефон", posts: "должности", note: "заметка",
 };
 const CK_STATUS_NAMES = {
   planned: "впереди", checked_in: "отметился", late: "опоздал", no_checkin: "нет отметки",
@@ -97,6 +98,7 @@ const CK_WHAT = {
   "settings:update": "изменил настройки", "settings:report_chat": "подключил группу «Отметки»",
   "school:location": "задал место школы", "user:update": "изменил сотрудника", "user:invite": "выдал приглашение", "user:new_code": "выдал новый код",
   "user:unbind_telegram": "отвязал Telegram", "user:telegram_bound": "привязал Telegram",
+  "user:password": "выдал новый пароль", "user:photo": "убрал фото сотрудника",
 };
 
 function ckValue(field, value) {
@@ -105,6 +107,12 @@ function ckValue(field, value) {
   if (typeof value === "boolean") return value ? "да" : "нет";
   if (field === "hours_override") return `${ckHours(value)} ч`;
   if (field === "hourly_rate") return `${fmt(value)} сум/ч`;
+  if (field === "posts") {
+    const parts = Object.entries(value || {}).filter(([, list]) => list && list.length).map(([id, list]) =>
+      `${(typeof schoolById === "function" && schoolById(Number(id))?.name) || "школа"}: ${list.map((p) => (typeof POSTS_SHORT !== "undefined" && POSTS_SHORT[p]) || p).join(", ")}`);
+    return parts.join("; ") || "—";
+  }
+  if (field === "note") return String(value).length > 80 ? `«${String(value).slice(0, 80)}…»` : `«${value}»`;
   return String(value);
 }
 
@@ -218,19 +226,24 @@ function ckPhotoMissing(img) {
   if (link) link.outerHTML = `<span class="ck-cab-photo empty">Фото сейчас недоступно</span>`;
 }
 
-function lessonRow(lesson, { pick = false, inGroup = false } = {}) {
+/** person — строка на странице сотрудника: имя не повторяем, вместо него класс и школа. Урок по расписанию
+ *  (без номера в «Отметках») — не кнопка: открывать нечего. */
+function lessonRow(lesson, { pick = false, inGroup = false, person = false } = {}) {
   const who = `${escapeHtml(lesson.teacher)}${lesson.original_teacher ? ` <span class="muted">за ${escapeHtml(lesson.original_teacher)}</span>` : ""}`;
   const where = [lesson.school, lesson.class, lesson.room ? `каб. ${lesson.room}` : ""].filter(Boolean).map(escapeHtml).join(" · ");
   const day = pick ? `<span class="ck-date">${escapeHtml(formatDay(lesson.date, { year: false }))}</span>` : "";
   // В раскрытой строке учителя имя и школа уже есть — у урока только класс и кабинет
   const whoLine = inGroup
     ? `<b>${escapeHtml(lesson.class)}</b>${lesson.room ? `<small>каб. ${escapeHtml(lesson.room)}</small>` : ""}`
-    : `<b>${who}</b><small>${where}</small>`;
+    : person
+      ? `<b>${escapeHtml(lesson.class)}</b><small>${[lesson.school, lesson.room ? `каб. ${lesson.room}` : ""].filter(Boolean).map(escapeHtml).join(" · ")}${lesson.original_teacher ? ` · замена за ${escapeHtml(lesson.original_teacher)}` : ""}</small>`
+      : `<b>${who}</b><small>${where}</small>`;
   const inner = `
     <span class="ck-time"><span>${lesson.start}–${lesson.end}</span>${day}</span>
     <span class="ck-who">${whoLine}</span>
     <span class="ck-meta">${lessonMeta(lesson, { inGroup })}</span>
     <span class="ck-chip ${lesson.state}">${escapeHtml(ckStateLabel(lesson.state))}</span>`;
+  if (!pick && !lesson.id) return `<div class="ck-row ${lesson.state === "cancelled" ? "is-cancelled" : ""}">${inner}</div>`;
   if (!pick) {
     return `<button type="button" class="ck-row ${lesson.state === "cancelled" ? "is-cancelled" : ""}"
       onclick="openCheckinLesson(${lesson.id})">${inner}</button>`;
@@ -322,7 +335,7 @@ function readinessHtml() {
   }
   for (const user of ready.tracked_without_telegram) {
     items.push(`<li><span>${escapeHtml(user.name)} отмечается, но Telegram не привязан — выдайте карточку сотрудника с QR.</span>
-      ${isAdmin() ? `<button class="btn btn-ghost btn-sm" onclick="switchPage('users'); openUser(${user.id})">Сотрудник</button>` : ""}</li>`);
+      ${isAdmin() ? `<button class="btn btn-ghost btn-sm" onclick="openStaffPage(${user.id})">Сотрудник</button>` : ""}</li>`);
   }
   for (const user of ready.tracked_without_lessons || []) {
     items.push(`<li><span>${escapeHtml(user.name)} отмечается, но в расписании нет его занятий.</span>
@@ -499,8 +512,8 @@ async function renderCheckinFeed() {
     ${list}`;
 }
 
-function buildFeedMap(box) {
-  const item = ckFeed.find((i) => i.kind !== "closing" && String(i.id) === box.dataset.map);
+function buildFeedMap(box, items = ckFeed) {
+  const item = items.find((i) => i.kind !== "closing" && String(i.id) === box.dataset.map);
   if (!item) return;
   checkinMap(box, { school: item.school, point: { lat: item.lat, lon: item.lon, accuracy: item.accuracy_m }, geo: item.geo })
     .catch((error) => { box.innerHTML = `<p class="loc-nomap">${escapeHtml(error.message)}</p>`; });

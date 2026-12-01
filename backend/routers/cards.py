@@ -447,7 +447,8 @@ def staff_card(user_id: int, request: Request):
     user = db.find_user(db.load_db(), user_id)
     if not user:
         raise HTTPException(404, "Пользователь не найден")
-    return _staff_page(request, [user], None, f"Карточка сотрудника: {user.get('name', '')}", "#users", "К сотрудникам")
+    return _staff_page(request, [user], None, f"Карточка сотрудника: {user.get('name', '')}", f"#users/{user_id}",
+                       "К сотруднику")
 
 
 @router.get("/cards/school/{school_id}/staff", response_class=HTMLResponse,

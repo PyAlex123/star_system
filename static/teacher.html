@@ -543,6 +543,7 @@
 
 <!-- ── Сотрудники (только администратор) ───────────────────── -->
 <main class="page narrow" id="page-users">
+  <div id="usersHome">
   <div class="page-head">
     <div>
       <h1 class="page-title">Сотрудники</h1>
@@ -555,6 +556,9 @@
   </div>
   <div class="users-now" id="usersNow"></div>
   <div class="card users" id="userList"></div>
+  </div>
+  <!-- Страница сотрудника (#users/<id>) — static/js/staff.js -->
+  <div id="staffPage" hidden></div>
 </main>
 
 <main class="page" id="page-me">
@@ -1677,6 +1681,7 @@
 <script src="{{BASE}}/static/js/checkin-page.js"></script>
 <script src="{{BASE}}/static/js/schools.js"></script>
 <script src="{{BASE}}/static/js/cabinet.js"></script>
+<script src="{{BASE}}/static/js/staff.js"></script>
 <script src="{{BASE}}/static/js/overview.js"></script>
 <script src="{{BASE}}/static/js/home.js"></script>
 <script src="{{BASE}}/static/js/desk.js"></script>

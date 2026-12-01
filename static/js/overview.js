@@ -274,7 +274,7 @@ function renderOverviewNow() {
     return `
       <div class="ov-row">
         ${staffAvatar(item.user)}
-        <span class="ov-who"><b>${escapeHtml(item.user.name)}</b><small>${ovHoursLine(item.row)}</small></span>
+        <span class="ov-who"><button type="button" class="link" onclick="openStaffPage(${item.user.id})">${escapeHtml(item.user.name)}</button><small>${ovHoursLine(item.row)}</small></span>
         <span class="ov-where">${ovWhere(lesson)}</span>
         <span class="ov-mark">${ovMarkChip(item)}</span>
         <span class="ov-end"><span>до&nbsp;${escapeHtml(lesson.end)}</span><b class="ov-left" data-end="${escapeHtml(lesson.end)}"></b></span>
@@ -398,7 +398,7 @@ function renderOverviewSheet() {
     const subs = row.subs ? `
       <tr class="ov-s sub"><th class="ov-name" scope="row">замена</th>${ovCells(row.subs.cells, sheet.days)}<td class="ov-week"></td>${ovTotalCell(row.subs.total, false)}</tr>` : "";
     return `
-      <tr class="ov-t"><th class="ov-name" scope="row"><b>${escapeHtml(row.name)}</b>${note ? `<small>${escapeHtml(note)}</small>` : ""}</th>
+      <tr class="ov-t"><th class="ov-name" scope="row"><b><button type="button" class="link ov-person" onclick="openStaffPage(${row.user_id})">${escapeHtml(row.name)}</button></b>${note ? `<small>${escapeHtml(note)}</small>` : ""}</th>
         ${ovCells(row.cells, sheet.days, row.user_id, row.schools.map((s) => s.school_id))}${ovWeekCell(ovWeekHours(month, row.user_id), true)}${ovTotalCell(row.total, true)}</tr>${subRows}${subs}`;
   }).join("");
   host.innerHTML = `

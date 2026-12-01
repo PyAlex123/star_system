@@ -163,6 +163,13 @@ def teachers():
     return {"teachers": service.teachers()}
 
 
+@router.get("/staff/{user_id}")
+def staff_page(user_id: int, month: Optional[str] = None):
+    """Страница сотрудника: работа за месяц, уроки, отметки и кругляшки, история правок."""
+    year, number = _month(month)
+    return _call(service.staff_page, user_id, year, number)
+
+
 @router.get("/schools/{school_id}/points")
 def school_points(school_id: int):
     """Откуда преподаватели отмечались в школе за 30 дней — точками в окне «Место на карте»."""

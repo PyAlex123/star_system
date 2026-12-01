@@ -75,9 +75,10 @@ def test_rate_and_tracking_with_history(teacher):
     assert teacher.patch("/api/users/2", json={"name": "Учитель Иванова"}).json()["user"]["checkin_tracked"] is True
     with store.tx() as conn:
         rows = store.rows(conn.execute("SELECT * FROM audit_log WHERE entity = 'user' ORDER BY id"))
-    assert [(store.loads(r["before"])["hourly_rate"], store.loads(r["after"])["hourly_rate"]) for r in rows] == \
-        [(None, 90000), (90000, None)]
-    assert len(rows) == 2, "переименование без полей отметок в историю отметок не пишется"
+    changes = [(store.loads(r["before"]), store.loads(r["after"])) for r in rows]
+    assert changes[0] == ({"hourly_rate": None, "checkin_tracked": False}, {"hourly_rate": 90000, "checkin_tracked": True})
+    assert changes[1] == ({"hourly_rate": 90000}, {"hourly_rate": None}), "в записи — только изменившиеся поля"
+    assert changes[2][1] == {"name": "Учитель Иванова"} and len(rows) == 3, "имя — тоже в историю (страница сотрудника)"
 
 
 def test_staff_code_new_code_and_unbind(teacher):

@@ -1130,15 +1130,28 @@ def feed(day: date, now: Optional[datetime] = None) -> Dict[str, Any]:
     школа с точкой и расстояние до неё."""
     now = now or clock.now_utc()
     database = db.load_db()
+    start = clock.at(day, "00:00")
+    with store.tx() as conn:
+        checkin_rows = store.rows(conn.execute(
+            "SELECT * FROM checkins WHERE created_at >= ? AND created_at < ? ORDER BY created_at, id",
+            (clock.iso(start), clock.iso(start + timedelta(days=1)))))
+        closing_rows = store.rows(conn.execute(
+            "SELECT c.*, l.ends_at, l.school_name FROM closings c JOIN planned_lessons l ON l.id = c.lesson_id "
+            "WHERE c.date = ? ORDER BY c.id", (day.isoformat(),)))
+        items = _feed_items(conn, checkin_rows, closing_rows, database, now)
+    return {"date": day.isoformat(), "today": clock.today(now).isoformat(), "items": items}
+
+
+def _feed_items(conn, checkin_rows: List[Dict[str, Any]], closing_rows: List[Dict[str, Any]],
+                database: Dict[str, Any], now: datetime) -> List[Dict[str, Any]]:
+    """Карточки ленты: отметки (точка, школа, расстояние, уроки, кругляшок) и фото кабинета — по времени.
+    Для ленты дня и страницы сотрудника."""
     names = {u["id"]: u.get("name", "") for u in database.get("users", [])}
     schools = {s["id"]: s for s in database.get("schools", [])}
     with_point = [s for s in schools.values() if d.has_coords(s)]
-    start = clock.at(day, "00:00")
-    with store.tx() as conn:
-        rows = store.rows(conn.execute(
-            "SELECT * FROM checkins WHERE created_at >= ? AND created_at < ? ORDER BY created_at, id",
-            (clock.iso(start), clock.iso(start + timedelta(days=1)))))
-        items = []
+    items = []
+    if True:
+        rows = checkin_rows
         for row in rows:
             school = schools.get(row.get("school_id"))
             nearest = None
@@ -1148,7 +1161,7 @@ def feed(day: date, now: Optional[datetime] = None) -> Dict[str, Any]:
                 nearest = {"id": near["id"], "name": near.get("name", ""), "distance_m": int(round(distance))}
             lessons = _present_many(conn, _checkin_lessons(conn, row), database, now)
             items.append({
-                "kind": "checkin",
+                "kind": "checkin", "date": clock.today(clock.parse(row["created_at"])).isoformat(),
                 "id": row["id"], "user_id": row["user_id"], "teacher": names.get(row["user_id"], ""),
                 "at": clock.hhmm(clock.parse(row["created_at"])), "created_at": row["created_at"],
                 "status": row["status"], "status_label": FEED_STATUS.get(row["status"], row["status"]),
@@ -1163,18 +1176,17 @@ def feed(day: date, now: Optional[datetime] = None) -> Dict[str, Any]:
                                                "late_minutes")} for l in lessons],
             })
         # Фото кабинета после уроков — в ленту по времени: пришло — когда, нет — когда вышел срок
-        for row in store.rows(conn.execute(
-                "SELECT c.*, l.ends_at, l.school_name FROM closings c JOIN planned_lessons l ON l.id = c.lesson_id "
-                "WHERE c.date = ? ORDER BY c.id", (day.isoformat(),))):
+        for row in closing_rows:
             view = _closing_view(row)
             moment = row.get("received_at") or (row["deadline_at"] if row["status"] == "missed" else row["requested_at"])
             school = schools.get(row["school_id"]) or {}
-            items.append(dict(view, kind="closing", user_id=row["user_id"], teacher=names.get(row["user_id"], ""),
+            items.append(dict(view, kind="closing", date=row["date"], user_id=row["user_id"],
+                              teacher=names.get(row["user_id"], ""),
                               at=clock.hhmm(clock.parse(moment)), created_at=moment,
                               school={"id": row["school_id"], "name": school.get("name") or row.get("school_name", "")},
                               until=clock.hhmm(clock.parse(row["ends_at"]))))
     items.sort(key=lambda item: clock.parse(item["created_at"]))
-    return {"date": day.isoformat(), "today": clock.today(now).isoformat(), "items": items}
+    return items
 
 
 def checkin_video(checkin_id: int) -> str:
@@ -1188,18 +1200,25 @@ def checkin_video(checkin_id: int) -> str:
     return row[0]
 
 
-STAFF_AUDIT_FIELDS = ("hourly_rate", "checkin_tracked", "tg_id", "tg_username")
+STAFF_AUDIT_FIELDS = ("hourly_rate", "checkin_tracked", "tg_id", "tg_username", "name", "phone", "posts", "note")
 
 
 def audit_staff(user: Dict[str, Any], target_id: int, action: str, before: Dict[str, Any],
                 after: Dict[str, Any]) -> None:
-    """Ставка, флажки отметок и привязка Telegram влияют на деньги — пишем в историю."""
-    before = {f: before.get(f) for f in STAFF_AUDIT_FIELDS}
-    after = {f: after.get(f) for f in STAFF_AUDIT_FIELDS}
-    if before == after:
+    """Ставка, отметки, Telegram, имя, телефон, должности и заметка — в историю сотрудника
+    (страница сотрудника). Записываются только изменившиеся поля."""
+    changed = [f for f in STAFF_AUDIT_FIELDS if before.get(f) != after.get(f)]
+    if not changed:
         return
     with store.tx() as conn:
-        store.audit(conn, user, "user", target_id, action, before, after)
+        store.audit(conn, user, "user", target_id, action, {f: before.get(f) for f in changed},
+                    {f: after.get(f) for f in changed})
+
+
+def audit_staff_event(user: Dict[str, Any], target_id: int, action: str) -> None:
+    """Событие без значений: новый пароль (сам пароль в историю не пишем), убранное фото."""
+    with store.tx() as conn:
+        store.audit(conn, user, "user", target_id, action, None, None)
 
 
 # ── Отчёт ─────────────────────────────────────────────────────────────────────
@@ -1427,6 +1446,48 @@ def teacher_cabinet(user_id: int, year: int, month: int, now: Optional[datetime]
         "rules": {"before": settings["checkin_window_before_min"], "grace": settings["grace_minutes"],
                   "merge_gap": settings["merge_gap_min"], "whole_day": bool(settings["checkin_once_per_day"])},
     }
+
+
+def staff_page(user_id: int, year: int, month: int, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Страница сотрудника для администратора: работа за месяц (часы, «в неделю», опоздания, ставка и сумма),
+    уроки месяца целиком (отметка, фото кабинета), его отметки и фото кабинета за месяц, история правок."""
+    now = now or clock.now_utc()
+    if not 1 <= month <= 12 or not 2020 <= year <= 2100:
+        raise CheckinError("Такого месяца нет")
+    database = db.load_db()
+    person = db.find_user(database, user_id)
+    if not person:
+        raise NotFound("Сотрудник не найден")
+    first, last = clock.month_bounds(year, month)
+    with store.tx() as conn:
+        settings = store.get_settings(conn)
+        lessons = _month_lessons(conn, database, first, last, now, settings, user_id)
+        shown = _present_many(conn, lessons, database, now)
+        start, end = clock.at(first, "00:00"), clock.at(last + timedelta(days=1), "00:00")
+        checkin_rows = store.rows(conn.execute(
+            "SELECT * FROM checkins WHERE user_id = ? AND created_at >= ? AND created_at < ? ORDER BY created_at, id",
+            (user_id, clock.iso(start), clock.iso(end))))
+        closing_rows = store.rows(conn.execute(
+            "SELECT c.*, l.ends_at, l.school_name FROM closings c JOIN planned_lessons l ON l.id = c.lesson_id "
+            "WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? ORDER BY c.id",
+            (user_id, first.isoformat(), last.isoformat())))
+        feed_items = _feed_items(conn, checkin_rows, closing_rows, database, now)
+        history = _audit_rows(store.rows(conn.execute(
+            "SELECT * FROM audit_log WHERE entity = 'user' AND entity_id = ? ORDER BY id DESC LIMIT 100", (user_id,))))
+    report = d.report(lessons, [person], first, last, now, settings["grace_minutes"], settings["lesson_as_hour"])
+    row = next((r for r in report["teachers"] if r.get("user_id") == user_id), None) or {}
+    summary = {k: row.get(k) or 0 for k in CABINET_SUMMARY_FIELDS}
+    summary.update(hours=d.hours(int(summary["minutes"])), rate=person.get("hourly_rate"), amount=row.get("amount"))
+    week, load = weekly_hours(database, first, last, now, settings)
+    mine = load.get(user_id) or {"hours": 0.0, "schools": {}}
+    names = {s["id"]: s.get("name", "") for s in database.get("schools", [])}
+    weekly = {"hours": mine["hours"], "from": week[0].isoformat(), "to": week[1].isoformat(),
+              "schools": [{"name": names.get(sid, ""), "hours": h}
+                          for sid, h in sorted(mine["schools"].items(), key=lambda p: names.get(p[0], ""))]}
+    return {"user_id": user_id, "year": year, "month": month, "today": clock.today(now).isoformat(),
+            "summary": summary, "weekly": weekly, "lessons": shown,
+            "checkins": list(reversed(feed_items)), "history": history,
+            "tracked": bool(person.get("checkin_tracked"))}
 
 
 def month_for(user_id: int, now: Optional[datetime] = None) -> Dict[str, Any]:

@@ -96,7 +96,8 @@ SECRET_STUDENT_FIELDS = ("password_hash", "session_key")
 SECRET_USER_FIELDS = ("password_hash", "session_key")
 # Видно только администратору в списке сотрудников: по коду для бота можно
 # привязать свой Telegram к чужой карточке сотрудника
-ADMIN_ONLY_USER_FIELDS = ("password_shown", "bot_code", "hourly_rate")
+# note — заметка администратора о сотруднике (страница сотрудника): самому сотруднику не уходит
+ADMIN_ONLY_USER_FIELDS = ("password_shown", "bot_code", "hourly_rate", "note")
 
 # Поля сотрудника для отметок (схема 9). Значения по умолчанию — для миграции и новых записей.
 STAFF_CHECKIN_DEFAULTS: Dict[str, Any] = {

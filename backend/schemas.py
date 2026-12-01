@@ -208,6 +208,7 @@ class UserUpdate(BaseModel):
     hourly_rate: Optional[int] = Field(default=None, ge=0, le=10_000_000)
     checkin_tracked: Optional[bool] = None     # отмечается в боте
     phone: Optional[Phone] = None
+    note: Optional[Annotated[str, Field(max_length=2000)]] = None   # заметка администратора
 
 
 class StaffProfile(BaseModel):

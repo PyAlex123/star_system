@@ -252,6 +252,24 @@ def test_state_labels_and_hours():
     assert eval_common("[ckHours(0.75), ckHours(2), ckHours(0.8333)]", PAGE) == ["0,75", "2", "0,83"]
 
 
+def test_staff_week_by_weekday():
+    """Страница сотрудника: расписание этой недели по дням; объединённые классы — одной строкой;
+    закончившееся занятие и чужие — не показываются."""
+    schedule = """[
+      {user_id: 2, weekday: 1, start: "09:00", end: "09:45", class_id: 1, room: "12", tag: "t1"},
+      {user_id: 2, weekday: 1, start: "09:00", end: "09:45", class_id: 2, room: ""},
+      {user_id: 2, weekday: 3, start: "11:00", end: "11:45", class_id: 3, room: ""},
+      {user_id: 2, weekday: 2, start: "10:00", end: "10:45", class_id: 1, valid_to: "2026-11-01"},
+      {user_id: 3, weekday: 1, start: "12:00", end: "12:45", class_id: 1}]"""
+    classes = '[{id: 1, school_id: 1, name: "5-А"}, {id: 2, school_id: 1, name: "5-Б"}, {id: 3, school_id: 2, name: "Нулевка"}]'
+    schools = '[{id: 1, name: "Бек"}, {id: 2, name: "ForKids"}]'
+    week = eval_common(f"staffWeek({schedule}, 2, '2026-12-02', {classes}, {schools})", PAGE + ("staff.js",))
+    assert [(d["weekday"], d["date"]) for d in week] == [(1, "2026-11-30"), (3, "2026-12-02")]
+    assert week[0]["lessons"] == [{"start": "09:00", "end": "09:45", "school": "Бек", "classes": ["5-А", "5-Б"],
+                                   "room": "12", "tag": "t1"}]
+    assert week[1]["lessons"][0]["school"] == "ForKids"
+
+
 def test_day_groups_one_row_per_teacher_and_school():
     """«Сегодня»: одна отметка закрывает все уроки учителя в школе — строка одна на учителя в школе,
     общее состояние — самое важное: нет отметки > на проверке > опоздал > идёт > пришёл > впереди."""

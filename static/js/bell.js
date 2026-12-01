@@ -316,6 +316,7 @@ function presenceHtml(user, p) {
 
 /** Строки состояния у сотрудников, сводка над списком и фильтр «Сейчас на работе». */
 function renderPresence() {
+  if (typeof userView !== "undefined" && userView) return renderStaffNow();   // страница сотрудника (staff.js)
   const host = $("usersNow"), list = $("userList");
   if (!host || !list || !isAdmin()) return;
   const now = new Date();

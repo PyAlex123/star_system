@@ -83,7 +83,7 @@ function staffRows(users, schoolId) {
     const name = escapeHtml(user.name);
     return `
       <div class="sc-row">
-        ${staffAvatar(user)}
+        <button type="button" class="sc-av-open" onclick="openStaffPage(${user.id})" aria-label="Страница сотрудника: ${name}">${staffAvatar(user)}</button>
         <span class="sc-name"><b>${name}</b><span class="sc-login">${escapeHtml(user.login)}</span></span>
         <span class="tag-row sc-posts">${posts.map((p) =>
           `<span class="tag ${ADMIN_POSTS.includes(p) ? "tag-accent" : ""}" title="${POSTS[p]}">${POSTS_SHORT[p]}</span>`).join("")}${badges}</span>

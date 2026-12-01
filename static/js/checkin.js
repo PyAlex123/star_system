@@ -305,8 +305,7 @@ function staffCodeBlock(code, src, name) {
 }
 
 /** Блок «Вход в Telegram-бот» в окне сотрудника: код, QR, ссылка, карточка, новый код, отвязка. */
-function renderUserTelegram(user) {
-  const host = $("userTelegram");
+function renderUserTelegram(user, host = $("userTelegram")) {
   if (!user) {
     host.hidden = true;
     host.innerHTML = "";
@@ -336,6 +335,10 @@ function renderUserTelegram(user) {
 function refreshUserWindow(id) {
   if ($("modalUser").classList.contains("open") && userTarget === id) {
     renderUserTelegram((state.users || []).find((u) => u.id === id));
+  }
+  // Страница сотрудника (static/js/staff.js) — тот же блок
+  if (typeof userView !== "undefined" && userView === id && $("staffTelegram")) {
+    renderUserTelegram((state.users || []).find((u) => u.id === id), $("staffTelegram"));
   }
 }
 
@@ -369,8 +372,8 @@ function unbindTelegram(id) {
 }
 
 /** Ставка из поля: пусто — без ставки (null), иначе целое число сум. */
-function readRate() {
-  const raw = $("userRate").value.trim().replace(/\s/g, "");
+function readRate(id = "userRate") {
+  const raw = $(id).value.trim().replace(/\s/g, "");
   if (!raw) return null;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 0 || value > 10000000) {

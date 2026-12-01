@@ -3,6 +3,7 @@
 Школы заводит и удаляет только суперадмин. Учитель работает с классами
 в своих школах; чужие для него не существуют (404).
 """
+import copy
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends
@@ -100,7 +101,9 @@ def set_school_staff(school_id: int, user_id: int, item: schemas.StaffPosts,
                      me: Dict[str, Any] = Depends(require_superadmin)):
     """Раздел «Школы»: должности сотрудника в этой школе. Пустой список — убрать из школы;
     перестал быть учителем — его занятия в школе остаются без учителя."""
+    from ..checkin import service as checkin
     from .users import apply_posts
+    before: Dict[str, Any] = {}
 
     def _apply(database: Dict[str, Any]):
         school_or_404(database, school_id)
@@ -109,12 +112,14 @@ def set_school_staff(school_id: int, user_id: int, item: schemas.StaffPosts,
             raise not_found("Сотрудник не найден")
         if db.is_superadmin(user):
             raise bad_request("Администратор работает во всех школах — должности ему не нужны")
+        before.update(copy.deepcopy(user))
         posts = dict(user.get("posts") or {})
         posts[str(school_id)] = list(item.posts)
         apply_posts(database, me, user, posts)
         return user
 
     user = db.transaction(_apply)
+    checkin.audit_staff(me, user_id, "update", before, user)
     return {"ok": True, "user": db.public_user(user, with_password=True)}
 
 
