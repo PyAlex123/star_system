@@ -42,6 +42,7 @@ let ckDecision = null;       // { ids, action }
 let ckExKind = "holiday";
 let ckTicket = 0;
 let ckFeed = [];             // лента отметок дня
+let ckOpenGroups = new Set(); // «Сегодня»: раскрытые строки учителей (user_id:school_id)
 
 /* ── Чистые помощники (проверяются тестами в Node) ───────── */
 
@@ -176,14 +177,15 @@ function openCheckinFromHash() {
 
 /* ── Сегодня ──────────────────────────────────────────────── */
 
-function lessonMeta(lesson) {
+/** inGroup — урок в раскрытой строке учителя: отметка (расстояние, кругляшок) уже показана в ней один раз. */
+function lessonMeta(lesson, { inGroup = false } = {}) {
   const tags = [];
   if (lesson.late_minutes) tags.push(`<span class="tag tag-star">опоздание ${lesson.late_minutes} мин</span>`);
   for (const flag of lesson.flag_labels || []) tags.push(`<span class="tag">${escapeHtml(flag)}</span>`);
-  if (lesson.checkin && lesson.checkin.distance_m !== null && lesson.checkin.distance_m !== undefined) {
+  if (!inGroup && lesson.checkin && lesson.checkin.distance_m !== null && lesson.checkin.distance_m !== undefined) {
     tags.push(`<span class="tag">${fmt(lesson.checkin.distance_m)} м</span>`);
   }
-  if (lesson.checkin && !lesson.checkin.video && lesson.status !== "planned") tags.push(`<span class="tag">без кругляшка</span>`);
+  if (!inGroup && lesson.checkin && !lesson.checkin.video && lesson.status !== "planned") tags.push(`<span class="tag">без кругляшка</span>`);
   if (lesson.stars_given) tags.push(`<span class="tag tag-ok">${icon("star", "ic ic-xs ic-star")}звёзды выставлены</span>`);
   if (lesson.one_off) tags.push(`<span class="tag tag-accent">разовый</span>`);
   if (lesson.hours_override !== null && lesson.hours_override !== undefined) tags.push(`<span class="tag">${ckHours(lesson.hours_override)} ч вручную</span>`);
@@ -214,14 +216,18 @@ function ckPhotoMissing(img) {
   if (link) link.outerHTML = `<span class="ck-cab-photo empty">Фото сейчас недоступно</span>`;
 }
 
-function lessonRow(lesson, { pick = false } = {}) {
+function lessonRow(lesson, { pick = false, inGroup = false } = {}) {
   const who = `${escapeHtml(lesson.teacher)}${lesson.original_teacher ? ` <span class="muted">за ${escapeHtml(lesson.original_teacher)}</span>` : ""}`;
   const where = [lesson.school, lesson.class, lesson.room ? `каб. ${lesson.room}` : ""].filter(Boolean).map(escapeHtml).join(" · ");
   const day = pick ? `<span class="ck-date">${escapeHtml(formatDay(lesson.date, { year: false }))}</span>` : "";
+  // В раскрытой строке учителя имя и школа уже есть — у урока только класс и кабинет
+  const whoLine = inGroup
+    ? `<b>${escapeHtml(lesson.class)}</b>${lesson.room ? `<small>каб. ${escapeHtml(lesson.room)}</small>` : ""}`
+    : `<b>${who}</b><small>${where}</small>`;
   const inner = `
     <span class="ck-time"><span>${lesson.start}–${lesson.end}</span>${day}</span>
-    <span class="ck-who"><b>${who}</b><small>${where}</small></span>
-    <span class="ck-meta">${lessonMeta(lesson)}</span>
+    <span class="ck-who">${whoLine}</span>
+    <span class="ck-meta">${lessonMeta(lesson, { inGroup })}</span>
     <span class="ck-chip ${lesson.state}">${escapeHtml(ckStateLabel(lesson.state))}</span>`;
   if (!pick) {
     return `<button type="button" class="ck-row ${lesson.state === "cancelled" ? "is-cancelled" : ""}"
@@ -233,6 +239,66 @@ function lessonRow(lesson, { pick = false } = {}) {
     ${inner}
     <button type="button" class="icon-btn boxed" onclick="openCheckinLesson(${lesson.id})" title="Подробнее" aria-label="Подробнее">${icon("chevron-right", "ic ic-sm")}</button>
   </div>`;
+}
+
+/* ── «Сегодня»: одна строка на учителя в школе ───────────── */
+
+/** Уроки дня — по учителю и школе: одна отметка закрывает все его уроки в школе, и показывать её
+ *  у каждого урока незачем. Порядок — по первому уроку. */
+function ckDayGroups(lessons) {
+  const groups = new Map();
+  for (const lesson of lessons) {
+    const key = `${lesson.user_id}:${lesson.school_id}`;
+    if (!groups.has(key)) groups.set(key, { key, lessons: [] });
+    groups.get(key).lessons.push(lesson);
+  }
+  return [...groups.values()].sort((a, b) => a.lessons[0].start.localeCompare(b.lessons[0].start)
+    || String(a.lessons[0].teacher).localeCompare(String(b.lessons[0].teacher), "ru"));
+}
+
+/** Общее состояние строки учителя: что важнее всего увидеть. Отменённые уроки не в счёт, пока есть другие. */
+function ckGroupState(lessons) {
+  const live = lessons.filter((l) => l.state !== "cancelled");
+  if (!live.length) return "cancelled";
+  const states = new Set(live.map((l) => l.state));
+  return ["missing", "review", "late", "now", "ok", "ahead"].find((s) => states.has(s)) || live[0].state;
+}
+
+function ckGroupRow(group) {
+  const lessons = group.lessons;
+  if (lessons.length === 1) return lessonRow(lessons[0]);
+  const first = lessons[0];
+  const last = lessons.reduce((a, b) => (b.end > a.end ? b : a));
+  const state = ckGroupState(lessons);
+  const open = ckOpenGroups.has(group.key);
+  const classes = [...new Set(lessons.map((l) => l.class))].join(", ");
+  const checked = lessons.find((l) => l.checkin);
+  const tags = [];
+  if (checked) {
+    const c = checked.checkin;
+    tags.push(`<span class="tag">отметка ${escapeHtml(c.at)}${c.distance_m !== null && c.distance_m !== undefined ? ` · ${fmt(c.distance_m)} м` : ""}</span>`);
+    if (!c.video) tags.push(`<span class="tag">без кругляшка</span>`);
+  }
+  const late = lessons.find((l) => l.late_minutes);
+  if (late) tags.push(`<span class="tag tag-star">опоздание ${late.late_minutes} мин</span>`);
+  for (const flag of new Set(lessons.flatMap((l) => l.flag_labels || []))) tags.push(`<span class="tag">${escapeHtml(flag)}</span>`);
+  const closing = lessons.find((l) => l.closing);
+  if (closing) tags.push(ckClosingTag(closing.closing));
+  const n = lessons.length;
+  return `
+    <button type="button" class="ck-row ck-group" aria-expanded="${open}" onclick="toggleCheckinGroup('${group.key}')">
+      <span class="ck-time"><span>${first.start}–${last.end}</span><span class="ck-date">${n} ${plural(n, "урок", "урока", "уроков")}</span></span>
+      <span class="ck-who"><b>${escapeHtml(first.teacher)}</b><small>${escapeHtml(first.school)} · ${escapeHtml(classes)}</small></span>
+      <span class="ck-meta">${tags.join("")}</span>
+      <span class="ck-end"><span class="ck-chip ${state}">${escapeHtml(ckStateLabel(state))}</span>${icon("chevron-down", "ic ic-sm ck-caret")}</span>
+    </button>
+    ${open ? `<div class="ck-group-lessons">${lessons.map((l) => lessonRow(l, { inGroup: true })).join("")}</div>` : ""}`;
+}
+
+function toggleCheckinGroup(key) {
+  if (ckOpenGroups.has(key)) ckOpenGroups.delete(key);
+  else ckOpenGroups.add(key);
+  loadCheckin();
 }
 
 function readinessHtml() {
@@ -304,14 +370,19 @@ async function renderCheckinToday() {
     .sort((a, b) => a[1].localeCompare(b[1], "ru"));
   if (ckSchool && !schools.some(([id]) => String(id) === ckSchool)) ckSchool = "";
   const lessons = data.lessons.filter((l) => !ckSchool || String(l.school_id) === ckSchool);
+  // Плитки — по учителям (строкам), а не по урокам: одна отметка — один учитель на месте
+  const groups = ckDayGroups(lessons);
   const counts = {};
-  for (const lesson of lessons) counts[lesson.state] = (counts[lesson.state] || 0) + 1;
+  for (const group of groups) {
+    const state = ckGroupState(group.lessons);
+    counts[state] = (counts[state] || 0) + 1;
+  }
   const tiles = ["ok", "late", "missing", "review", "now", "ahead", "cancelled"].filter((s) => counts[s])
     .map((s) => `<div class="tile ck-tile ${s}"><span>${ckStateLabel(s)}</span><b>${counts[s]}</b></div>`).join("");
   const toolbar = ckDayToolbar(data, schools,
     `<button class="btn btn-ghost btn-sm" onclick="openCheckinOneOff()">${icon("plus", "ic ic-sm")}Разовый урок</button>`);
   const list = lessons.length
-    ? `<section class="card ck-list">${lessons.map((l) => lessonRow(l)).join("")}</section>`
+    ? `<section class="card ck-list">${groups.map(ckGroupRow).join("")}</section>`
     : `<div class="card empty">${icon("calendar", "ic ic-xl")}<b>Уроков нет</b>
         ${ckOverview && !ckOverview.counts.tracked ? "Пока никто не отмечается: включите сотрудникам «Отмечается в боте» в разделе «Сотрудники»." : "В этот день по расписанию отмечающихся уроков нет."}</div>`;
   return `${readinessHtml()}${toolbar}${tiles ? `<div class="tiles stat-tiles">${tiles}</div>` : ""}${list}`;

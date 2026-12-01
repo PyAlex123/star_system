@@ -252,6 +252,23 @@ def test_state_labels_and_hours():
     assert eval_common("[ckHours(0.75), ckHours(2), ckHours(0.8333)]", PAGE) == ["0,75", "2", "0,83"]
 
 
+def test_day_groups_one_row_per_teacher_and_school():
+    """«Сегодня»: одна отметка закрывает все уроки учителя в школе — строка одна на учителя в школе,
+    общее состояние — самое важное: нет отметки > на проверке > опоздал > идёт > пришёл > впереди."""
+    lessons = """[
+      {id: 1, user_id: 2, school_id: 1, start: "09:00", state: "ok", teacher: "Спартак"},
+      {id: 2, user_id: 3, school_id: 1, start: "09:00", state: "ok", teacher: "Суннат"},
+      {id: 3, user_id: 2, school_id: 1, start: "09:45", state: "ok", teacher: "Спартак"},
+      {id: 4, user_id: 2, school_id: 5, start: "14:00", state: "ahead", teacher: "Спартак"}]"""
+    groups = eval_common(f"ckDayGroups({lessons}).map((g) => [g.key, g.lessons.map((l) => l.id)])", PAGE)
+    assert groups == [["2:1", [1, 3]], ["3:1", [2]], ["2:5", [4]]], "вторая школа — своя строка"
+    state = lambda states: eval_common(f"ckGroupState({json.dumps([{'state': s} for s in states])})", PAGE)
+    assert state(["late", "ok", "ok"]) == "late", "опоздал на первый — видно сразу"
+    assert state(["ok", "ok", "ahead"]) == "ok"
+    assert state(["ok", "review"]) == "review" and state(["review", "missing"]) == "missing"
+    assert state(["cancelled", "ok"]) == "ok" and state(["cancelled"]) == "cancelled"
+
+
 def test_audit_summary_in_words():
     item = ("{entity: 'lesson', action: 'approve', before: {status: 'no_checkin', hours_override: null},"
             " after: {status: 'approved', hours_override: null}}")
