@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+# Собранный интерфейс на React (frontend/ → npm run build). В git не хранится: собирается в Docker-образе.
+DIST_DIR = STATIC_DIR / "dist"
 
 # Кодировку указываем явно: без неё python-dotenv читает файл в кодировке системы
 # (на русской Windows это cp1251), и кириллица в названии школы или пароле ломается.

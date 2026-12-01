@@ -9,6 +9,14 @@ stars_db.json
 stars_db.json.bak
 static/uploads/
 
+# Интерфейс на React: зависимости и сборка (собирается в Docker-образе, см. Dockerfile)
+frontend/node_modules/
+frontend/e2e/node_modules/
+frontend/e2e/.golden/
+frontend/e2e/results/
+frontend/e2e/report/
+static/dist/
+
 # Python
 .venv/
 venv/

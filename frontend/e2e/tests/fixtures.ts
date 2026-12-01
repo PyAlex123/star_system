@@ -1,0 +1,111 @@
+/* Помощники стенда паритета: тема проекта, остановленные часы, вход, сцена (снимок + разметка),
+   запись изменяющих запросов. Сравнение старого и нового — тем же механизмом снимков Playwright:
+   PW_TARGET=old пишет эталоны в .golden/, PW_TARGET=new сравнивает. */
+import { test as base, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { QA } from "./qa";
+
+type Options = { theme: string; mode: string | null };
+type Fixtures = { errors: string[] };
+
+export const test = base.extend<Options & Fixtures>({
+  theme: ["notebook", { option: true }],
+  mode: [null, { option: true }],
+
+  errors: async ({}, use) => { await use([]); },
+
+  page: async ({ page, theme, mode, errors, baseURL, playwright }, use) => {
+    const url = baseURL!;
+    // «Сейчас» в браузере — как на сервере стенда: Date стоит, таймеры идут
+    await page.clock.setFixedTime(new Date(QA.now));
+    // Тема школ — та, что у проекта (панель берёт тему школы, страницы входа — cookie)
+    const admin = await playwright.request.newContext({ baseURL: url });
+    await setSchoolThemes(admin, theme);
+    await admin.dispose();
+    await page.context().addCookies([
+      { name: "zv_theme", value: theme, url },
+      { name: "zv_school", value: "1", url },
+      ...(mode ? [{ name: "zv_mode", value: mode, url }] : []),
+    ]);
+    // Скрипт Telegram WebApp на стенде — пустой: как обычный браузер вне Telegram (и без выхода в интернет)
+    await page.route(/telegram\.org\//, (route) => route.fulfill({ contentType: "application/javascript", body: "" }));
+    page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
+    page.on("response", (r) => { if (r.status() === 404) errors.push(`404: ${new URL(r.url()).pathname}`); });
+    await use(page);
+    expect(errors, "ошибки в консоли и 404").toEqual([]);
+  },
+});
+
+export { expect };
+
+/** Тема обеих школ стенда — через API администратора (свой вход, cookie страницы не трогаем). */
+async function setSchoolThemes(admin: APIRequestContext, theme: string) {
+  const login = await admin.post("/api/auth/teacher", { data: { login: "admin", password: QA.passwords.admin } });
+  expect(login.ok(), "вход администратора стенда").toBeTruthy();
+  for (const id of [1, 2]) {
+    const r = await admin.put(`/api/schools/${id}/theme`, { data: { theme } });
+    expect(r.ok(), `тема школы ${id}`).toBeTruthy();
+  }
+}
+
+/** Вход сотрудника: cookie сессии ложится в контекст страницы. */
+export async function loginStaff(page: Page, login: "admin" | "teacher" | "yusupov" | "direktor") {
+  const r = await page.request.post("/api/auth/teacher", { data: { login, password: QA.passwords[login] } });
+  expect(r.ok(), `вход ${login}`).toBeTruthy();
+}
+
+/** Дождаться спокойной страницы: шрифты, картинки, запросы. */
+export async function settle(page: Page) {
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  // Ленивые картинки вне экрана сами не загрузятся, а при снимке всей страницы — загрузятся посреди снимка
+  await page.evaluate(() => document.querySelectorAll("img[loading=lazy]").forEach((img) => img.setAttribute("loading", "eager")));
+  await page.waitForFunction(() => Array.from(document.images).every((img) => img.complete));
+  await page.waitForTimeout(150);
+}
+
+/** Сцена: снимок всей страницы + «скелет» разметки (теги, id, классы, роли, aria-*, hidden — без текста). */
+export async function scene(page: Page, name: string, opts: { mask?: Locator[]; fullPage?: boolean } = {}) {
+  await settle(page);
+  await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: opts.fullPage ?? true, mask: opts.mask });
+  const skeleton = await page.evaluate(domSkeleton);
+  expect.soft(skeleton, "разметка").toMatchSnapshot(`${name}.dom.txt`);
+}
+
+/** Разметка без текста: для поиска причины расхождения снимков. Оболочка React (#root) и служебные теги опускаются. */
+function domSkeleton(): string {
+  const SKIP = new Set(["SCRIPT", "STYLE", "LINK", "META", "NOSCRIPT", "TEMPLATE"]);
+  const KEEP = /^(id|class|role|hidden|type|name|for|href|data-page|data-tab|data-view|data-state|data-theme|data-mode|data-night|data-day|aria-[a-z-]+)$/;
+  const lines: string[] = [];
+  const walk = (el: Element, depth: number) => {
+    if (SKIP.has(el.tagName)) return;
+    if (el.tagName === "svg" && el.parentElement === document.body) return;      // спрайт иконок
+    const wrapper = el.id === "root" && el.parentElement === document.body;     // корень React — прозрачен
+    if (!wrapper) {
+      const attrs = Array.from(el.attributes)
+        .filter((a) => KEEP.test(a.name))
+        .map((a) => (a.name === "class" ? `.${a.value.trim().split(/\s+/).sort().join(".")}` : `[${a.name}=${a.value}]`))
+        .sort();
+      lines.push(`${"  ".repeat(depth)}${el.tagName.toLowerCase()}${attrs.join("")}`);
+    }
+    for (const child of Array.from(el.children)) walk(child, wrapper ? depth : depth + 1);
+  };
+  walk(document.body, 0);
+  return lines.join("\n") + "\n";
+}
+
+/** Записывает изменяющие запросы страницы (метод, путь, тело JSON) — для сравнения сценариев старого и нового. */
+export function recordMutations(page: Page) {
+  const log: Array<{ method: string; path: string; body: unknown }> = [];
+  page.on("request", (req) => {
+    if (req.method() === "GET" || req.method() === "HEAD") return;
+    const url = new URL(req.url());
+    let body: unknown = req.postData();
+    try { body = body ? JSON.parse(body as string) : null; } catch { /* форма или файл — как есть */ }
+    log.push({ method: req.method(), path: url.pathname + url.search, body });
+  });
+  return {
+    /** Сравнить журнал запросов с эталоном. */
+    expectSame: (name: string) => expect(JSON.stringify(log, null, 1) + "\n").toMatchSnapshot(`${name}.requests.json`),
+  };
+}

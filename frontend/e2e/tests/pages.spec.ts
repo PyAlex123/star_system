@@ -1,0 +1,68 @@
+/* Сцены страниц: вход, кабинет ученика, опрос, панель учителя, витрина компонентов.
+   На этапе 0 обе стороны — старый интерфейс: прогон проверяет, что стенд стабилен (снимки совпадают сами с собой).
+   По мере переноса эти же сцены сравнивают новый интерфейс со старым. */
+import { PANEL, STUDENT_ID } from "./qa";
+import { expect, loginStaff, recordMutations, scene, settle, test } from "./fixtures";
+
+test.describe("страницы без входа", () => {
+  test("главная", async ({ page }) => {
+    await page.goto("/");
+    await scene(page, "index");
+  });
+
+  test("вход учителя", async ({ page }) => {
+    await page.goto("/login");
+    await scene(page, "login");
+  });
+
+  test("вход ученика", async ({ page }) => {
+    await page.goto("/enter?login=ivanov.artem");
+    await scene(page, "enter");
+  });
+});
+
+test("кабинет ученика", async ({ page }) => {
+  await page.goto(`/app?dev=${STUDENT_ID}`);
+  await page.locator("#app").waitFor({ state: "visible" });
+  await scene(page, "app");
+});
+
+test("страница опроса", async ({ page }) => {
+  await loginStaff(page, "teacher");
+  const link = await (await page.request.get("/api/monitoring/link?school_id=1")).json();
+  await page.context().clearCookies({ name: "teacher_session" });   // ученик открывает без входа
+  await page.goto(link.path);
+  await scene(page, "m");
+});
+
+test.describe("панель учителя", () => {
+  test("главная", async ({ page }) => {
+    await loginStaff(page, "teacher");
+    await page.goto(`${PANEL}#home`);
+    await scene(page, "teacher-home");
+  });
+
+  test("журнал класса", async ({ page }) => {
+    await loginStaff(page, "teacher");
+    await page.goto(`${PANEL}#journal/1`);
+    await scene(page, "teacher-journal");
+  });
+});
+
+test("витрина компонентов", async ({ page, theme }) => {
+  await loginStaff(page, "admin");
+  await page.goto(`/_ui?theme=${theme}`);
+  await scene(page, "ui");
+});
+
+test("сценарий: вход учителя формой", async ({ page }) => {
+  const requests = recordMutations(page);
+  await page.goto("/login?next=/teacher%23home");
+  await page.locator("#login").fill("teacher");
+  await page.locator("#password").fill("qa-teacher-pass-2026");
+  await page.locator("#password").press("Enter");
+  await page.waitForURL(/\/teacher/);
+  await settle(page);
+  requests.expectSame("login-flow");
+  expect(new URL(page.url()).pathname).toBe("/teacher");
+});

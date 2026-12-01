@@ -1,0 +1,13 @@
+{
+  "_": "Стенд паритета: общие настройки для scripts/qa_seed.py, scripts/qa_serve.py и тестов Playwright",
+  "now": "2026-11-25T10:20:00+05:00",
+  "timezone": "Asia/Tashkent",
+  "port": 8790,
+  "prefixPort": 8791,
+  "passwords": {
+    "admin": "qa-admin-pass-2026",
+    "teacher": "qa-teacher-pass-2026",
+    "yusupov": "qa-yusupov-pass-2026",
+    "direktor": "qa-direktor-pass-2026"
+  }
+}

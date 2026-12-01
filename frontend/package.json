@@ -1,0 +1,31 @@
+{
+  "name": "zvezdy-frontend",
+  "private": true,
+  "type": "module",
+  "description": "Интерфейс «Звёзд» на React: панель учителя, кабинет ученика, опрос, вход. Сборка — static/dist.",
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.build.json && vite build",
+    "watch": "vite build --watch --mode development",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "jsdom": "^31.0.1",
+    "oxlint": "^1.96.0",
+    "vitest": "^5.1.2"
+  }
+}

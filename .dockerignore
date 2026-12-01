@@ -12,6 +12,11 @@ data/
 stars_db.json
 static/uploads/
 
+# Интерфейс собирается внутри образа (шаг frontend в Dockerfile) — местные сборка и пакеты не нужны
+frontend/node_modules/
+frontend/e2e/
+static/dist/
+
 .git/
 .gitignore
 .dockerignore

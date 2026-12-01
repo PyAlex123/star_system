@@ -99,6 +99,18 @@ def _validation_message(error: dict) -> str:
     return "Неверные данные в запросе"
 
 
+@app.exception_handler(assets.BundleMissing)
+async def bundle_missing(request: Request, exc: assets.BundleMissing):
+    """Страница на React, а сборки нет (образ собран без неё или файл повреждён). Подробность — в журнал,
+    посетителю — короткое объяснение: служебных слов на экране быть не должно."""
+    log.error("%s", exc)
+    return HTMLResponse(
+        "<!DOCTYPE html><html lang=\"ru\"><meta charset=\"UTF-8\"><title>Звёзды</title>"
+        "<p style=\"font: 16px/1.5 sans-serif; margin: 40px\">Страница временно недоступна: "
+        "интерфейс сайта не собран. Сообщите администратору.</p></html>",
+        status_code=503, headers={"Cache-Control": "no-store"})
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, exc: RequestValidationError):
     """FastAPI по умолчанию отдаёт список объектов на английском — интерфейс показал
@@ -120,6 +132,10 @@ TELEGRAM_FRAME_ANCESTORS = "https://web.telegram.org https://*.telegram.org"
 def _cache_control(path: str, query: str) -> Optional[str]:
     if not path.startswith("/static/"):
         return None
+    if path.startswith("/static/dist/assets/"):
+        return "public, max-age=31536000, immutable"   # сборка React: хеш содержимого в имени файла
+    if path.startswith("/static/dist/"):
+        return "no-cache"
     if path.endswith((".css", ".js")):
         # С отметкой версии — навсегда: обновился файл — изменился и адрес.
         # Без отметки (старые ссылки) — перепроверять, чтобы не застрять на старой версии.
@@ -172,7 +188,7 @@ class ResponseHeaders:
 # повторное сжатие только тратит процессор. Ответы API не трогаем: они маленькие,
 # а сжатие ответов с секретами рядом с текстом от пользователя — лишний риск (BREACH).
 _COMPRESSIBLE_STATIC = (".css", ".js", ".svg")
-_COMPRESSIBLE_PAGES = {"/", "/teacher", "/login", "/enter", "/app", "/_ui", "/m"}
+_COMPRESSIBLE_PAGES = {"/", "/teacher", "/login", "/enter", "/app", "/_ui", "/_ui-next", "/m"}
 
 
 def _compressible(path: str) -> bool:
@@ -245,6 +261,7 @@ def render_page(name: str) -> str:
                 <use href="файл.svg#id"> не всегда грузится в WebView Telegram.
 
     К ссылкам на CSS и JS дописывается отметка версии (см. backend/assets.py).
+    {{BUNDLE имя}} — теги входа собранного интерфейса на React (assets.bundle_tags).
 
     Результат кешируем по времени изменения файлов, чтобы правки подхватывались
     без перезапуска сервера. В отметку входят и подключаемые CSS/JS: поменяли
@@ -257,7 +274,7 @@ def render_page(name: str) -> str:
     if cached and cached[0] == stamp:
         return cached[1]
 
-    html = assets.add_versions(path.read_text(encoding="utf-8"))
+    html = assets.add_versions(assets.add_bundles(path.read_text(encoding="utf-8")))
     html = html.replace("{{BASE}}", config.URL_PREFIX)
     if "{{ICONS}}" in html:
         html = html.replace("{{ICONS}}", ICONS_FILE.read_text(encoding="utf-8"))
@@ -340,6 +357,14 @@ def monitoring_page(code: str, request: Request):
         response.set_cookie(MONITOR_COOKIE, link["code"], max_age=365 * 86400, samesite="lax",
                             path=f"{config.URL_PREFIX}/m")
     return response
+
+
+@app.get("/_ui-next", response_class=HTMLResponse, dependencies=[Depends(require_superadmin_page)])
+def ui_showcase_next(request: Request):
+    """Перенос интерфейса на React, этап 0: проверка сборки (frontend/src/entries/ui.tsx).
+    На этапе 1 витрина /_ui сама переедет на React, этот адрес уйдёт."""
+    theme = themes.clean_theme(request.query_params.get("theme")) or themes.DEFAULT_THEME
+    return _page("ui-next.html", request, theme)
 
 
 @app.get("/_ui", response_class=HTMLResponse, dependencies=[Depends(require_superadmin_page)])

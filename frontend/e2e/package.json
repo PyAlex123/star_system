@@ -1,0 +1,12 @@
+{
+  "name": "zvezdy-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Стенд паритета: старый интерфейс против нового — снимки, разметка, запросы (см. README.md).",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
