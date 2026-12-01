@@ -246,15 +246,18 @@ def build_hours_report(report: Dict[str, Any], title: str) -> bytes:
     teachers = book.active
     teachers.title = "Преподаватели"
     teachers.append(["Преподаватель", "Уроков по плану", "Подтверждено", "Опозданий", "Минут опоздания",
-                     "Не засчитано", "Ждут решения", "Отменено", "Часы", "Ставка, сум/ч", "Сумма, сум"])
-    _style_header(teachers, (30, 14, 14, 12, 14, 13, 13, 11, 10, 14, 14))
+                     "Не засчитано", "Ждут решения", "Отменено", "Часы", "Ставка, сум/ч", "Сумма, сум",
+                     "Часов в неделю"])
+    _style_header(teachers, (30, 14, 14, 12, 14, 13, 13, 11, 10, 14, 14, 14))
     for row in report["teachers"]:
+        # «Часов в неделю» — нагрузка по расписанию, по ней считается зарплата; последним столбцом,
+        # чтобы прежние столбцы остались на своих местах
         _append_text_safe(teachers, [row["name"], row["planned"], row["confirmed"], row["late"],
                                      row["late_minutes"], row["rejected"], row["pending"], row["cancelled"],
-                                     row["hours"], row["rate"], row["amount"]])
+                                     row["hours"], row["rate"], row["amount"], row.get("weekly_hours")])
     totals = report["totals"]
     teachers.append(["Итого", totals["lessons"], totals["confirmed"], totals["late"], None, None,
-                     totals["pending"], None, totals["hours"], None, totals["amount"]])
+                     totals["pending"], None, totals["hours"], None, totals["amount"], None])
     for cell in teachers[teachers.max_row]:
         cell.font = Font(bold=True)
 

@@ -1221,7 +1221,26 @@ def month_report(year: int, month: int, now: Optional[datetime] = None) -> Dict[
                       settings["lesson_as_hour"])
     report["month"] = f"{year:04d}-{month:02d}"
     report["lessons"] = items
+    # Нагрузка в учебную неделю по расписанию — по ней считается зарплата (табель, Excel)
+    week, load = weekly_hours(database, first, last, now, settings)
+    report["week"] = {"from": week[0].isoformat(), "to": week[1].isoformat()}
+    report["weekly"] = [{"user_id": uid, "hours": row["hours"],
+                         "schools": [{"school_id": sid, "hours": h} for sid, h in row["schools"].items()]}
+                        for uid, row in sorted(load.items())]
+    for teacher in report["teachers"]:
+        teacher["weekly_hours"] = (load.get(teacher.get("user_id")) or {}).get("hours", 0.0)
     return report
+
+
+def weekly_hours(database: Dict[str, Any], first: date, last: date, now: datetime,
+                 settings: Dict[str, Any]) -> tuple:
+    """Нагрузка в учебную неделю (domain.weekly_load) для месяца first…last: по неделе с сегодняшним днём,
+    у прошлого месяца — по его последней неделе, у будущего — по первой. ((понедельник, воскресенье), нагрузка)."""
+    today = clock.today(now)
+    reference = last if today > last else first if today < first else today
+    monday, sunday = d.load_week(reference)
+    lessons = d.schedule_lessons(database, monday, sunday, [])
+    return (monday, sunday), d.weekly_load(lessons, bool(settings["lesson_as_hour"]))
 
 
 # ── Бот преподавателя: привязка, язык, согласие, «мои уроки» ──────────────────
@@ -1375,9 +1394,16 @@ def teacher_cabinet(user_id: int, year: int, month: int, now: Optional[datetime]
     row = report["teachers"][0] if report["teachers"] else {}
     summary = {k: int(row.get(k) or 0) for k in CABINET_SUMMARY_FIELDS}
     summary["hours"] = d.hours(summary["minutes"])
+    # Нагрузка в учебную неделю по расписанию — по ней считается зарплата
+    week, load = weekly_hours(database, first, last, now, settings)
+    mine_load = load.get(user_id) or {"hours": 0.0, "schools": {}}
+    school_names = {s["id"]: s.get("name", "") for s in database.get("schools", [])}
+    weekly = {"hours": mine_load["hours"], "from": week[0].isoformat(), "to": week[1].isoformat(),
+              "schools": [{"name": school_names.get(sid, ""), "hours": h}
+                          for sid, h in sorted(mine_load["schools"].items(), key=lambda p: school_names.get(p[0], ""))]}
     return {
         "year": year, "month": month, "today": today.isoformat(),
-        "summary": summary,
+        "summary": summary, "weekly": weekly,
         "lessons": [_cabinet_lesson(item) for item in shown],
         "today_lessons": [_cabinet_lesson(item) for item in shown_today],
         "rules": {"before": settings["checkin_window_before_min"], "grace": settings["grace_minutes"],

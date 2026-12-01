@@ -24,6 +24,7 @@ def test_cabinet_shows_own_lessons_hours_and_lateness(teacher):
     assert [(l["date"], l["start"], l["state"]) for l in data["today_lessons"]] == [("2026-11-23", "09:00", "ahead")]
     assert data["summary"]["planned"] >= 1 and data["summary"]["hours"] == 0
     assert data["rules"] == {"before": 60, "grace": 5, "merge_gap": 30, "whole_day": True}
+    assert data["weekly"]["hours"] >= 1 and data["weekly"]["from"] == "2026-11-23", "часы в учебную неделю"
 
     # Отметился в 09:07 — опоздание 7 минут, урок засчитан
     chat = TeacherChat()

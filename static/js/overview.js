@@ -56,7 +56,8 @@ function ovCellKind(cell) {
  *  (source = "schedule": до даты «Часы по отметкам — с…» и у тех, кто в боте не отмечается).
  *  Засчитанные — их часы (hours), остальные — сколько ожидается: asHour — урок = час, иначе по длительности.
  *  Строки школ — каждая школа, где человек учитель (даже без часов): видно, что в школе нет его уроков.
- *  Замена (original_teacher) — отдельной строкой, а не в строке школы. */
+ *  Замена (original_teacher) — отдельной строкой, а не в строке школы.
+ *  Дни после today пустые: в табеле — только то, что уже было, и сегодняшний день. */
 function timesheet({ lessons, schools, users, month, today, asHour = true }) {
   const days = monthDays(month).map((day) => ({ ...day, today: day.iso === today }));
   const at = new Map(days.map((day, i) => [day.iso, i]));
@@ -100,6 +101,7 @@ function timesheet({ lessons, schools, users, month, today, asHour = true }) {
   for (const lesson of lessons || []) {
     const i = at.get(lesson.date);
     if (i === undefined || lesson.user_id === null || lesson.user_id === undefined) continue;
+    if (today && lesson.date > today) continue;             // будущие дни пустые: этих часов ещё нет
     const row = rowOf(lesson.user_id, lesson.teacher);
     const expected = asHour ? 1 : (lesson.duration_minutes || 0) / 60;
     const counted = Number(lesson.hours) || 0;
@@ -140,6 +142,7 @@ let ovMonth = null;            // выбранный месяц табеля «�
 let ovReports = {};            // месяц → уроки отчёта «Отметок» (или [] — если не загрузились)
 let ovAsHour = true;           // настройка «Отметок» «Урок считается за час»
 let ovSince = "";              // настройка «Часы по отметкам — с даты»: раньше — по расписанию
+let ovWeekly = {};             // месяц → нагрузка в учебную неделю по расписанию (отчёт «Отметок»)
 let ovHolidays = {};           // месяц → каникулы и праздники из календаря «Отметок» (kind = holiday)
 let ovSheets = {};             // месяц → посчитанный табель
 let ovLoadedAt = 0;
@@ -154,6 +157,7 @@ async function loadOverviewReport(month) {
     api(`/api/checkin/exceptions?date_from=${month}-01&date_to=${last}`).catch(() => null),
   ]);
   ovReports[month] = report ? report.lessons || [] : ovReports[month] || [];
+  if (report) ovWeekly[month] = report.weekly || [];
   if (calendar) ovHolidays[month] = (calendar.exceptions || []).filter((e) => e.kind === "holiday");
   delete ovSheets[month];
 }
@@ -341,6 +345,18 @@ function ovCells(cells, days, userId = null, schoolIds = null) {
   }).join("");
 }
 
+/** Нагрузка в учебную неделю по расписанию (по ней считается зарплата): человек целиком или одна школа. */
+function ovWeekHours(month, userId, schoolId = null) {
+  const row = (ovWeekly[month] || []).find((w) => w.user_id === userId);
+  if (!row) return 0;
+  return schoolId === null ? row.hours : (row.schools.find((s) => s.school_id === schoolId) || {}).hours || 0;
+}
+
+function ovWeekCell(hours, strong) {
+  const text = hours ? `${ovNum(hours)}&nbsp;ч` : "—";
+  return `<td class="ov-week">${strong && hours ? `<b>${text}</b>` : text}</td>`;
+}
+
 function ovTotalCell(total, strong) {
   const rest = total.ahead + total.bad + total.soft;
   const main = total.done || !rest ? `${ovNum(total.done)}` : `≈ ${ovNum(rest)}`;
@@ -358,6 +374,7 @@ function renderOverviewSheet() {
   const admins = new Set((state.users || []).filter((u) => u.role === "superadmin").map((u) => u.id));
   const onAdminCount = (state.schedule || []).filter((e) => admins.has(e.user_id) && !(e.valid_to && e.valid_to < ovToday())).length;
   $("ovLegendNote").textContent = `В клетке — часы за день: ${ovAsHour ? "урок = час" : "по длительности уроков"}.`
+    + " «В неделю» — часы в учебную неделю по действующему расписанию: по ним считается зарплата."
     + (ovSince ? ` До ${dotted(ovSince)} — по действующему расписанию, с этого дня — по отметкам в боте.` : "")
     + " Кто в боте не отмечается — по расписанию. Нажмите на клетку — уроки этого дня."
     + (onAdminCount ? ` В расписании ${onAdminCount} ${plural(onAdminCount, "занятие записано", "занятия записаны", "занятий записано")}`
@@ -377,19 +394,19 @@ function renderOverviewSheet() {
     const single = row.schools.length === 1 && !row.subs ? row.schools[0].name : "";
     const note = [single, row.tracked ? "" : "по расписанию"].filter(Boolean).join(" · ");
     const subRows = single ? "" : row.schools.map((s) => `
-      <tr class="ov-s"><th class="ov-name" scope="row">${escapeHtml(s.name)}</th>${ovCells(s.cells, sheet.days, null, [s.school_id])}${ovTotalCell(s.total, false)}</tr>`).join("");
+      <tr class="ov-s"><th class="ov-name" scope="row">${escapeHtml(s.name)}</th>${ovCells(s.cells, sheet.days, null, [s.school_id])}${ovWeekCell(ovWeekHours(month, row.user_id, s.school_id), false)}${ovTotalCell(s.total, false)}</tr>`).join("");
     const subs = row.subs ? `
-      <tr class="ov-s sub"><th class="ov-name" scope="row">замена</th>${ovCells(row.subs.cells, sheet.days)}${ovTotalCell(row.subs.total, false)}</tr>` : "";
+      <tr class="ov-s sub"><th class="ov-name" scope="row">замена</th>${ovCells(row.subs.cells, sheet.days)}<td class="ov-week"></td>${ovTotalCell(row.subs.total, false)}</tr>` : "";
     return `
       <tr class="ov-t"><th class="ov-name" scope="row"><b>${escapeHtml(row.name)}</b>${note ? `<small>${escapeHtml(note)}</small>` : ""}</th>
-        ${ovCells(row.cells, sheet.days, row.user_id, row.schools.map((s) => s.school_id))}${ovTotalCell(row.total, true)}</tr>${subRows}${subs}`;
+        ${ovCells(row.cells, sheet.days, row.user_id, row.schools.map((s) => s.school_id))}${ovWeekCell(ovWeekHours(month, row.user_id), true)}${ovTotalCell(row.total, true)}</tr>${subRows}${subs}`;
   }).join("");
   host.innerHTML = `
     <div class="card ov-sheet-wrap" id="ovSheetWrap" tabindex="0" role="region" aria-label="Табель за ${escapeHtml(monthLabel(month))}">
       <table class="ov-sheet">
-        <thead><tr><th class="ov-name" scope="col">Преподаватель</th>${head}<th class="ov-sum" scope="col">Итого</th></tr></thead>
+        <thead><tr><th class="ov-name" scope="col">Преподаватель</th>${head}<th class="ov-week" scope="col" title="Часов в учебную неделю по расписанию — по ним считается зарплата" aria-label="В неделю"><span class="ov-wide">В неделю</span><span class="ov-narrow" aria-hidden="true">Нед.</span></th><th class="ov-sum" scope="col">Итого</th></tr></thead>
         <tbody>${body}</tbody>
-        <tfoot><tr><th class="ov-name" scope="row">Всего за день</th>${ovCells(sheet.totals, sheet.days)}${ovTotalCell(sheet.grand, true)}</tr></tfoot>
+        <tfoot><tr><th class="ov-name" scope="row">Всего за день</th>${ovCells(sheet.totals, sheet.days)}${ovWeekCell((ovWeekly[month] || []).reduce((sum, w) => sum + w.hours, 0), true)}${ovTotalCell(sheet.grand, true)}</tr></tfoot>
       </table>
     </div>`;
   // К сегодняшнему дню: он не должен прятаться за закреплённой колонкой с именами

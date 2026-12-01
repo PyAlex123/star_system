@@ -8,6 +8,7 @@ from datetime import date, timedelta
 
 import pytest
 from openpyxl import load_workbook
+from io import BytesIO as io_bytes
 
 from backend import config, db, excel
 from backend.checkin import clock, service, store
@@ -498,6 +499,21 @@ def test_photo_during_checkin_is_not_a_cabinet_photo():
     checkin(now_at(MON, "08:50"))
     assert service.receive_closing_photo(2, "p", "pu", now_at(MON, "08:51")) is None, "идёт отметка — нужен кругляшок"
     assert service.receive_closing_photo(3, "p", "pu", now_at(MON, "08:51")) is None, "уроков нет"
+
+
+def test_month_report_has_weekly_load():
+    """Отчёт месяца и Excel — с часами в учебную неделю по расписанию (по ним считается зарплата)."""
+    prepare(entry(1), entry(2, start="11:00", end="11:45"), entry(3, weekday=3))
+    now_at(MON, "07:00")
+    report = service.month_report(2026, 11)
+    assert report["week"] == {"from": "2026-11-23", "to": "2026-11-29"}
+    assert report["weekly"] == [{"user_id": 2, "hours": 3.0, "schools": [{"school_id": 1, "hours": 3.0}]}]
+    assert report["teachers"][0]["weekly_hours"] == 3.0
+    sheet = load_workbook(io_bytes(excel.build_hours_report(report, "x")))["Преподаватели"]
+    header = [c.value for c in sheet[1]]
+    assert sheet.cell(row=2, column=header.index("Часов в неделю") + 1).value == 3.0
+    december = service.month_report(2026, 12)
+    assert december["week"]["from"] == "2026-11-30", "будущий месяц — по его первой неделе"
 
 
 def test_school_without_coords_goes_to_review():

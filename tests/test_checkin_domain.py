@@ -666,6 +666,24 @@ def test_due_for_review():
     assert not d.due_for_review(dict(planned, status="cancelled"), at(MON, "10:00"), 15)
 
 
+# ── Нагрузка в учебную неделю ─────────────────────────────────────────────────
+
+def test_weekly_load_by_schedule():
+    """Часы в учебную неделю по расписанию — по ним считается зарплата: урок = час, по школам;
+    объединённые классы — один урок; урок вдвоём — у каждого учителя свой."""
+    assert d.load_week(date(2026, 12, 2)) == (date(2026, 11, 30), date(2026, 12, 6))
+    db_ = database(entry(1, user_id=2), entry(2, class_id=2, weekday=2, user_id=2, start="10:00", end="10:30"),
+                   entry(3, class_id=1, weekday=3, user_id=3), entry(4, class_id=1, weekday=3, user_id=2),
+                   entry(5, class_id=2, weekday=4, user_id=1))
+    db_["schedule"].append(dict(entry(6, class_id=3, weekday=1, user_id=2), start="09:00", end="09:45"))
+    week = d.schedule_lessons(db_, NEXT_MON, NEXT_MON + timedelta(days=6), [])
+    load = d.weekly_load(week, lesson_as_hour=True)
+    assert load[2] == {"hours": 4.0, "schools": {1: 2.0, 2: 1.0, 3: 1.0}}
+    assert load[3] == {"hours": 1.0, "schools": {1: 1.0}}
+    assert 1 not in load, "администратор уроков не ведёт"
+    assert d.weekly_load(week, lesson_as_hour=False)[2]["hours"] == 2.75, "без «урок = час» — по длительности"
+
+
 # ── Фото кабинета ─────────────────────────────────────────────────────────────
 
 def test_closing_due_after_last_lesson_of_the_day():

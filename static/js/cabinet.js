@@ -138,6 +138,19 @@ function cabinetState(lesson, tracked) {
   return ckStateLabel(lesson.state);
 }
 
+/** Нагрузка в учебную неделю по расписанию — по ней считается зарплата. */
+function weeklyTile(weekly) {
+  return `${ckHours(weekly?.hours || 0)}<small>ч</small>`;
+}
+
+function weeklyNote(weekly) {
+  if (!weekly) return "";
+  const schools = (weekly.schools || []).length > 1
+    ? ` По школам: ${weekly.schools.map((s) => `${escapeHtml(s.name)} — ${ckHours(s.hours)} ч`).join(", ")}.` : "";
+  return `В неделю — часы в учебную неделю по действующему расписанию (неделя с ${escapeHtml(dotted(weekly.from))}):
+    по ним считается зарплата.${schools}`;
+}
+
 function cabinetRow(lesson, tracked, withDate = false) {
   const where = [lesson.class, lesson.school, lesson.room ? `каб. ${lesson.room}` : ""].filter(Boolean).map(escapeHtml).join(" · ");
   const meta = [
@@ -191,10 +204,12 @@ function renderCabinetMonth() {
     ["По расписанию", fmt(s.planned), ""],
     ["Засчитано", fmt(s.confirmed), "ok"],
     ["Часы", ckHours(s.hours), "ok"],
+    ["В неделю", weeklyTile(data.weekly), ""],
     ["Опоздания", s.late ? `${fmt(s.late)}<small>${fmt(s.late_minutes)} мин</small>` : "0", s.late ? "late" : ""],
     ["Ждут решения", fmt(s.pending), s.pending ? "review" : ""],
     ["Не засчитано", fmt(s.rejected), s.rejected ? "missing" : ""],
   ].map(([label, value, kind]) => `<div class="tile ck-tile ${kind}"><span>${label}</span><b>${value}</b></div>`).join("");
+  $("meWeekly").innerHTML = weeklyNote(data.weekly);
   const r = data.rules;
   const once = r.whole_day
     ? "Одна отметка — на все уроки дня в этой школе: если вы уже в школе, можно отметиться и раньше"

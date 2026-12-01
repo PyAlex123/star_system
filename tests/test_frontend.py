@@ -555,7 +555,8 @@ def test_timesheet_rows_are_teachers_only():
 
 
 def test_timesheet_counts_lessons_from_checkins():
-    """Засчитанный урок — его часы; без отметки — «плохая» клетка; впереди — план; отменённый не считается."""
+    """Засчитанный урок — его часы; без отметки — «плохая» клетка; сегодня впереди — план; отменённый не считается;
+    дни после сегодняшнего пустые — этих часов ещё нет."""
     result = ov("""(() => { const t = sheet({lessons: [
         L("2026-11-16", 2, 1, "ok", 1), L("2026-11-16", 2, 1, "late", 1), L("2026-11-16", 2, 2, "ok", 1),
         L("2026-11-17", 2, 1, "missing", 0), L("2026-11-17", 2, 1, "cancelled", 0),
@@ -566,8 +567,8 @@ def test_timesheet_counts_lessons_from_checkins():
               total: r.total, schools: r.schools.map((s) => [s.name, s.total.done]), grand: t.grand.done,
               dayTotal: t.totals[15].done}; })()""")
     assert result["d16"] == [3, "done"] and result["d17"] == [1, "bad"]
-    assert result["d18"] == "ahead" and result["d19"] == [1, "ahead"]
-    assert result["total"] == {"done": 3, "ahead": 2, "bad": 1, "soft": 0}
+    assert result["d18"] == "ahead" and result["d19"] == [0, ""], "завтра — пусто"
+    assert result["total"] == {"done": 3, "ahead": 1, "bad": 1, "soft": 0}
     assert result["schools"] == [["Hello Kids", 2], ["Mezon School", 1]], "строки по школам"
     assert result["grand"] == 3 and result["dayTotal"] == 3
 
@@ -584,7 +585,7 @@ def test_timesheet_substitution_is_a_separate_row():
 def test_timesheet_manual_hours_and_duration_mode():
     result = ov("""(() => {
       const manual = row(sheet({lessons: [L("2026-11-16", 2, 1, "missing", 1.5)]}), 2).cells[15];
-      const byMinutes = row(sheet({asHour: false, lessons: [L("2026-11-19", 2, 1, "ahead", 0)]}), 2).cells[18];
+      const byMinutes = row(sheet({asHour: false, lessons: [L("2026-11-18", 2, 1, "ahead", 0)]}), 2).cells[17];
       return [manual.done, ovCellKind(manual), byMinutes.ahead]; })()""")
     assert result == [1.5, "done", 0.75], "ручные часы засчитаны; без правила «урок = час» — по длительности"
 
@@ -595,7 +596,8 @@ def test_timesheet_schedule_lessons_from_report():
     result = ov("""(() => {
       const S = (date, state, hours) => L(date, 3, 1, state, hours, {id: null, source: "schedule", entry_ids: [1, 2],
                                                                     status_label: "по расписанию"});
-      const t = sheet({lessons: [S("2026-11-02", "ok", 1), S("2026-11-09", "ok", 1), S("2026-11-23", "ahead", 0),
+      const t = sheet({lessons: [S("2026-11-02", "ok", 1), S("2026-11-09", "ok", 1), S("2026-11-18", "ahead", 0),
+                                 S("2026-11-23", "ahead", 0),
                                  L("2026-11-16", 2, 1, "ok", 0, {id: 7, hours_override: 0})]});
       const b = row(t, 3);
       return {done: b.total.done, ahead: b.total.ahead, kind: ovCellKind(b.cells[1]),

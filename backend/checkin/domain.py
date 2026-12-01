@@ -689,6 +689,30 @@ def video_problem(kind: str, forwarded: bool, received_at: datetime,
     return None
 
 
+# ── Нагрузка в учебную неделю ─────────────────────────────────────────────────
+
+def load_week(reference: date) -> Tuple[date, date]:
+    """Учебная неделя (понедельник — воскресенье), в которую попадает дата."""
+    monday = reference - timedelta(days=reference.weekday())
+    return monday, monday + timedelta(days=6)
+
+
+def weekly_load(lessons: Iterable[Lesson], lesson_as_hour: bool) -> Dict[int, Dict[str, Any]]:
+    """Нагрузка в учебную неделю — по ней считается зарплата: часы преподавателя за неделю по действующему
+    расписанию (lessons — уроки одной недели из schedule_lessons без календаря: праздники и отмены не в счёт)
+    и по школам. Урок = час (lesson_as_hour), иначе по длительности. {user_id: {"hours", "schools": {id: часы}}}"""
+    minutes: Dict[int, Dict[str, Any]] = {}
+    for lesson in lessons:
+        if lesson.get("status") == CANCELLED or lesson.get("user_id") is None:
+            continue
+        spent = 60 if lesson_as_hour else duration_minutes(lesson)
+        row = minutes.setdefault(lesson["user_id"], {"total": 0, "schools": {}})
+        row["total"] += spent
+        row["schools"][lesson["school_id"]] = row["schools"].get(lesson["school_id"], 0) + spent
+    return {uid: {"hours": hours(row["total"]), "schools": {sid: hours(m) for sid, m in row["schools"].items()}}
+            for uid, row in minutes.items()}
+
+
 # ── Часы и деньги ─────────────────────────────────────────────────────────────
 
 def counted_minutes(lesson: Lesson, lesson_as_hour: bool = False) -> int:
