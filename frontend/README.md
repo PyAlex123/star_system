@@ -21,11 +21,21 @@
 |---|---|---|
 | 0 | Каркас сборки, стенд паритета | `vite.config.ts`, `e2e/` |
 | 1 | Общий слой (из `static/js/common.js`) и витрина `/_ui` | `src/shared/`, `src/pages/ui/` |
+| 2 | Вход учителя `/login`, вход ученика `/enter`, опрос на уроке `/m/<код>` | `src/pages/{login,enter,m}/`, `src/shared/monitoring/`, `src/shared/telegram/` |
 
 Общий слой: `shared/lib` (слова и числа, даты, телефон, параллели классов), `shared/api` (подпуть, `requestJson` +
 `ApiError`), `shared/theme` (смена темы и режима, хуки `useTheme`/`useMode`), `shared/ui` (`Icon`, `PhoneLink`,
 `PillStar`, `Seg`, `Field`, `WeekBars`, `Toast` + `ToastHost`, `Modal`). Компоненты выдают ту же разметку, что старые
 строковые помощники. Витрина `/_ui` на React совпадает со старой пиксель в пиксель во всех темах.
+
+Опрос на уроке (`pages/m/`): `controller.ts` — состояние страницы (опрос сервера, экраны, ответы), `memory.ts` —
+память устройства (`localStorage zv_m_<код>`: ученик, участие, очередь неотправленных ответов — ключ и формат прежние).
+Вопросы рисует `shared/monitoring/QuestionView.tsx` — он же пригодится превью конструктора в панели (этап 10; до тех пор
+панель живёт на `static/js/m-render.js`). Страница опроса не тянет TanStack Query: её открывают с телефонов, вес
+проверяет `tests/test_react.py::test_poll_page_weight`.
+
+Python-тесты сервера Node не требуют: `tests/conftest.py` подкладывает учебную сборку с теми же входами, что в
+`vite.config.ts`.
 
 ## Команды
 

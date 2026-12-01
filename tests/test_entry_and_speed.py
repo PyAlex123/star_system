@@ -5,7 +5,7 @@ import re
 from PIL import Image
 
 from backend import config
-from conftest import jpeg_bytes
+from conftest import ROOT, jpeg_bytes
 
 
 # ── Главная и журнал ─────────────────────────────────────────────────────────
@@ -29,13 +29,16 @@ def test_journal_opens_for_teacher(teacher):
     assert "Журнал звёзд" in r.text
 
 
-def test_after_login_teacher_goes_to_journal(client):
-    assert 'BASE + "/teacher"' in client.get("/login").text
+def test_after_login_teacher_goes_to_journal():
+    """После входа — журнал (или свой адрес из ?next); сам переход проверяет Vitest (pages/login)."""
+    src = (ROOT / "frontend" / "src" / "pages" / "login" / "logic.ts").read_text(encoding="utf-8")
+    assert 'base + "/teacher"' in src
 
 
-def test_login_pages_link_back_to_choice(client):
-    for page in ("/login", "/enter"):
-        assert 'href="/"' in client.get(page).text, page
+def test_login_pages_link_back_to_choice():
+    for page in ("login/LoginPage.tsx", "enter/EnterPage.tsx"):
+        src = (ROOT / "frontend" / "src" / "pages" / page).read_text(encoding="utf-8")
+        assert 'href={`${BASE}/`}' in src, page
 
 
 def test_cards_link_to_journal(teacher):

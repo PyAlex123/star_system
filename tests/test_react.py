@@ -41,7 +41,8 @@ def test_sources_exist():
 
 # Служебные слова на экране (как tests/test_service_texts.py). initData здесь не ищем: это имя поля
 # Telegram WebApp, в коде оно законно; на экране его ловит проверка страниц и тесты компонентов.
-SERVICE = re.compile(r"\.env\b|BOT_TOKEN|BOT_USERNAME|TEACHER_PASSWORD|DEV_LOGIN|\bJWT\b|uvicorn", re.I)
+# Имена переменных окружения — заглавными: поле ответа сервера bot_username (/healthz) в коде законно.
+SERVICE = re.compile(r"(?i:\.env\b)|BOT_TOKEN|BOT_USERNAME|TEACHER_PASSWORD|DEV_LOGIN|\bJWT\b|(?i:uvicorn)")
 
 
 @pytest.mark.parametrize("path", sources(), ids=lambda p: str(p.relative_to(SRC)))
@@ -97,6 +98,25 @@ def test_built_manifest():
         assert "css" not in chunk, f"{key}: стили не должны идти через сборку"
         assert not chunk.get("dynamicImports"), f"{key}: динамический import()"
         assert chunk["file"].startswith("assets/")
+
+
+# Вес страницы опроса: её открывают ученики на телефонах по мобильной сети. Сейчас ~76 КБ gzip (из них React —
+# около 60); граница с запасом, чтобы тяжёлая библиотека не пришла незаметно.
+M_BUDGET_GZIP = 90 * 1024
+
+
+@pytest.mark.skipif(not MANIFEST.is_file(), reason="интерфейс не собран (cd frontend && npm run build)")
+def test_poll_page_weight():
+    import gzip
+    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    keys, todo = [], ["src/entries/m.tsx"]
+    while todo:
+        key = todo.pop()
+        if key not in keys:
+            keys.append(key)
+            todo.extend(data[key].get("imports", []))
+    size = sum(len(gzip.compress((MANIFEST.parent.parent / data[k]["file"]).read_bytes(), 9)) for k in keys)
+    assert size <= M_BUDGET_GZIP, f"страница опроса весит {size // 1024} КБ gzip (граница {M_BUDGET_GZIP // 1024})"
 
 
 # ── Vitest и проверка типов ──────────────────────────────────────────────────

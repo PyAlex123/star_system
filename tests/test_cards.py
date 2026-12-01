@@ -113,6 +113,8 @@ def test_telegram_login_only_admin(school_teacher):
     assert "Менять может только администратор" in html, "причина видна сразу, а не только в подсказке"
 
 
-def test_enter_page_takes_login_from_qr(client):
-    html = client.get("/enter?login=ivanov.a").text
-    assert 'get("login")' in html
+def test_enter_page_takes_login_from_qr():
+    """Логин с QR-карточки (?login=) подставляется в форму входа; поведение проверяет Vitest (pages/enter)."""
+    from conftest import ROOT
+    src = (ROOT / "frontend" / "src" / "pages" / "enter" / "EnterPage.tsx").read_text(encoding="utf-8")
+    assert 'get("login")' in src

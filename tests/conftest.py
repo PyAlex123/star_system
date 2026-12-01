@@ -68,6 +68,24 @@ passwords.ITERATIONS = 2_000
 # табеля задают её сами (store.set_setting)
 checkin_store.SETTINGS["checkin_since"]["default"] = ""
 
+# Страницы на React подключают сборку по manifest.json. Тесты сервера Node не требуют и от того, собран ли
+# интерфейс локально, не зависят: учебная сборка с теми же входами, что в frontend/vite.config.ts.
+# Настоящую сборку проверяют tests/test_react.py и стенд паритета.
+def _test_dist() -> Path:
+    import re
+    names = re.search(r"const ENTRIES = \[([^\]]*)\]", (ROOT / "frontend" / "vite.config.ts").read_text(encoding="utf-8"))
+    entries = re.findall(r'"([a-z]+)"', names.group(1))
+    root = Path(_DATA_DIR) / "dist"
+    (root / ".vite").mkdir(parents=True, exist_ok=True)
+    manifest = {f"src/entries/{n}.tsx": {"file": f"assets/{n}-TEST.js", "isEntry": True, "imports": ["_shared-TEST.js"]}
+                for n in entries}
+    manifest["_shared-TEST.js"] = {"file": "assets/shared-TEST.js"}
+    (root / ".vite" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+config.DIST_DIR = _test_dist()
+
 
 # ── Изоляция ─────────────────────────────────────────────────────────────────
 

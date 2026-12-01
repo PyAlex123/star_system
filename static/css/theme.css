@@ -49,6 +49,8 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }   /* hidden побеждает display любого класса */
+/* Корень страниц на React (frontend/): обёртка не участвует в раскладке — дети ведут себя как дети <body> */
+body > #root { display: contents; }
 html { -webkit-text-size-adjust: 100%; }
 
 body {

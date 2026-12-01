@@ -77,8 +77,8 @@ def test_teacher_cookie_is_not_a_student_session(teacher):
 
 @pytest.mark.parametrize("path,marker", [
     ("/", "Я ученик"),
-    ("/login", "Панель учителя"),
-    ("/enter", "Вход в кабинет"),
+    ("/login", 'src="/static/dist/assets/login-'),      # страницы на React: текст рисует сборка
+    ("/enter", 'src="/static/dist/assets/enter-'),
     ("/app", "Открываем твой кабинет"),
 ])
 def test_public_pages(client, path, marker):

@@ -91,7 +91,8 @@ def prefix(monkeypatch):
 def test_prefix_in_page_links(client, prefix):
     html = client.get("/login").text
     assert 'href="/stars/static/css/theme.css?v=' in html
-    assert 'const BASE = "/stars"' in html
+    assert 'window.APP_BASE = "/stars"' in html
+    assert 'src="/stars/static/dist/assets/login-' in html, "сборка React — с подпутём"
 
 
 def test_prefix_in_login_redirect(client, prefix):

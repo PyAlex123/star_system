@@ -74,6 +74,6 @@ test("сценарий: вход учителя формой", async ({ page }) 
   await page.locator("#password").press("Enter");
   await page.waitForURL(/\/teacher/);
   await settle(page);
-  requests.expectSame("login-flow");
+  await requests.expectSame("login-flow");
   expect(new URL(page.url()).pathname).toBe("/teacher");
 });

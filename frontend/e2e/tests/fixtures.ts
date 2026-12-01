@@ -29,7 +29,11 @@ export const test = base.extend<Options & Fixtures>({
     // Скрипт Telegram WebApp на стенде — пустой: как обычный браузер вне Telegram (и без выхода в интернет)
     await page.route(/telegram\.org\//, (route) => route.fulfill({ contentType: "application/javascript", body: "" }));
     page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-    page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
+    // «Failed to load resource» — сетевой шум браузера (401 на неверный пароль, нет связи), не ошибка кода;
+    // 404 ловится отдельно по ответам
+    page.on("console", (m) => {
+      if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) errors.push(`console: ${m.text()}`);
+    });
     page.on("response", (r) => { if (r.status() === 404) errors.push(`404: ${new URL(r.url()).pathname}`); });
     await use(page);
     expect(errors, "ошибки в консоли и 404").toEqual([]);
@@ -61,6 +65,18 @@ export async function settle(page: Page) {
   // Ленивые картинки вне экрана сами не загрузятся, а при снимке всей страницы — загрузятся посреди снимка
   await page.evaluate(() => document.querySelectorAll("img[loading=lazy]").forEach((img) => img.setAttribute("loading", "eager")));
   await page.waitForFunction(() => Array.from(document.images).every((img) => img.complete));
+  // Поля формы Chromium иногда раскладывает до загрузки нужной части шрифта (цифры и кириллица — разные файлы)
+  // и потом не перекладывает: текст в <select> «прыгает» на пиксель случайно и у старой, и у новой страницы.
+  // Смена шрифта туда и обратно заставляет разложить заново — уже загруженным шрифтом.
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLElement>("select, input, textarea, button")) {
+      const before = el.style.fontFamily;
+      el.style.fontFamily = "monospace";
+      void el.offsetHeight;
+      el.style.fontFamily = before;
+    }
+    void document.body.offsetHeight;
+  });
   await page.waitForTimeout(150);
 }
 
@@ -94,18 +110,28 @@ function domSkeleton(): string {
   return lines.join("\n") + "\n";
 }
 
-/** Записывает изменяющие запросы страницы (метод, путь, тело JSON) — для сравнения сценариев старого и нового. */
+/** Записывает изменяющие запросы страницы (метод, путь, тело JSON) — для сравнения сценариев старого и нового.
+ *  Считаются запросы, на которые пришёл ответ (без связи браузер их не отправит; страница может уйти, не дочитав
+ *  ответ). Случайные значения заменены: код ссылки школы и участие в опросе разные на старом и новом сервере. */
 export function recordMutations(page: Page) {
-  const log: Array<{ method: string; path: string; body: unknown }> = [];
+  type Entry = { method: string; path: string; body: unknown };
+  const pending: Array<Promise<Entry | null>> = [];
   page.on("request", (req) => {
     if (req.method() === "GET" || req.method() === "HEAD") return;
     const url = new URL(req.url());
     let body: unknown = req.postData();
-    try { body = body ? JSON.parse(body as string) : null; } catch { /* форма или файл — как есть */ }
-    log.push({ method: req.method(), path: url.pathname + url.search, body });
+    try {
+      body = body ? JSON.parse(body as string, (k, v) => (k === "token" && typeof v === "string" ? "<участие>" : v)) : null;
+    } catch { /* форма или файл — как есть */ }
+    const path = (url.pathname + url.search).replace(/^\/api\/m\/[^/]+\//, "/api/m/<ссылка>/");
+    const entry = { method: req.method(), path, body };
+    pending.push(req.response().then((r) => (r ? entry : null), () => null));
   });
   return {
     /** Сравнить журнал запросов с эталоном. */
-    expectSame: (name: string) => expect(JSON.stringify(log, null, 1) + "\n").toMatchSnapshot(`${name}.requests.json`),
+    expectSame: async (name: string) => {
+      const log = (await Promise.all(pending)).filter(Boolean);
+      expect(JSON.stringify(log, null, 1) + "\n").toMatchSnapshot(`${name}.requests.json`);
+    },
   };
 }
