@@ -188,7 +188,7 @@ class ResponseHeaders:
 # повторное сжатие только тратит процессор. Ответы API не трогаем: они маленькие,
 # а сжатие ответов с секретами рядом с текстом от пользователя — лишний риск (BREACH).
 _COMPRESSIBLE_STATIC = (".css", ".js", ".svg")
-_COMPRESSIBLE_PAGES = {"/", "/teacher", "/login", "/enter", "/app", "/_ui", "/_ui-next", "/m"}
+_COMPRESSIBLE_PAGES = {"/", "/teacher", "/login", "/enter", "/app", "/_ui", "/m"}
 
 
 def _compressible(path: str) -> bool:
@@ -359,17 +359,10 @@ def monitoring_page(code: str, request: Request):
     return response
 
 
-@app.get("/_ui-next", response_class=HTMLResponse, dependencies=[Depends(require_superadmin_page)])
-def ui_showcase_next(request: Request):
-    """Перенос интерфейса на React, этап 0: проверка сборки (frontend/src/entries/ui.tsx).
-    На этапе 1 витрина /_ui сама переедет на React, этот адрес уйдёт."""
-    theme = themes.clean_theme(request.query_params.get("theme")) or themes.DEFAULT_THEME
-    return _page("ui-next.html", request, theme)
-
-
 @app.get("/_ui", response_class=HTMLResponse, dependencies=[Depends(require_superadmin_page)])
 def ui_showcase(request: Request):
-    """Витрина компонентов во всех темах — для проверки дизайна. Только администратор."""
+    """Витрина компонентов во всех темах — для проверки дизайна. Только администратор.
+    Страница на React (frontend/src/pages/ui), оболочка — static/ui.html."""
     theme = themes.clean_theme(request.query_params.get("theme")) or themes.DEFAULT_THEME
     return _page("ui.html", request, theme)
 

@@ -50,11 +50,7 @@ try {
     { data: { login: "admin", password: QA.passwords.admin } });
   if (!staff.ok()) problems.push(`вход администратора: ${staff.status()}`);
   await visit("/teacher");
-  await visit("/_ui-next", async () => {
-    await page.locator("#reactStatus").filter({ hasText: "сервер отвечает" }).waitFor();
-    const loaded = await page.locator("main img").evaluate((img) => img.naturalWidth > 0);
-    if (!loaded) problems.push("картинка на /_ui-next не загрузилась");
-  });
+  await visit("/_ui", () => page.locator("#root .page-title").waitFor());   // витрина на React отрисовалась
   const link = await (await page.request.get(`${PREFIX}/api/monitoring/link?school_id=1`)).json();
   await context.clearCookies();
   await visit(link.path);

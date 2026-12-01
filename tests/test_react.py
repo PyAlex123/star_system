@@ -115,3 +115,15 @@ def test_typescript():
 def test_vitest():
     r = run_npm("test", "--silent", "--", "--reporter=dot")
     assert r.returncode == 0, r.stdout[-6000:] + r.stderr[-2000:]
+
+
+# ── Правила, общие для сервера и интерфейса ──────────────────────────────────
+
+def test_parallel_rule_matches_server():
+    """Параллель класса в интерфейсе (shared/lib/classes.ts) и на сервере (stats.parallel_of) — одно правило:
+    общая таблица случаев, её проверяет и Vitest."""
+    from backend import stats
+    cases = json.loads((SRC / "shared" / "lib" / "parallel.cases.json").read_text(encoding="utf-8"))
+    assert cases
+    for name, parallel in cases:
+        assert stats.parallel_of(name) == parallel, name

@@ -15,6 +15,18 @@
 - Стили — обычные файлы `static/css`, подключаются в оболочке; через сборку CSS не идёт.
 - Подпуть сайта неизвестен при сборке: `base: "./"` в `vite.config.ts`, адреса API и картинок — от `window.APP_BASE`.
 
+## Что уже на React
+
+| Этап | Что | Где |
+|---|---|---|
+| 0 | Каркас сборки, стенд паритета | `vite.config.ts`, `e2e/` |
+| 1 | Общий слой (из `static/js/common.js`) и витрина `/_ui` | `src/shared/`, `src/pages/ui/` |
+
+Общий слой: `shared/lib` (слова и числа, даты, телефон, параллели классов), `shared/api` (подпуть, `requestJson` +
+`ApiError`), `shared/theme` (смена темы и режима, хуки `useTheme`/`useMode`), `shared/ui` (`Icon`, `PhoneLink`,
+`PillStar`, `Seg`, `Field`, `WeekBars`, `Toast` + `ToastHost`, `Modal`). Компоненты выдают ту же разметку, что старые
+строковые помощники. Витрина `/_ui` на React совпадает со старой пиксель в пиксель во всех темах.
+
 ## Команды
 
 ```bash

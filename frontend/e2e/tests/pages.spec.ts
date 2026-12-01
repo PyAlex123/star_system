@@ -55,6 +55,17 @@ test("витрина компонентов", async ({ page, theme }) => {
   await scene(page, "ui");
 });
 
+test("витрина: тёмный режим у clear", async ({ page, theme, mode }) => {
+  test.skip(theme !== "clear" || mode !== null, "переключатель светлой и тёмной — только у clear");
+  await loginStaff(page, "admin");
+  await page.goto("/_ui?theme=clear");
+  await page.getByRole("button", { name: "Тёмная" }).click();
+  expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe("dark");
+  const cookies = await page.context().cookies();
+  expect(cookies.find((c) => c.name === "zv_mode")?.value).toBe("dark");
+  await scene(page, "ui-dark");
+});
+
 test("сценарий: вход учителя формой", async ({ page }) => {
   const requests = recordMutations(page);
   await page.goto("/login?next=/teacher%23home");
