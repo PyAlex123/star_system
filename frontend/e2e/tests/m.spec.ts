@@ -1,7 +1,7 @@
 /* Страница опроса /m/<код>: вход ученика, вопросы всех типов, отправка, итог; память устройства, закрытый опрос.
    Опрос запускает учитель через API (форма с вопросами всех типов), после теста — закрывает. */
-import type { APIRequestContext, Page } from "@playwright/test";
-import { QA } from "./qa";
+import type { Page } from "@playwright/test";
+import { launch } from "./monitoring";
 import { expect, recordMutations, scene, test } from "./fixtures";
 
 const ALL_TYPES = [
@@ -16,25 +16,6 @@ const ALL_TYPES = [
   { type: "short", text: "Столица Узбекистана?", correct: ["Ташкент"] },
   { type: "long", text: "Что запомнилось на уроке?", required: false },
 ];
-
-/** Учитель запускает опрос для 5-А: форма с вопросами questions. Возвращает ссылку школы и функцию закрытия. */
-async function launch(playwright: { request: { newContext: (o: object) => Promise<APIRequestContext> } }, baseURL: string,
-                      questions: object[], kind = "test") {
-  const api = await playwright.request.newContext({ baseURL });
-  expect((await api.post("/api/auth/teacher", { data: { login: "teacher", password: QA.passwords.teacher } })).ok()).toBeTruthy();
-  const form = (await (await api.post("/api/monitoring/forms", { data: { school_id: 1, title: "Проверка стенда" } })).json()).form;
-  const saved = await api.put(`/api/monitoring/forms/${form.id}`,
-    { data: { title: "Проверка стенда", kind, settings: { after: "full" }, questions } });
-  expect(saved.ok(), await saved.text()).toBeTruthy();
-  const run = await api.post("/api/monitoring/runs", { data: { school_id: 1, form_id: form.id, class_ids: [1] } });
-  expect(run.ok(), await run.text()).toBeTruthy();
-  const runId = (await run.json()).run.id;
-  const link = await (await api.get("/api/monitoring/link?school_id=1")).json();
-  return {
-    path: link.path as string,
-    close: async () => { await api.post(`/api/monitoring/runs/${runId}/close`); await api.dispose(); },
-  };
-}
 
 /** Дождаться, пока очередь ответов на устройстве опустеет. Ответ на вопрос, изменённый до ответа сервера, заменяет
  *  в очереди ещё не отправленный (так и у старой страницы) — без ожидания число запросов зависело бы от скорости кликов. */

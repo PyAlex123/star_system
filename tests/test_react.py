@@ -100,23 +100,27 @@ def test_built_manifest():
         assert chunk["file"].startswith("assets/")
 
 
-# Вес страницы опроса: её открывают ученики на телефонах по мобильной сети. Сейчас ~76 КБ gzip (из них React —
-# около 60); граница с запасом, чтобы тяжёлая библиотека не пришла незаметно.
-M_BUDGET_GZIP = 90 * 1024
+# Вес страниц для учеников: их открывают на телефонах по мобильной сети. React — около 60 КБ gzip; опрос сейчас
+# ~74 КБ, кабинет ~86 КБ. Граница с запасом, чтобы тяжёлая библиотека не пришла незаметно.
+BUDGETS_GZIP = {"m": 90 * 1024, "app": 110 * 1024}
 
 
-@pytest.mark.skipif(not MANIFEST.is_file(), reason="интерфейс не собран (cd frontend && npm run build)")
-def test_poll_page_weight():
+def entry_weight(data: dict, entry: str) -> int:
     import gzip
-    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    keys, todo = [], ["src/entries/m.tsx"]
+    keys, todo = [], [f"src/entries/{entry}.tsx"]
     while todo:
         key = todo.pop()
         if key not in keys:
             keys.append(key)
             todo.extend(data[key].get("imports", []))
-    size = sum(len(gzip.compress((MANIFEST.parent.parent / data[k]["file"]).read_bytes(), 9)) for k in keys)
-    assert size <= M_BUDGET_GZIP, f"страница опроса весит {size // 1024} КБ gzip (граница {M_BUDGET_GZIP // 1024})"
+    return sum(len(gzip.compress((MANIFEST.parent.parent / data[k]["file"]).read_bytes(), 9)) for k in keys)
+
+
+@pytest.mark.skipif(not MANIFEST.is_file(), reason="интерфейс не собран (cd frontend && npm run build)")
+@pytest.mark.parametrize("entry", sorted(BUDGETS_GZIP))
+def test_student_page_weight(entry):
+    size = entry_weight(json.loads(MANIFEST.read_text(encoding="utf-8")), entry)
+    assert size <= BUDGETS_GZIP[entry], f"{entry}: {size // 1024} КБ gzip (граница {BUDGETS_GZIP[entry] // 1024})"
 
 
 # ── Vitest и проверка типов ──────────────────────────────────────────────────

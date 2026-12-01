@@ -115,13 +115,13 @@ def test_assets_are_versioned(teacher):
 
 def test_versioned_assets_cached_forever(client):
     html = client.get("/app").text
-    url = re.search(r'src="(/static/js/app\.js\?v=\w+)"', html).group(1)
+    url = re.search(r'href="(/static/css/app\.css\?v=\w+)"', html).group(1)
     cache = client.get(url).headers["cache-control"]
     assert "immutable" in cache and "max-age=31536000" in cache
 
 
 def test_plain_assets_still_revalidated(client):
-    assert client.get("/static/js/app.js").headers["cache-control"] == "no-cache"
+    assert client.get("/static/css/app.css").headers["cache-control"] == "no-cache"
 
 
 def test_version_follows_content(tmp_path, monkeypatch):
@@ -171,8 +171,13 @@ def test_prize_images_lazy():
     """Фото призов грузятся, только когда видны. Журнал учителя раньше тянул все
     восемь фото (~480 КБ) сразу, хотя вкладка «Призы» даже не открыта."""
     js = config.STATIC_DIR / "js"
-    for name in ("app.js", "teacher.js"):
+    for name in ("teacher.js",):
         source = (js / name).read_text(encoding="utf-8")
         tags = re.findall(r'<img src="\$\{escapeHtml\(assetUrl\(prize\.image\)\)\}"[^>]*>', source)
         assert tags, f"{name}: не нашёл тег фото приза — проверка устарела"
         assert all('loading="lazy"' in t for t in tags), f"{name}: {tags}"
+    # Кабинет ученика на React: фото призов рисуют Img и CardPhoto (атрибут проверяет и Vitest)
+    bits = (ROOT / "frontend" / "src" / "pages" / "app" / "parts" / "bits.tsx").read_text(encoding="utf-8")
+    tags = re.findall(r"<img [^>]*src=\{assetUrl\(src\)\}[^>]*>", bits)
+    assert len(tags) == 2, f"bits.tsx: не нашёл фото приза — проверка устарела: {tags}"
+    assert all('loading="lazy"' in t for t in tags), tags

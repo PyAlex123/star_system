@@ -48,7 +48,7 @@ def page_scripts(page: str) -> list:
     return [JS / name for name in re.findall(r'src="[^"]*/static/js/([\w.-]+\.js)"', html) if name != "common.js"]
 
 
-@pytest.mark.parametrize("page_html", ["app.html", "teacher.html"])
+@pytest.mark.parametrize("page_html", ["teacher.html"])        # кабинет ученика — на React (frontend/)
 def test_every_handler_in_markup_exists(page_html):
     """Каждая функция, на которую ссылается кнопка в разметке, объявлена в скриптах."""
     names = sorted(html_handlers(page_html))
