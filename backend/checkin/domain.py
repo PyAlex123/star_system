@@ -598,6 +598,46 @@ def soon_reminders(lessons: Iterable[Lesson], now: datetime, remind_before_min: 
     return result
 
 
+# ── Фото кабинета после последнего урока ──────────────────────────────────────
+
+def _closable_blocks(lessons: Iterable[Lesson], merge_gap_min: int, whole_day: bool) -> List[List[Lesson]]:
+    """Блоки, после которых просим фото кабинета: без отменённых уроков и только там, где
+    преподаватель отмечался (иначе неизвестно, был ли он в кабинете)."""
+    live = [l for l in lessons if l.get("status") != CANCELLED]
+    return [block for block in blocks(live, merge_gap_min, whole_day) if any(l.get("checkin_id") for l in block)]
+
+
+def closing_due(lessons: Iterable[Lesson], now: datetime, after_min: int, deadline_min: int,
+                merge_gap_min: int, whole_day: bool = False) -> List[Lesson]:
+    """После каких уроков пора просить фото пустого кабинета: последний урок блока (весь день в школе
+    или уроки подряд — как у отметки) закончился after_min минут назад, а срок deadline_min ещё не вышел.
+    Две школы за день — два запроса. after_min = 0 — не просить."""
+    if after_min <= 0:
+        return []
+    result = []
+    for block in _closable_blocks(lessons, merge_gap_min, whole_day):
+        last = max(block, key=_end)
+        if _end(last) + timedelta(minutes=after_min) <= now < _end(last) + timedelta(minutes=deadline_min):
+            result.append(last)
+    return result
+
+
+def closing_for_photo(lessons: Iterable[Lesson], at: datetime, deadline_min: int, merge_gap_min: int,
+                      whole_day: bool = False) -> Tuple[str, Optional[Lesson]]:
+    """Фото кабинета пришло раньше, чем бот попросил. ("due", урок) — последний урок блока уже кончился,
+    срок не вышел: фото принимаем сразу; ("early", урок) — уроки блока ещё идут (последний — урок);
+    ("none", None) — фото не про кабинет."""
+    early = None
+    for block in _closable_blocks(lessons, merge_gap_min, whole_day):
+        last = max(block, key=_end)
+        first_start = min(_start(l) for l in block)
+        if _end(last) <= at < _end(last) + timedelta(minutes=deadline_min):
+            return "due", last
+        if first_start <= at < _end(last):
+            early = last
+    return ("early", early) if early else ("none", None)
+
+
 # ── Проверка сообщений Telegram (для бота) ────────────────────────────────────
 
 def location_problem(forwarded: bool, venue: bool, live_period: Optional[int]) -> Optional[str]:

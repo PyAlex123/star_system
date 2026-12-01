@@ -7,7 +7,8 @@
 import asyncio
 from datetime import date, timedelta
 
-from aiogram.methods import (AnswerCallbackQuery, EditMessageText, SendDocument, SendMessage, SendVideoNote)
+from aiogram.methods import (AnswerCallbackQuery, EditMessageText, SendDocument, SendMessage, SendPhoto,
+                             SendVideoNote)
 
 from backend import db
 from backend.checkin import clock, notify, service, store
@@ -181,6 +182,33 @@ def test_far_checkin_one_card_for_the_whole_day():
     edit = next(c for c in calls if isinstance(c, EditMessageText))
     assert "✅ Засчитан — Администратор" in edit.text and edit.reply_markup is None
     assert edit.text.count("засчитан") == 3
+
+
+def test_cabinet_reminder_photo_and_missed_in_group():
+    """После урока — преподавателю напоминание с чек-листом; фото — в группу с подписью;
+    не прислал за час — «Нет фото кабинета»."""
+    teacher, group = setup_group()
+    teacher.location(at("08:50"))
+    teacher.video_note(at("08:51"))
+    at("09:46")
+    service.tick()
+    (reminder,) = sent_to(drain(teacher)[1], 900)
+    assert "Уроки в" in reminder.text and "закройте окна" in reminder.text and "фото пустого кабинета" in reminder.text
+    teacher.send(at("09:50"), photo=[{"file_id": "cab-1", "file_unique_id": "cab-u1", "width": 10, "height": 10}])
+    (photo,) = sent_to(drain(teacher)[1], GROUP, SendPhoto)
+    assert photo.photo == "cab-1" and "Кабинет после уроков" in photo.caption and "уроки до 09:45" in photo.caption
+    assert sent_to(drain(teacher)[1], GROUP, SendPhoto) == [], "второй раз не отправляется"
+
+
+def test_cabinet_missed_in_group():
+    teacher, group = setup_group()
+    teacher.location(at("08:50"))
+    teacher.video_note(at("08:51"))
+    for hhmm in ("09:46", "10:46"):
+        at(hhmm)
+        service.tick()
+    texts = [c.text for c in sent_to(drain(teacher)[1], GROUP)]
+    assert any("Нет фото кабинета" in t for t in texts)
 
 
 def test_old_checkins_are_not_copied_when_group_connects_late():

@@ -1117,6 +1117,14 @@ body:not(.can-desk) .desk-only { display: none !important; }
 .ck-feed-head b { font-size: 16px; }
 .ck-feed-lessons { margin: 0; padding: 0; list-style: none; color: var(--muted); }
 .ck-feed-lessons b { color: var(--text); font-weight: 600; }
+.ck-cab-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
+.ck-cab-photo { display: block; aspect-ratio: 1; border-radius: var(--r10); overflow: hidden; border: var(--bw) solid var(--line);
+  background: var(--surface-3); }
+.ck-cab-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ck-cab-photo.empty { display: flex; align-items: center; justify-content: center; padding: 8px; color: var(--muted);
+  font-size: 12px; line-height: 16px; text-align: center; }
+.ck-feed-cab .ck-note-box .ic { color: var(--muted); }
+.tag.tag-warn { background: var(--danger-bg); color: var(--danger); }
 .ck-lesson-media { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 14px; }
 
 /* ── Окна: классы, учителя, данные входа, тема ─────────────── */
@@ -1691,7 +1699,7 @@ input[type="time"]:focus { outline: none; border-color: var(--accent-text); box-
   .loc-result, .loc-manual summary { min-height: 44px; }
   .loc-radius input[type="number"] { flex-basis: 96px; }
   .ck-feed-item { grid-template-columns: 88px minmax(0, 1fr); gap: 12px; }
-  .ck-feed-item .ck-mapbox { grid-column: 1 / -1; }
+  .ck-feed-item .ck-mapbox, .ck-feed-item .ck-cab-photos { grid-column: 1 / -1; }
   .ck-note-box { width: 88px; height: 88px; }
   .ck-lesson-media { grid-template-columns: 88px minmax(0, 1fr); }
   .sch-row { grid-template-columns: 1fr 1fr; }

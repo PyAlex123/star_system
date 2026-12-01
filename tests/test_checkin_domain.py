@@ -666,6 +666,34 @@ def test_due_for_review():
     assert not d.due_for_review(dict(planned, status="cancelled"), at(MON, "10:00"), 15)
 
 
+# ── Фото кабинета ─────────────────────────────────────────────────────────────
+
+def test_closing_due_after_last_lesson_of_the_day():
+    """Через минуту после последнего урока дня в школе — фото кабинета; срок — 60 минут.
+    Без отметки (учителя не было) не просим; две школы — два запроса; отменённый урок не в счёт."""
+    day = [lesson(1, MON, "09:00", "09:45", checkin_id=7, status=d.CHECKED_IN),
+           lesson(2, MON, "11:00", "11:45", checkin_id=7, status=d.CHECKED_IN),
+           lesson(3, MON, "12:30", "13:15", school_id=2, checkin_id=8, status=d.LATE),
+           lesson(4, MON, "13:30", "14:15", school_id=2, status=d.CANCELLED)]
+    due = lambda hhmm: [l["id"] for l in d.closing_due(day, at(MON, hhmm), 1, 60, 30, whole_day=True)]
+    assert due("11:45") == [] and due("11:46") == [2], "через минуту после последнего урока в A"
+    assert due("12:45") == [], "срок вышел"
+    assert due("13:16") == [3], "в B последний — 12:30 (13:30 отменён)"
+    assert d.closing_due(day, at(MON, "11:46"), 0, 60, 30, True) == [], "0 — не просить"
+    absent = [lesson(1, MON, "09:00", "09:45", status=d.NO_CHECKIN)]
+    assert d.closing_due(absent, at(MON, "09:46"), 1, 60, 30, True) == [], "учитель не отмечался — не просим"
+
+
+def test_closing_for_photo_states():
+    day = [lesson(1, MON, "09:00", "09:45", checkin_id=7, status=d.CHECKED_IN),
+           lesson(2, MON, "11:00", "11:45", checkin_id=7, status=d.CHECKED_IN)]
+    state = lambda hhmm: d.closing_for_photo(day, at(MON, hhmm), 60, 30, whole_day=True)
+    assert state("11:45") == ("due", day[1]), "сразу после урока — не ждём напоминания"
+    assert state("10:00") == ("early", day[1]), "уроки ещё идут"
+    assert state("13:00") == ("none", None)
+    assert state("07:00") == ("none", None)
+
+
 # ── Проверка сообщений ────────────────────────────────────────────────────────
 
 def test_location_problems():

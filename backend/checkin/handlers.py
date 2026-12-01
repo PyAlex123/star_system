@@ -188,6 +188,16 @@ def video_reply(lang: str, result: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def closing_reply(lang: str, result: Dict[str, Any]) -> str:
+    """Ответ на фото кабинета. Пусто — следующее фото того же альбома: отвечаем один раз."""
+    kind = result["result"]
+    if kind == "too_early":
+        return t(lang, "close_too_early", time=result["time"])
+    if kind == "problem":
+        return t(lang, "close_forwarded" if result["problem"] == "forwarded" else "close_duplicate")
+    return t(lang, "close_ok") if result.get("reply") else ""
+
+
 def today_reply(lang: str, data: Dict[str, Any]) -> str:
     if not data["lessons"]:
         return t(lang, "today_empty")
@@ -358,6 +368,16 @@ def build_router() -> Router:
         if not user:
             return
         lang = lang_of(user.get("lang"))
+        if message.photo:
+            # После уроков — фото пустого кабинета; во время отметки фото — по-прежнему «нужен кругляшок»
+            photo = message.photo[-1]
+            closing = await _call(service.receive_closing_photo, user["id"], photo.file_id, photo.file_unique_id,
+                                  _when(message), message.forward_origin is not None, message.media_group_id)
+            if closing is not None:
+                text = closing_reply(lang, closing)
+                if text:
+                    await message.answer(text, reply_markup=menu_keyboard(lang))
+                return
         note = message.video_note
         kind = "video_note" if note else ("video" if message.video else "other")
         result = await _call(service.finish_checkin, user["id"], kind, message.forward_origin is not None,

@@ -183,6 +183,31 @@ MIGRATIONS: List[str] = [
         updated_at TEXT NOT NULL
     );
     """,
+    # 2 — фото кабинета после последнего урока дня в школе
+    """
+    -- Запрос «пришлите фото пустого кабинета» после последнего урока блока (lesson_id).
+    -- photos — [{file_id, unique_id, at}]: файлы лежат в Telegram, панель показывает их через бота.
+    CREATE TABLE closings (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id           INTEGER NOT NULL,
+        school_id         INTEGER NOT NULL,
+        date              TEXT NOT NULL,
+        lesson_id         INTEGER NOT NULL UNIQUE,
+        status            TEXT NOT NULL DEFAULT 'await_photo',
+        photos            TEXT NOT NULL DEFAULT '[]',
+        media_group_id    TEXT,
+        requested_at      TEXT NOT NULL,
+        deadline_at       TEXT NOT NULL,
+        received_at       TEXT,
+        report_chat_id    INTEGER,
+        report_message_id INTEGER,
+        missed_message_id INTEGER,
+        created_at        TEXT NOT NULL,
+        updated_at        TEXT NOT NULL
+    );
+    CREATE INDEX ix_closings_user ON closings (user_id, date);
+    CREATE INDEX ix_closings_status ON closings (status);
+    """,
 ]
 
 
@@ -248,6 +273,18 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "label": "Напомнить до урока, минут",
         "description": "За сколько минут до первого урока в школе бот напомнит отметиться, если отметки "
                        "ещё нет. В другой школе в тот же день — своё напоминание. 0 — не напоминать.",
+    },
+    "close_photo_after_min": {
+        "type": int, "default": 1, "min": 0, "max": 60,
+        "label": "Фото кабинета — через, минут",
+        "description": "Через сколько минут после последнего урока дня в школе бот напомнит выключить технику, "
+                       "закрыть окна, убрать мусор и попросит фото пустого кабинета. 0 — не просить.",
+    },
+    "close_photo_deadline_min": {
+        "type": int, "default": 60, "min": 5, "max": 240,
+        "label": "Фото кабинета — ждать, минут",
+        "description": "Сколько ждать фото после конца урока. Не прислал — в панели и в группе «нет фото кабинета»; "
+                       "часы урока не меняются.",
     },
     "report_chat_id": {
         "type": int, "default": 0, "min": -10**15, "max": 10**15, "hidden": True,

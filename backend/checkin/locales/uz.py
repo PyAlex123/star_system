@@ -108,6 +108,15 @@ TEXTS = {
                      "Agar joyida boʻlsangiz — «📍 Darsga keldim» tugmasini bosing va dumaloq video yozing.",
     "soon_reminder": "🔔 Soat {time} da dars: {school}, {cls}. Yetib kelgach, «📍 Darsga keldim» tugmasini bosing "
                      "va dumaloq video yozing.",
+    "close_request": "🧹 {school} dagi darslar tugadi. Ketishdan oldin:\n"
+                     "• kompyuterlar va texnikani oʻchiring;\n"
+                     "• derazalarni yoping;\n"
+                     "• axlat qoldirmang.\n\n"
+                     "Va boʻsh xonaning suratini yuboring.",
+    "close_ok": "✅ Xona surati qabul qilindi. Rahmat!",
+    "close_forwarded": "Uzatilgan surat mos emas — xonani hozir suratga oling.",
+    "close_duplicate": "Bu surat avval yuborilgan. Xonani yana suratga oling.",
+    "close_too_early": "Xona surati — oxirgi darsdan keyin, soat {time} da. Bot eslatadi.",
     "admin_bound": "Telegram bogʻlandi, {name}. Siz davomat administratorisiz: bu botni yopiq «Отметки» "
                    "guruhiga qoʻshing va u yerda /setchat buyrugʻini yuboring. U yerga belgilar va "
                    "tugmali dars kartochkalari keladi.",

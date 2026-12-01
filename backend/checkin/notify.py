@@ -3,7 +3,8 @@
   * копия каждой отметки в группу «Отметки»: текст, ответом на него — кругляшок;
   * карточка урока без отметки или со спорной отметкой — с кнопками решения;
   * карточка закрывается (без кнопок, с итогом), когда урок решён — в группе или в панели;
-  * напоминание преподавателю, что урок идёт, а отметки нет;
+  * напоминание преподавателю, что урок идёт, а отметки нет; после уроков — фото кабинета;
+  * фото кабинета в группу (или «нет фото кабинета», если срок вышел);
   * 1-го числа — сводка за прошлый месяц и Excel-отчёт.
 
 drain() зовут планировщик раз в минуту и бот сразу после отметки. Одновременно
@@ -18,7 +19,8 @@ from typing import Any, Dict, List, Optional
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
-from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters
+from aiogram.types import (BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
+                           ReplyParameters)
 
 from .. import config, db, excel
 from ..desk import store as desk_store
@@ -30,7 +32,8 @@ log = logging.getLogger("stars.checkin.notify")
 SEND_PAUSE_SEC = 0.05            # Telegram терпит ~30 сообщений в секунду; в группу — меньше
 MAX_TEACHER_LINES = 40           # длинная сводка обрезается — полный список в файле
 # Личные напоминания преподавателю: вид уведомления → ключ текста
-TEACHER_REMINDERS = {"late_teacher": "late_reminder", "soon_teacher": "soon_reminder"}
+TEACHER_REMINDERS = {"late_teacher": "late_reminder", "soon_teacher": "soon_reminder",
+                     "close_teacher": "close_request"}
 
 _locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
 
@@ -230,6 +233,38 @@ async def _send_reports(bot: Bot, chat_id: int, reports: List[Dict[str, Any]]) -
     return sent
 
 
+def cabinet_text(item: Dict[str, Any]) -> str:
+    """Подпись в группе: фото кабинета после уроков или «нет фото кабинета»."""
+    closing = item["closing"]
+    if closing["status"] == "received":
+        at = clock.hhmm(clock.parse(closing["received_at"])) if closing.get("received_at") else ""
+        return (f"🧹 <b>Кабинет после уроков</b> · {at} · {e(item['teacher'])}\n"
+                f"🏫 {e(item['school'])} · уроки до {item['until']}")
+    return (f"⚠️ <b>Нет фото кабинета</b> · {e(item['teacher'])}\n"
+            f"🏫 {e(item['school'])} · уроки до {item['until']}")
+
+
+async def _send_cabinets(bot: Bot, chat_id: int, items: List[Dict[str, Any]]) -> int:
+    """Фото кабинета — в группу «Отметки» (несколько — альбомом); срок вышел — строка «нет фото»."""
+    sent = 0
+    for item in items:
+        closing, photos = item["closing"], item["photos"]
+        if closing["status"] == "received" and photos:
+            if len(photos) == 1:
+                message = await bot.send_photo(chat_id, photos[0]["file_id"], caption=cabinet_text(item))
+            else:
+                album = [InputMediaPhoto(media=p["file_id"], caption=cabinet_text(item) if i == 0 else None)
+                         for i, p in enumerate(photos[:10])]
+                message = (await bot.send_media_group(chat_id, album))[0]
+            await _to_thread(service.mark_closing_report, closing["id"], "report_message_id", chat_id, message.message_id)
+        else:
+            message = await bot.send_message(chat_id, cabinet_text(item))
+            await _to_thread(service.mark_closing_report, closing["id"], "missed_message_id", chat_id, message.message_id)
+        sent += 1
+        await asyncio.sleep(SEND_PAUSE_SEC)
+    return sent
+
+
 async def _send_notifications(bot: Bot, chat_id: int, items: List[Dict[str, Any]]) -> int:
     sent = 0
     for item in items:
@@ -317,7 +352,7 @@ async def drain(bot: Optional[Bot]) -> Dict[str, Any]:
     async with _lock():
         box = await _to_thread(service.outbox)
         chat_id = box["chat_id"]
-        result = {"reports": 0, "notifications": 0, "closed": 0, "summary": False, "desk": 0}
+        result = {"reports": 0, "notifications": 0, "closed": 0, "summary": False, "desk": 0, "cabinets": 0}
         try:
             # Сначала личные напоминания — они не зависят от группы
             personal = [i for i in box["notifications"] if i["note"]["kind"] != "review"]
@@ -329,6 +364,7 @@ async def drain(bot: Optional[Bot]) -> Dict[str, Any]:
                     cards = [i for i in box["notifications"] if i["note"]["kind"] == "review"]
                     result["notifications"] += await _send_notifications(bot, chat_id, cards)
                     result["closed"] = await _close_cards(bot, box["closing"])
+                    result["cabinets"] = await _send_cabinets(bot, chat_id, box.get("cabinets", []))
                     result["summary"] = await _send_summary(bot, chat_id)
                 except TelegramForbiddenError:
                     # Бота убрали из группы — перестаём туда писать, в панели будет видно

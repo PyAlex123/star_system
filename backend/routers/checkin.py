@@ -175,20 +175,33 @@ def feed(date: Optional[str] = None):
     return service.feed(_day(date))
 
 
-@router.get("/media/checkin/{checkin_id}")
-async def checkin_media(checkin_id: int):
-    """Кругляшок отметки — бот скачивает его из Telegram (на диск не сохраняем)."""
-    file_id = await asyncio.to_thread(_call, service.checkin_video, checkin_id)
+async def _telegram_file(file_id: str, what: str) -> bytes:
+    """Файл из Telegram через бота (на диск не сохраняем)."""
     from ..bot import bot as tg_bot              # бот подключается позже роутеров
     bot = tg_bot.get_bot()
     if bot is None:
-        raise not_found("Видео недоступно: бот не запущен")
+        raise not_found(f"{what} недоступно: бот не запущен")
     try:
         found = await bot.get_file(file_id)
         data = await bot.download_file(found.file_path)
     except TelegramAPIError:
-        raise not_found("Telegram не отдал видео — попробуйте позже")
-    return Response(content=data.getvalue(), media_type="video/mp4",
+        raise not_found(f"Telegram не отдал {what.lower()} — попробуйте позже")
+    return data.getvalue()
+
+
+@router.get("/media/checkin/{checkin_id}")
+async def checkin_media(checkin_id: int):
+    """Кругляшок отметки."""
+    file_id = await asyncio.to_thread(_call, service.checkin_video, checkin_id)
+    return Response(content=await _telegram_file(file_id, "Видео"), media_type="video/mp4",
+                    headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/media/closing/{closing_id}/{index}")
+async def closing_media(closing_id: int, index: int):
+    """Фото кабинета после уроков (index — по порядку, с нуля)."""
+    file_id = await asyncio.to_thread(_call, service.closing_photo, closing_id, index)
+    return Response(content=await _telegram_file(file_id, "Фото"), media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=86400"})
 
 

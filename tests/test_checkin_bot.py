@@ -44,6 +44,9 @@ class FakeSession(BaseSession):
             raise TelegramForbiddenError(method=method, message="Forbidden: bot was blocked by the user")
         if isinstance(method, GetMe):
             return User(id=654321, is_bot=True, first_name="Отметки", username="test_checkin_bot")
+        if type(method).__name__ == "SendMediaGroup":
+            return [Message(message_id=1000 + len(self.calls), date=datetime.now(timezone.utc),
+                            chat=Chat(id=chat_id, type="supergroup"))]
         if method.__returning__ is Message:
             message_id = 1000 + len(self.calls)
             self.message_ids[len(self.calls) - 1] = message_id
@@ -357,6 +360,21 @@ def test_reply_after_video_closes_the_day():
     chat.location(at("08:50"))
     reply = chat.video_note(at("08:51"))[0]
     assert "Кругляшок принят" in reply and "до конца дня отмечаться не нужно" in reply
+
+
+def test_cabinet_photo_in_bot():
+    """Фото после последнего урока — «фото кабинета получено»; во время уроков — «после последнего урока»;
+    во время отметки фото — по-прежнему «нужен кругляшок»."""
+    prepare()
+    chat = TeacherChat()
+    photo = lambda unique: [{"file_id": "f-" + unique, "file_unique_id": unique, "width": 10, "height": 10}]
+    chat.location(at("08:50"))
+    assert "кругляшок (видеосообщение)" in chat.send(at("08:50"), photo=photo("a"))[0]
+    chat.video_note(at("08:51"))
+    assert "после последнего урока, в 09:45" in chat.send(at("09:10"), photo=photo("b"))[0]
+    assert "Фото кабинета получено" in chat.send(at("09:47"), photo=photo("c"))[0]
+    forwarded = {"forward_origin": {"type": "hidden_user", "date": 1, "sender_user_name": "x"}}
+    assert "Пересланное фото" in chat.send(at("09:48"), photo=photo("d"), **forwarded)[0]
 
 
 def test_uzbek_texts_in_checkin():

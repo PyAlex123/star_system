@@ -435,6 +435,71 @@ def test_school_point_fixed_later_rechecks_far_checkins():
     assert detail["checkin"]["school"] == {"lat": LAT, "lon": LON, "radius_m": 150}, "окну урока — круг школы для карты"
 
 
+def _closings():
+    with store.tx() as conn:
+        return store.rows(conn.execute("SELECT * FROM closings ORDER BY id"))
+
+
+def test_cabinet_photo_after_last_lesson():
+    """После последнего урока дня — напоминание и запрос фото кабинета; фото пришло — напоминание
+    уже не уходит; в «Отметках» у последнего урока — «фото кабинета», в ленте — карточка."""
+    prepare(entry(1), entry(2, start="11:00", end="11:45"))
+    now_at(MON, "07:00")
+    service.tick()
+    checkin(now_at(MON, "08:55"))
+    video(now_at(MON, "08:56"))
+    now_at(MON, "11:46")
+    assert service.tick()["closings"] == 1
+    (closing,) = _closings()
+    last = lessons()[1]
+    assert (closing["lesson_id"], closing["status"]) == (last["id"], "await_photo")
+    assert (last["id"], "close_teacher", "pending") in notifications()
+    assert service.tick()["closings"] == 0, "второй раз не просим"
+
+    result = service.receive_closing_photo(2, "photo-1", "pu-1", now_at(MON, "11:50"))
+    assert result == {"result": "ok", "reply": True, "late": False}
+    assert service.receive_closing_photo(2, "photo-1", "pu-1", now_at(MON, "11:51"))["problem"] == "duplicate"
+    album = service.receive_closing_photo(2, "photo-2", "pu-2", now_at(MON, "11:51"), media_group_id="g1")
+    assert album["reply"] is True
+    assert service.receive_closing_photo(2, "photo-3", "pu-3", now_at(MON, "11:51"), media_group_id="g1")["reply"] is False, \
+        "альбом — один ответ"
+    assert _closings()[0]["status"] == "received" and len(store.loads(_closings()[0]["photos"])) == 3
+    service.outbox()
+    assert (last["id"], "close_teacher", "skipped") in notifications(), "фото есть — напоминание не нужно"
+
+    view = service.day_view(MON)
+    assert view["lessons"][1]["closing"]["status"] == "received" and view["lessons"][1]["closing"]["photos"] == 3
+    assert view["lessons"][0]["closing"] is None
+    feed = service.feed(MON)["items"]
+    assert [i["kind"] for i in feed] == ["checkin", "closing"] and feed[1]["status_label"] == "фото кабинета"
+    assert service.closing_photo(closing["id"], 2) == "photo-3"
+
+
+def test_cabinet_photo_missed_and_early():
+    prepare(entry(1))
+    now_at(MON, "07:00")
+    service.tick()
+    checkin(now_at(MON, "08:55"))
+    video(now_at(MON, "08:56"))
+    assert service.receive_closing_photo(2, "p", "pu", now_at(MON, "09:20")) == {"result": "too_early", "time": "09:45"}
+    _ticks_at = ["09:46", "10:45"]
+    for hhmm in _ticks_at:
+        now_at(MON, hhmm)
+        service.tick()
+    assert _closings()[0]["status"] == "missed", "через час без фото — «нет фото кабинета»"
+    late = service.receive_closing_photo(2, "p", "pu", now_at(MON, "11:00"))
+    assert late == {"result": "ok", "reply": True, "late": True} and _closings()[0]["status"] == "received"
+
+
+def test_photo_during_checkin_is_not_a_cabinet_photo():
+    prepare(entry(1))
+    now_at(MON, "07:00")
+    service.tick()
+    checkin(now_at(MON, "08:50"))
+    assert service.receive_closing_photo(2, "p", "pu", now_at(MON, "08:51")) is None, "идёт отметка — нужен кругляшок"
+    assert service.receive_closing_photo(3, "p", "pu", now_at(MON, "08:51")) is None, "уроков нет"
+
+
 def test_school_without_coords_goes_to_review():
     prepare(entry(1), coords=False)
     now_at(MON, "07:00")

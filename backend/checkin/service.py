@@ -360,6 +360,119 @@ def remind_before(now: Optional[datetime] = None) -> int:
     return count
 
 
+# ── Фото кабинета после последнего урока ──────────────────────────────────────
+
+CLOSING_STATUS = {"await_photo": "ждём фото кабинета", "received": "фото кабинета", "missed": "нет фото кабинета"}
+
+
+def _open_closing(conn, lesson: Dict[str, Any], requested: datetime, deadline_min: int, stamp: str) -> bool:
+    """Запрос фото для последнего урока блока — один раз (lesson_id уникален). True — создан сейчас."""
+    deadline_at = clock.parse(lesson["ends_at"]) + timedelta(minutes=deadline_min)
+    cursor = conn.execute(
+        "INSERT OR IGNORE INTO closings (user_id, school_id, date, lesson_id, status, requested_at, deadline_at, "
+        "created_at, updated_at) VALUES (?, ?, ?, ?, 'await_photo', ?, ?, ?, ?)",
+        (lesson["user_id"], lesson["school_id"], lesson["date"], lesson["id"], clock.iso(requested),
+         clock.iso(deadline_at), stamp, stamp))
+    return cursor.rowcount > 0
+
+
+def request_closings(now: Optional[datetime] = None) -> int:
+    """После последнего урока блока (весь день в школе или уроки подряд) — напоминание выключить технику,
+    закрыть окна, убрать мусор и прислать фото пустого кабинета (уведомление close_teacher).
+    Срок вышел, фото нет — «нет фото кабинета» (missed): видно в панели и в группе, часы не меняются."""
+    now = now or clock.now_utc()
+    count = 0
+    with store.tx() as conn:
+        settings = store.get_settings(conn)
+        stamp = store.now()
+        conn.execute("UPDATE closings SET status = 'missed', updated_at = ? WHERE status = 'await_photo' "
+                     "AND deadline_at <= ?", (stamp, clock.iso(now)))
+        after, deadline = settings["close_photo_after_min"], settings["close_photo_deadline_min"]
+        if after <= 0:
+            return 0
+        lessons = store.rows(conn.execute("SELECT * FROM planned_lessons WHERE starts_at >= ? AND starts_at <= ?",
+                                          (clock.iso(now - timedelta(days=1)), clock.iso(now))))
+        for last in d.closing_due(lessons, now, after, deadline, settings["merge_gap_min"],
+                                  bool(settings["checkin_once_per_day"])):
+            if _open_closing(conn, last, now, deadline, stamp):
+                _enqueue(conn, last["id"], "close_teacher")
+                count += 1
+    return count
+
+
+def receive_closing_photo(user_id: int, file_id: str, unique_id: str, at: datetime, forwarded: bool = False,
+                          media_group_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Фото от преподавателя — кабинет после уроков (domain.closing_for_photo).
+
+    Итог: {"result": "ok", reply, late} | {"result": "problem", problem: forwarded|duplicate}
+          | {"result": "too_early", time} | None — фото не про кабинет (идёт отметка или уроков рядом нет):
+          бот ответит как раньше."""
+    with store.tx() as conn:
+        settings = store.get_settings(conn)
+        if _pending(conn, user_id):
+            return None                                    # идёт отметка — нужен кругляшок, а не фото
+        deadline = settings["close_photo_deadline_min"]
+        around = store.rows(conn.execute(
+            "SELECT * FROM planned_lessons WHERE user_id = ? AND starts_at >= ? AND starts_at <= ?",
+            (user_id, clock.iso(at - timedelta(days=1)), clock.iso(at + timedelta(days=1)))))
+        state, lesson = d.closing_for_photo(around, at, deadline, settings["merge_gap_min"],
+                                            bool(settings["checkin_once_per_day"]))
+        stamp = store.now()
+        closing = None
+        if state == "due":
+            _open_closing(conn, lesson, at, deadline, stamp)
+            closing = store.row(conn.execute("SELECT * FROM closings WHERE lesson_id = ?", (lesson["id"],)).fetchone())
+        elif state == "early":
+            return {"result": "too_early", "time": clock.hhmm(clock.parse(lesson["ends_at"]))}
+        else:
+            # Фото после срока или ещё одно — к последнему запросу сегодня
+            closing = store.row(conn.execute("SELECT * FROM closings WHERE user_id = ? AND date = ? ORDER BY id DESC LIMIT 1",
+                                             (user_id, clock.today(at).isoformat())).fetchone())
+        if not closing:
+            return None
+        if forwarded:
+            return {"result": "problem", "problem": "forwarded"}
+        photos = store.loads(closing["photos"]) or []
+        duplicate = conn.execute("SELECT 1 FROM closings WHERE instr(photos, ?) > 0", (f'"{unique_id}"',)).fetchone()
+        if duplicate:
+            return {"result": "problem", "problem": "duplicate"}
+        same_album = bool(media_group_id) and closing.get("media_group_id") == media_group_id
+        photos.append({"file_id": file_id, "unique_id": unique_id, "at": clock.iso(at)})
+        conn.execute("UPDATE closings SET status = 'received', photos = ?, media_group_id = ?, received_at = ?, "
+                     "updated_at = ? WHERE id = ?",
+                     (store.dumps(photos), media_group_id or closing.get("media_group_id"),
+                      closing.get("received_at") or clock.iso(at), stamp, closing["id"]))
+        store.log_event(conn, "closing_photo", user_id, payload={"closing_id": closing["id"], "count": len(photos)})
+        return {"result": "ok", "reply": not same_album, "late": closing["status"] == "missed"}
+
+
+def closing_photo(closing_id: int, index: int) -> str:
+    """file_id фото кабинета — для показа в панели (скачивает бот)."""
+    with store.tx() as conn:
+        row = conn.execute("SELECT photos FROM closings WHERE id = ?", (closing_id,)).fetchone()
+    photos = store.loads(row[0]) if row else None
+    if not photos or not 0 <= index < len(photos):
+        raise NotFound("Фото не найдено")
+    return photos[index]["file_id"]
+
+
+def mark_closing_report(closing_id: int, field: str, chat_id: int, message_id: int) -> None:
+    if field not in ("report_message_id", "missed_message_id"):
+        raise ValueError(field)
+    with store.tx() as conn:
+        conn.execute(f"UPDATE closings SET report_chat_id = ?, {field} = ?, updated_at = ? WHERE id = ?",
+                     (chat_id, message_id, store.now(), closing_id))
+
+
+def _closing_view(closing: Dict[str, Any]) -> Dict[str, Any]:
+    photos = store.loads(closing.get("photos")) or []
+    received = clock.parse(closing.get("received_at")) if closing.get("received_at") else None
+    return {"id": closing["id"], "status": closing["status"],
+            "status_label": CLOSING_STATUS.get(closing["status"], closing["status"]), "photos": len(photos),
+            "received_at": clock.hhmm(received) if received else None,
+            "deadline": clock.hhmm(clock.parse(closing["deadline_at"]))}
+
+
 def _daily_jobs(now: datetime) -> bool:
     """Раз в сутки после 03:00: снимок базы для бэкапа и чистка старого журнала шагов."""
     local = clock.local(now)
@@ -385,6 +498,7 @@ def tick(now: Optional[datetime] = None) -> Dict[str, Any]:
         "expired": expire_videos(now),
         "no_checkin": mark_no_checkin(now),
         "soon": remind_before(now),
+        "closings": request_closings(now),
         "daily": _daily_jobs(now),
     }
 
@@ -728,7 +842,17 @@ def _present_many(conn, lessons: List[Dict[str, Any]], database: Dict[str, Any],
         for row in conn.execute(f"SELECT * FROM checkins WHERE id IN ({', '.join('?' * len(part))})", part):
             checkins[row["id"]] = dict(row)
     as_hour = bool(store.get_settings(conn)["lesson_as_hour"])
-    return [present(l, checkins.get(l.get("checkin_id")), names, stars, now, as_hour) for l in lessons]
+    # Фото кабинета — у последнего урока блока
+    closings: Dict[int, Dict[str, Any]] = {}
+    lesson_ids = [l["id"] for l in lessons if l.get("id")]
+    for chunk in range(0, len(lesson_ids), 500):
+        part = lesson_ids[chunk:chunk + 500]
+        for row in conn.execute(f"SELECT * FROM closings WHERE lesson_id IN ({', '.join('?' * len(part))})", part):
+            closings[row["lesson_id"]] = _closing_view(dict(row))
+    items = [present(l, checkins.get(l.get("checkin_id")), names, stars, now, as_hour) for l in lessons]
+    for item in items:
+        item["closing"] = closings.get(item.get("id"))
+    return items
 
 
 def day_view(day: date, now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -1002,6 +1126,7 @@ def feed(day: date, now: Optional[datetime] = None) -> Dict[str, Any]:
                 nearest = {"id": near["id"], "name": near.get("name", ""), "distance_m": int(round(distance))}
             lessons = _present_many(conn, _checkin_lessons(conn, row), database, now)
             items.append({
+                "kind": "checkin",
                 "id": row["id"], "user_id": row["user_id"], "teacher": names.get(row["user_id"], ""),
                 "at": clock.hhmm(clock.parse(row["created_at"])), "created_at": row["created_at"],
                 "status": row["status"], "status_label": FEED_STATUS.get(row["status"], row["status"]),
@@ -1015,6 +1140,18 @@ def feed(day: date, now: Optional[datetime] = None) -> Dict[str, Any]:
                 "lessons": [{k: l[k] for k in ("id", "start", "end", "class", "state", "status_label", "flag_labels",
                                                "late_minutes")} for l in lessons],
             })
+        # Фото кабинета после уроков — в ленту по времени: пришло — когда, нет — когда вышел срок
+        for row in store.rows(conn.execute(
+                "SELECT c.*, l.ends_at, l.school_name FROM closings c JOIN planned_lessons l ON l.id = c.lesson_id "
+                "WHERE c.date = ? ORDER BY c.id", (day.isoformat(),))):
+            view = _closing_view(row)
+            moment = row.get("received_at") or (row["deadline_at"] if row["status"] == "missed" else row["requested_at"])
+            school = schools.get(row["school_id"]) or {}
+            items.append(dict(view, kind="closing", user_id=row["user_id"], teacher=names.get(row["user_id"], ""),
+                              at=clock.hhmm(clock.parse(moment)), created_at=moment,
+                              school={"id": row["school_id"], "name": school.get("name") or row.get("school_name", "")},
+                              until=clock.hhmm(clock.parse(row["ends_at"]))))
+    items.sort(key=lambda item: clock.parse(item["created_at"]))
     return {"date": day.isoformat(), "today": clock.today(now).isoformat(), "items": items}
 
 
@@ -1386,6 +1523,12 @@ def outbox(now: Optional[datetime] = None) -> Dict[str, Any]:
                                                    or clock.parse(lesson["starts_at"]) <= now):
                 conn.execute("UPDATE notifications SET status = 'skipped' WHERE id = ?", (note["id"],))
                 continue
+            # Фото кабинета: уже прислал или срок вышел — не просим
+            if note["kind"] == "close_teacher":
+                closing = conn.execute("SELECT status FROM closings WHERE lesson_id = ?", (lesson["id"],)).fetchone()
+                if not closing or closing[0] != "await_photo":
+                    conn.execute("UPDATE notifications SET status = 'skipped' WHERE id = ?", (note["id"],))
+                    continue
             if note["kind"] == "review" and not chat_id:
                 continue                                  # ждём, пока подключат группу
             teacher = users.get(lesson.get("user_id")) or {}
@@ -1406,7 +1549,22 @@ def outbox(now: Optional[datetime] = None) -> Dict[str, Any]:
             closing.append({"note": note, "lesson": _card(conn, lesson, database, now, settings)})
             if len(closing) >= 60:
                 break
-    return {"chat_id": chat_id, "reports": reports, "notifications": notes, "closing": closing}
+
+        # Фото кабинета: пришло — фото в группу; срок вышел — «нет фото кабинета». Старше суток — не шлём
+        conn.execute("UPDATE closings SET report_message_id = 0 WHERE status = 'received' AND report_message_id IS NULL "
+                     "AND updated_at < ?", (oldest_report,))
+        conn.execute("UPDATE closings SET missed_message_id = 0 WHERE status = 'missed' AND missed_message_id IS NULL "
+                     "AND updated_at < ?", (oldest_report,))
+        cabinets = []
+        if chat_id:
+            for row in store.rows(conn.execute(
+                    "SELECT c.*, l.ends_at FROM closings c JOIN planned_lessons l ON l.id = c.lesson_id "
+                    "WHERE (c.status = 'received' AND c.report_message_id IS NULL) "
+                    "OR (c.status = 'missed' AND c.missed_message_id IS NULL) ORDER BY c.id LIMIT 30")):
+                cabinets.append({"closing": row, "photos": store.loads(row["photos"]) or [],
+                                 "teacher": names.get(row["user_id"], ""), "school": schools.get(row["school_id"], ""),
+                                 "until": clock.hhmm(clock.parse(row["ends_at"]))})
+    return {"chat_id": chat_id, "reports": reports, "notifications": notes, "closing": closing, "cabinets": cabinets}
 
 
 def mark_report(checkin_id: int, chat_id: int, message_id: int, video_id: Optional[int]) -> None:

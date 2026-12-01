@@ -323,6 +323,7 @@ def test_feed_points_and_video_note(teacher, monkeypatch):
         async def download_file(self, path):
             return io.BytesIO(b"mp4-bytes")
 
+    assert teacher.get("/api/checkin/media/closing/1/0").status_code == 404, "фото кабинета нет"
     from backend.bot import bot as tg_bot
     monkeypatch.setattr(tg_bot, "get_bot", lambda: FakeBot())
     r = teacher.get(f"/api/checkin/media/checkin/{second['id']}")

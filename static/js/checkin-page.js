@@ -187,7 +187,31 @@ function lessonMeta(lesson) {
   if (lesson.stars_given) tags.push(`<span class="tag tag-ok">${icon("star", "ic ic-xs ic-star")}звёзды выставлены</span>`);
   if (lesson.one_off) tags.push(`<span class="tag tag-accent">разовый</span>`);
   if (lesson.hours_override !== null && lesson.hours_override !== undefined) tags.push(`<span class="tag">${ckHours(lesson.hours_override)} ч вручную</span>`);
+  if (lesson.closing) tags.push(ckClosingTag(lesson.closing));
   return tags.join("");
+}
+
+/** Фото кабинета после последнего урока блока: пришло, ждём, нет. */
+function ckClosingTag(closing) {
+  if (closing.status === "received") {
+    return `<span class="tag tag-ok">${icon("camera", "ic ic-xs")}фото кабинета${closing.received_at ? ` ${closing.received_at}` : ""}</span>`;
+  }
+  return closing.status === "missed" ? `<span class="tag tag-warn">нет фото кабинета</span>`
+    : `<span class="tag">ждём фото кабинета</span>`;
+}
+
+/** Фото кабинета миниатюрами — по нажатию открывается целиком. */
+function ckClosingPhotos(closing) {
+  return Array.from({ length: closing.photos || 0 }, (_, i) => {
+    const src = assetUrl(`/api/checkin/media/closing/${closing.id}/${i}`);
+    return `<a class="ck-cab-photo" href="${src}" target="_blank" rel="noopener">
+      <img src="${src}" alt="Фото кабинета ${i + 1}" loading="lazy" onerror="ckPhotoMissing(this)"></a>`;
+  }).join("");
+}
+
+function ckPhotoMissing(img) {
+  const link = img.closest(".ck-cab-photo");
+  if (link) link.outerHTML = `<span class="ck-cab-photo empty">Фото сейчас недоступно</span>`;
 }
 
 function lessonRow(lesson, { pick = false } = {}) {
@@ -344,7 +368,24 @@ function ckFeedWhere(item) {
   return `${escapeHtml(item.school.name)} · ${distance} · радиус ${fmt(item.school.radius_m)} м${accuracy}`;
 }
 
+const CK_CLOSING_CHIPS = { received: "ok", missed: "missing", await_photo: "now" };
+
+function ckFeedClosing(item) {
+  const photos = ckClosingPhotos(item);
+  return `<article class="card ck-feed-item ck-feed-cab">
+    <div class="ck-note-box empty">${icon("camera", "ic ic-lg")}</div>
+    <div class="ck-feed-body">
+      <div class="ck-feed-head"><b>${item.at} · ${escapeHtml(item.teacher)}</b>
+        <span class="ck-chip ${CK_CLOSING_CHIPS[item.status] || "ahead"}">${escapeHtml(item.status_label)}</span></div>
+      <span>${escapeHtml(item.school.name)} · уроки до ${item.until}${item.status === "await_photo" ? ` · ждём до ${item.deadline}` : ""}</span>
+      <small class="muted">После последнего урока: выключить технику, закрыть окна, убрать мусор — и фото пустого кабинета.</small>
+    </div>
+    ${photos ? `<div class="ck-cab-photos">${photos}</div>` : ""}
+  </article>`;
+}
+
 function ckFeedItem(item) {
+  if (item.kind === "closing") return ckFeedClosing(item);
   const video = item.video ? ckNoteVideo(item.id, `Кругляшок: ${item.teacher}, ${item.at}`)
     : `<div class="ck-note-box empty">${item.status === "await_video" ? "ждём кругляшок" : "без кругляшка"}</div>`;
   const lessons = item.lessons.length ? `<ul class="ck-feed-lessons">${item.lessons.map((l) => `<li><b>${l.start}–${l.end}</b>
@@ -386,7 +427,7 @@ async function renderCheckinFeed() {
 }
 
 function buildFeedMap(box) {
-  const item = ckFeed.find((i) => String(i.id) === box.dataset.map);
+  const item = ckFeed.find((i) => i.kind !== "closing" && String(i.id) === box.dataset.map);
   if (!item) return;
   checkinMap(box, { school: item.school, point: { lat: item.lat, lon: item.lon, accuracy: item.accuracy_m }, geo: item.geo })
     .catch((error) => { box.innerHTML = `<p class="loc-nomap">${escapeHtml(error.message)}</p>`; });
@@ -469,6 +510,11 @@ function renderCheckinLesson(lesson) {
   } else if (lesson.status !== "planned" && lesson.status !== "cancelled") {
     facts.push(["Отметка", "нет"]);
   }
+  if (lesson.closing) {
+    const closing = lesson.closing;
+    facts.push(["Кабинет", closing.status === "received" ? `фото${closing.received_at ? ` в ${closing.received_at}` : ""}`
+      : closing.status === "missed" ? "нет фото после уроков" : `ждём фото до ${closing.deadline}`]);
+  }
   if (lesson.stars_given) facts.push(["Журнал звёзд", "урок с начислениями в этот день есть"]);
   if (lesson.note) facts.push(["Примечание", escapeHtml(lesson.note)]);
   if (lesson.reviewed_by) facts.push(["Решение", escapeHtml(lesson.reviewed_by)]);
@@ -487,6 +533,8 @@ function renderCheckinLesson(lesson) {
   $("ckLessonBody").innerHTML = `
     <div class="ck-facts">${facts.map(([k, v]) => `<span>${k}</span><div>${v}</div>`).join("")}</div>
     ${media}
+    ${lesson.closing && lesson.closing.photos ? `<h3 class="eyebrow ck-h">Кабинет после уроков</h3>
+      <div class="ck-cab-photos">${ckClosingPhotos(lesson.closing)}</div>` : ""}
     ${history ? `<h3 class="eyebrow ck-h">История правок</h3><ul class="ck-history">${history}</ul>` : ""}`;
   if (hasPoint) {
     checkinMap($("ckLessonMap"), { school: checkin.school, point: { lat: checkin.lat, lon: checkin.lon, accuracy: checkin.accuracy_m },
