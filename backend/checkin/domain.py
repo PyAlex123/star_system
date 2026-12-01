@@ -629,35 +629,43 @@ def _closable_blocks(lessons: Iterable[Lesson], merge_gap_min: int, whole_day: b
     return [block for block in blocks(live, merge_gap_min, whole_day) if any(l.get("checkin_id") for l in block)]
 
 
-def closing_due(lessons: Iterable[Lesson], now: datetime, after_min: int, deadline_min: int,
+def closing_due(lessons: Iterable[Lesson], now: datetime, before_min: int, deadline_min: int,
                 merge_gap_min: int, whole_day: bool = False) -> List[Lesson]:
-    """После каких уроков пора просить фото пустого кабинета: последний урок блока (весь день в школе
-    или уроки подряд — как у отметки) закончился after_min минут назад, а срок deadline_min ещё не вышел.
-    Две школы за день — два запроса. after_min = 0 — не просить."""
-    if after_min <= 0:
-        return []
+    """После каких уроков пора просить фото пустого кабинета: до конца последнего урока блока (весь день
+    в школе или уроки подряд — как у отметки) осталось before_min минут, а срок (deadline_min после конца)
+    ещё не вышел. Две школы за день — два запроса.
+
+    lessons — все уроки вокруг now, и будущие тоже: иначе в перерыве между уроками последним показался бы
+    урок, который только что кончился (ошибка 01.12.2026 — «уроки закончились» посреди дня)."""
     result = []
     for block in _closable_blocks(lessons, merge_gap_min, whole_day):
         last = max(block, key=_end)
-        if _end(last) + timedelta(minutes=after_min) <= now < _end(last) + timedelta(minutes=deadline_min):
+        if _end(last) - timedelta(minutes=before_min) <= now < _end(last) + timedelta(minutes=deadline_min):
             result.append(last)
     return result
 
 
-def closing_for_photo(lessons: Iterable[Lesson], at: datetime, deadline_min: int, merge_gap_min: int,
-                      whole_day: bool = False) -> Tuple[str, Optional[Lesson]]:
-    """Фото кабинета пришло раньше, чем бот попросил. ("due", урок) — последний урок блока уже кончился,
-    срок не вышел: фото принимаем сразу; ("early", урок) — уроки блока ещё идут (последний — урок);
-    ("none", None) — фото не про кабинет."""
+def closing_for_photo(lessons: Iterable[Lesson], at: datetime, before_min: int, deadline_min: int,
+                      merge_gap_min: int, whole_day: bool = False) -> Tuple[str, Optional[Lesson]]:
+    """Фото кабинета пришло раньше, чем бот попросил. ("due", урок) — до конца последнего урока блока
+    осталось before_min минут или он уже кончился, срок не вышел: фото принимаем сразу; ("early", урок) —
+    уроки блока ещё идут (последний — урок); ("none", None) — фото не про кабинет."""
     early = None
     for block in _closable_blocks(lessons, merge_gap_min, whole_day):
         last = max(block, key=_end)
         first_start = min(_start(l) for l in block)
-        if _end(last) <= at < _end(last) + timedelta(minutes=deadline_min):
+        opens = _end(last) - timedelta(minutes=before_min)
+        if opens <= at < _end(last) + timedelta(minutes=deadline_min):
             return "due", last
-        if first_start <= at < _end(last):
+        if first_start <= at < opens:
             early = last
     return ("early", early) if early else ("none", None)
+
+
+def closing_misplaced(closing_lesson: Lesson, block: Iterable[Lesson]) -> bool:
+    """Запрос фото стоит не у последнего урока блока — так было до исправления 01.12.2026: такой запрос
+    убираем, настоящий придёт в конце дня."""
+    return max(block, key=_end).get("id") != closing_lesson.get("id")
 
 
 # ── Проверка сообщений Telegram (для бота) ────────────────────────────────────

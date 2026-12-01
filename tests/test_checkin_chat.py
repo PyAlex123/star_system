@@ -193,7 +193,8 @@ def test_cabinet_reminder_photo_and_missed_in_group():
     at("09:46")
     service.tick()
     (reminder,) = sent_to(drain(teacher)[1], 900)
-    assert "Уроки в" in reminder.text and "закройте окна" in reminder.text and "фото пустого кабинета" in reminder.text
+    assert "Последний урок в" in reminder.text and "заканчивается в 09:45" in reminder.text
+    assert "закройте окна" in reminder.text and "фото пустого кабинета" in reminder.text
     teacher.send(at("09:50"), photo=[{"file_id": "cab-1", "file_unique_id": "cab-u1", "width": 10, "height": 10}])
     (photo,) = sent_to(drain(teacher)[1], GROUP, SendPhoto)
     assert photo.photo == "cab-1" and "Кабинет после уроков" in photo.caption and "уроки до 09:45" in photo.caption

@@ -377,27 +377,44 @@ def _open_closing(conn, lesson: Dict[str, Any], requested: datetime, deadline_mi
 
 
 def request_closings(now: Optional[datetime] = None) -> int:
-    """После последнего урока блока (весь день в школе или уроки подряд) — напоминание выключить технику,
-    закрыть окна, убрать мусор и прислать фото пустого кабинета (уведомление close_teacher).
-    Срок вышел, фото нет — «нет фото кабинета» (missed): видно в панели и в группе, часы не меняются."""
+    """За close_photo_before_min минут до конца последнего урока блока (весь день в школе или уроки подряд) —
+    напоминание выключить технику, закрыть окна, убрать мусор и прислать фото пустого кабинета
+    (уведомление close_teacher). Срок вышел, фото нет — «нет фото кабинета» (missed): видно в панели
+    и в группе, часы не меняются."""
     now = now or clock.now_utc()
     count = 0
     with store.tx() as conn:
         settings = store.get_settings(conn)
         stamp = store.now()
+        _drop_misplaced_closings(conn, now, settings)
         conn.execute("UPDATE closings SET status = 'missed', updated_at = ? WHERE status = 'await_photo' "
                      "AND deadline_at <= ?", (stamp, clock.iso(now)))
-        after, deadline = settings["close_photo_after_min"], settings["close_photo_deadline_min"]
-        if after <= 0:
+        if not settings["close_photo_enabled"]:
             return 0
+        deadline = settings["close_photo_deadline_min"]
+        # Все уроки вокруг — и будущие: последний урок дня ещё может быть впереди
         lessons = store.rows(conn.execute("SELECT * FROM planned_lessons WHERE starts_at >= ? AND starts_at <= ?",
-                                          (clock.iso(now - timedelta(days=1)), clock.iso(now))))
-        for last in d.closing_due(lessons, now, after, deadline, settings["merge_gap_min"],
+                                          (clock.iso(now - timedelta(days=1)), clock.iso(now + timedelta(days=1)))))
+        for last in d.closing_due(lessons, now, settings["close_photo_before_min"], deadline, settings["merge_gap_min"],
                                   bool(settings["checkin_once_per_day"])):
             if _open_closing(conn, last, now, deadline, stamp):
                 _enqueue(conn, last["id"], "close_teacher")
                 count += 1
     return count
+
+
+def _drop_misplaced_closings(conn, now: datetime, settings: Dict[str, Any]) -> None:
+    """Запросы фото, поставленные не у последнего урока блока (ошибка до 01.12.2026: в перерыве между
+    уроками бот считал день законченным), убираются — фото не прислано, и «нет фото» по ним быть не должно.
+    Настоящий запрос придёт в конце дня."""
+    since = (clock.today(now) - timedelta(days=1)).isoformat()
+    for row in store.rows(conn.execute("SELECT * FROM closings WHERE status IN ('await_photo', 'missed') "
+                                       "AND date >= ?", (since,))):
+        lesson = store.row(conn.execute("SELECT * FROM planned_lessons WHERE id = ?", (row["lesson_id"],)).fetchone())
+        if lesson and d.closing_misplaced(lesson, _block(conn, lesson, settings)):
+            conn.execute("DELETE FROM closings WHERE id = ?", (row["id"],))
+            store.log_event(conn, "closing_dropped", row["user_id"], payload={"closing_id": row["id"],
+                                                                             "lesson_id": row["lesson_id"]})
 
 
 def receive_closing_photo(user_id: int, file_id: str, unique_id: str, at: datetime, forwarded: bool = False,
@@ -411,11 +428,11 @@ def receive_closing_photo(user_id: int, file_id: str, unique_id: str, at: dateti
         settings = store.get_settings(conn)
         if _pending(conn, user_id):
             return None                                    # идёт отметка — нужен кругляшок, а не фото
-        deadline = settings["close_photo_deadline_min"]
+        deadline, before = settings["close_photo_deadline_min"], settings["close_photo_before_min"]
         around = store.rows(conn.execute(
             "SELECT * FROM planned_lessons WHERE user_id = ? AND starts_at >= ? AND starts_at <= ?",
             (user_id, clock.iso(at - timedelta(days=1)), clock.iso(at + timedelta(days=1)))))
-        state, lesson = d.closing_for_photo(around, at, deadline, settings["merge_gap_min"],
+        state, lesson = d.closing_for_photo(around, at, before, deadline, settings["merge_gap_min"],
                                             bool(settings["checkin_once_per_day"]))
         stamp = store.now()
         closing = None
@@ -423,7 +440,8 @@ def receive_closing_photo(user_id: int, file_id: str, unique_id: str, at: dateti
             _open_closing(conn, lesson, at, deadline, stamp)
             closing = store.row(conn.execute("SELECT * FROM closings WHERE lesson_id = ?", (lesson["id"],)).fetchone())
         elif state == "early":
-            return {"result": "too_early", "time": clock.hhmm(clock.parse(lesson["ends_at"]))}
+            opens = clock.parse(lesson["ends_at"]) - timedelta(minutes=before)
+            return {"result": "too_early", "time": clock.hhmm(opens)}
         else:
             # Фото после срока или ещё одно — к последнему запросу сегодня
             closing = store.row(conn.execute("SELECT * FROM closings WHERE user_id = ? AND date = ? ORDER BY id DESC LIMIT 1",

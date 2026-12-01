@@ -279,8 +279,8 @@ async def _send_notifications(bot: Bot, chat_id: int, items: List[Dict[str, Any]
                 await _to_thread(service.mark_notification, note["id"], "skipped")
                 continue
             lang = lang_of(teacher.get("lang"))
-            text = t(lang, TEACHER_REMINDERS[note["kind"]], time=lesson["start"], school=e(lesson["school"]),
-                     cls=e(lesson["class"]))
+            text = t(lang, TEACHER_REMINDERS[note["kind"]], time=lesson["start"], end=lesson["end"],
+                     school=e(lesson["school"]), cls=e(lesson["class"]))
             try:
                 message = await bot.send_message(teacher["tg_id"], text)
             except TelegramForbiddenError:

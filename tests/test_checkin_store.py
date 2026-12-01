@@ -58,7 +58,8 @@ def test_fresh_store_has_schema_and_default_settings():
         "grace_minutes": 5, "checkin_window_before_min": 60, "video_note_deadline_sec": 120,
         "review_after_min": 15, "checkin_once_per_day": True, "merge_gap_min": 30, "lesson_horizon_days": 14,
         "notify_teacher_late": True, "report_chat_id": 0, "lesson_as_hour": True, "remind_before_min": 10,
-        "checkin_since": "", "close_photo_after_min": 1, "close_photo_deadline_min": 60,
+        "checkin_since": "", "close_photo_enabled": True, "close_photo_before_min": 5,
+        "close_photo_deadline_min": 60,
     }
     with store.tx() as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}

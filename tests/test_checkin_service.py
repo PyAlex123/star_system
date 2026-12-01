@@ -482,7 +482,7 @@ def test_cabinet_photo_missed_and_early():
     service.tick()
     checkin(now_at(MON, "08:55"))
     video(now_at(MON, "08:56"))
-    assert service.receive_closing_photo(2, "p", "pu", now_at(MON, "09:20")) == {"result": "too_early", "time": "09:45"}
+    assert service.receive_closing_photo(2, "p", "pu", now_at(MON, "09:20")) == {"result": "too_early", "time": "09:40"}
     _ticks_at = ["09:46", "10:45"]
     for hhmm in _ticks_at:
         now_at(MON, hhmm)
@@ -490,6 +490,30 @@ def test_cabinet_photo_missed_and_early():
     assert _closings()[0]["status"] == "missed", "через час без фото — «нет фото кабинета»"
     late = service.receive_closing_photo(2, "p", "pu", now_at(MON, "11:00"))
     assert late == {"result": "ok", "reply": True, "late": True} and _closings()[0]["status"] == "received"
+
+
+def test_break_between_lessons_is_not_the_end_of_the_day():
+    """Ошибка 01.12.2026: в перерыве между уроками (10:30–11:10, следующий в 12:00) бот писал «уроки
+    закончились». Теперь запрос — только за 5 минут до конца последнего урока дня; поставленный раньше
+    (не у последнего урока) — убирается при следующем шаге."""
+    prepare(entry(1, start="10:30", end="11:10"), entry(2, start="12:00", end="12:40"))
+    now_at(MON, "07:00")
+    service.tick()
+    checkin(now_at(MON, "08:49"))
+    video(now_at(MON, "08:49"))
+    for hhmm in ("11:11", "11:30", "12:34"):
+        now_at(MON, hhmm)
+        service.tick()
+        assert _closings() == [], hhmm
+    first = lessons()[0]
+    with store.tx() as conn:                       # запрос, поставленный по-старому — у урока 10:30
+        conn.execute("INSERT INTO closings (user_id, school_id, date, lesson_id, status, requested_at, deadline_at, "
+                     "created_at, updated_at) VALUES (2, 1, ?, ?, 'missed', ?, ?, ?, ?)",
+                     (MON.isoformat(), first["id"], *([clock.iso(clock.now_utc())] * 4)))
+    now_at(MON, "12:35")
+    assert service.tick()["closings"] == 1
+    (closing,) = _closings()
+    assert closing["lesson_id"] == lessons()[1]["id"], "запрос — у последнего урока, старый убран"
 
 
 def test_photo_during_checkin_is_not_a_cabinet_photo():

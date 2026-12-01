@@ -686,28 +686,33 @@ def test_weekly_load_by_schedule():
 
 # ── Фото кабинета ─────────────────────────────────────────────────────────────
 
-def test_closing_due_after_last_lesson_of_the_day():
-    """Через минуту после последнего урока дня в школе — фото кабинета; срок — 60 минут.
-    Без отметки (учителя не было) не просим; две школы — два запроса; отменённый урок не в счёт."""
+def test_closing_due_before_end_of_last_lesson():
+    """За 5 минут до конца последнего урока дня в школе — фото кабинета; срок — 60 минут после конца.
+    Перерыв между уроками — не конец дня: будущие уроки в счёт (ошибка 01.12.2026 — «уроки закончились»
+    в 11:11 при уроках до 15:40). Без отметки (учителя не было) не просим; две школы — два запроса;
+    отменённый урок не в счёт."""
     day = [lesson(1, MON, "09:00", "09:45", checkin_id=7, status=d.CHECKED_IN),
            lesson(2, MON, "11:00", "11:45", checkin_id=7, status=d.CHECKED_IN),
            lesson(3, MON, "12:30", "13:15", school_id=2, checkin_id=8, status=d.LATE),
            lesson(4, MON, "13:30", "14:15", school_id=2, status=d.CANCELLED)]
-    due = lambda hhmm: [l["id"] for l in d.closing_due(day, at(MON, hhmm), 1, 60, 30, whole_day=True)]
-    assert due("11:45") == [] and due("11:46") == [2], "через минуту после последнего урока в A"
+    due = lambda hhmm: [l["id"] for l in d.closing_due(day, at(MON, hhmm), 5, 60, 30, whole_day=True)]
+    assert due("09:46") == [], "перерыв: последний урок в A ещё впереди"
+    assert due("11:39") == [] and due("11:40") == [2], "за 5 минут до конца последнего урока в A"
     assert due("12:45") == [], "срок вышел"
-    assert due("13:16") == [3], "в B последний — 12:30 (13:30 отменён)"
-    assert d.closing_due(day, at(MON, "11:46"), 0, 60, 30, True) == [], "0 — не просить"
+    assert due("13:10") == [3], "в B последний — 12:30 (13:30 отменён)"
+    assert due("11:45") == [2] and [l["id"] for l in d.closing_due(day, at(MON, "11:45"), 0, 60, 30, True)] == [2], \
+        "0 — ровно в конце урока"
     absent = [lesson(1, MON, "09:00", "09:45", status=d.NO_CHECKIN)]
-    assert d.closing_due(absent, at(MON, "09:46"), 1, 60, 30, True) == [], "учитель не отмечался — не просим"
+    assert d.closing_due(absent, at(MON, "09:41"), 5, 60, 30, True) == [], "учитель не отмечался — не просим"
+    assert d.closing_misplaced(day[0], day[:2]) and not d.closing_misplaced(day[1], day[:2])
 
 
 def test_closing_for_photo_states():
     day = [lesson(1, MON, "09:00", "09:45", checkin_id=7, status=d.CHECKED_IN),
            lesson(2, MON, "11:00", "11:45", checkin_id=7, status=d.CHECKED_IN)]
-    state = lambda hhmm: d.closing_for_photo(day, at(MON, hhmm), 60, 30, whole_day=True)
-    assert state("11:45") == ("due", day[1]), "сразу после урока — не ждём напоминания"
-    assert state("10:00") == ("early", day[1]), "уроки ещё идут"
+    state = lambda hhmm: d.closing_for_photo(day, at(MON, hhmm), 5, 60, 30, whole_day=True)
+    assert state("11:40") == ("due", day[1]) and state("11:45") == ("due", day[1]), "с 5 минут до конца — принимаем"
+    assert state("10:00") == ("early", day[1]) and state("11:39") == ("early", day[1]), "уроки ещё идут"
     assert state("13:00") == ("none", None)
     assert state("07:00") == ("none", None)
 

@@ -82,6 +82,8 @@ const CK_FIELD_NAMES = {
   video_note_deadline_sec: "время на кругляшок, с", review_after_min: "на проверку через, мин",
   merge_gap_min: "перерыв между уроками, мин", lesson_horizon_days: "уроки вперёд, дней",
   checkin_once_per_day: "одна отметка на день", remind_before_min: "напомнить до урока, мин",
+  close_photo_enabled: "фото кабинета", close_photo_before_min: "фото кабинета — до конца урока, мин",
+  close_photo_deadline_min: "фото кабинета — ждать, мин",
   notify_teacher_late: "напоминать преподавателю",
 };
 const CK_STATUS_NAMES = {

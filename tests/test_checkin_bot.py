@@ -371,7 +371,7 @@ def test_cabinet_photo_in_bot():
     chat.location(at("08:50"))
     assert "кругляшок (видеосообщение)" in chat.send(at("08:50"), photo=photo("a"))[0]
     chat.video_note(at("08:51"))
-    assert "после последнего урока, в 09:45" in chat.send(at("09:10"), photo=photo("b"))[0]
+    assert "в конце последнего урока, с 09:40" in chat.send(at("09:10"), photo=photo("b"))[0]
     assert "Фото кабинета получено" in chat.send(at("09:47"), photo=photo("c"))[0]
     forwarded = {"forward_origin": {"type": "hidden_user", "date": 1, "sender_user_name": "x"}}
     assert "Пересланное фото" in chat.send(at("09:48"), photo=photo("d"), **forwarded)[0]
