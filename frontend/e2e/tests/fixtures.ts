@@ -58,6 +58,13 @@ export async function loginStaff(page: Page, login: "admin" | "teacher" | "yusup
   expect(r.ok(), `вход ${login}`).toBeTruthy();
 }
 
+/** Наверх перед снимком. Клик ниже экрана прокручивает страницу, а насколько — решает Playwright: если старая страница
+ *  перерисовала кнопку во время клика, он повторяет прокрутку с другим выравниванием. На полном снимке от прокрутки
+ *  зависит место закреплённого меню, а при глубокой прокрутке Chromium иногда не рисует иконку из спрайта. */
+export async function toTop(page: Page) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
 /** Дождаться спокойной страницы: шрифты, картинки, запросы. */
 export async function settle(page: Page) {
   await page.waitForLoadState("networkidle");

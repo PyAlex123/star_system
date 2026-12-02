@@ -1,7 +1,7 @@
 /* «Главная» (#home): учитель в школе с наградами и без, администратор, второй учитель; «Прошлый» месяц.
    Старая панель — /teacher, новая — /teacher-next (qa.ts → panelFor). */
 import type { Page } from "@playwright/test";
-import { expect, loginStaff, PANEL_ROOTS, scene, test } from "./fixtures";
+import { expect, loginStaff, PANEL_ROOTS, scene, test, toTop } from "./fixtures";
 import { panelFor } from "./qa";
 
 async function openHome(page: Page, who: "teacher" | "admin" | "yusupov") {
@@ -32,6 +32,7 @@ test.describe("«Главная»", () => {
     await openHome(page, "teacher");
     await page.locator("#homeMonthSeg").getByRole("radio", { name: "Прошлый" }).click();
     await expect(page.locator("#homeMonthSeg").getByRole("radio", { name: "Прошлый" })).toHaveAttribute("aria-checked", "true");
+    await toTop(page);
     await shot(page, "home-last-month");
   });
 

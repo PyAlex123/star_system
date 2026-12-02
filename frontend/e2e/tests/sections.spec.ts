@@ -2,7 +2,7 @@
    новая — /teacher-next (qa.ts → panelFor). Изменяющие сценарии — со своими данными на каждый проект:
    урок и покупки создаются через API в начале теста. */
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, loginStaff, PANEL_ROOTS, recordMutations, scene, test } from "./fixtures";
+import { expect, loginStaff, PANEL_ROOTS, recordMutations, scene, test, toTop } from "./fixtures";
 import { panelFor, QA } from "./qa";
 
 type Who = "teacher" | "admin" | "direktor" | "yusupov";
@@ -191,9 +191,11 @@ test.describe("«Статистика»", () => {
     await page.waitForLoadState("networkidle");
     await page.getByRole("radiogroup", { name: "Уровень" }).getByRole("radio", { name: "Параллель" }).click();
     await page.getByRole("radiogroup", { name: "Считать" }).getByRole("radio", { name: "7 дн." }).click();
+    await toTop(page);
     await shot(page, "stats-week-parallel");
     await page.locator("#statsHost .st-table.cls .st-row button.link").first().click();
     await expect(page.getByRole("radiogroup", { name: "Уровень" }).getByRole("radio", { name: "Класс" })).toHaveAttribute("aria-checked", "true");
+    await toTop(page);
     await shot(page, "stats-class");
   });
 });
