@@ -96,7 +96,7 @@ function ThemeModal({ school }: { school: School | null }) {
 function SchoolMenu() {
   const { data: state } = useStateQuery();
   const schoolId = useNav((s) => s.school);
-  const open = useNav((s) => s.schoolMenu);
+  const open = useNav((s) => s.openWrap === "schoolMenu");
   const school = schoolOf(state, schoolId);
   const admin = state?.me.role === "superadmin";
   const count = state ? sortedClasses(state.classes, schoolId).length : 0;

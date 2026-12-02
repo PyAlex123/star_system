@@ -42,12 +42,13 @@ export interface NavState {
   /** Раздел монтируется при первом заходе и дальше только прячется. */
   mounted: string[];
   school: number | null;
-  schoolMenu: boolean;
+  /** Открытое меню .menu-wrap (id: schoolMenu, excelMenu…) или null. */
+  openWrap: string | null;
   navMore: boolean;
 }
 
 export const useNav = create<NavState>(() => ({
-  page: "home", args: {}, visits: {}, mounted: ["home"], school: null, schoolMenu: false, navMore: false,
+  page: "home", args: {}, visits: {}, mounted: ["home"], school: null, openWrap: null, navMore: false,
 }));
 
 const set = useNav.setState;
@@ -65,31 +66,57 @@ export function currentPerms(): Perms {
 
 /* ── Меню ── */
 
-/** Закрыть меню и всплывающие окошки. Разделы с окошками (строки журнала, ячейки расписания) добавят свои. */
-const menuClosers = new Set<() => void>();
-export function onCloseMenus(fn: () => void): () => void {
-  menuClosers.add(fn);
-  return () => menuClosers.delete(fn);
+/** Окошки разделов (строки журнала, ячейки расписания): закрываются вместе с меню. */
+interface MenuLayer { close: () => void; isOpen: () => boolean }
+const menuLayers = new Set<MenuLayer>();
+export function onCloseMenus(close: () => void, isOpen: () => boolean = () => false): () => void {
+  const layer = { close, isOpen };
+  menuLayers.add(layer);
+  return () => { menuLayers.delete(layer); };
 }
 
-export function closeMenus() {
-  if (get().schoolMenu || get().navMore) set({ schoolMenu: false, navMore: false });
-  menuClosers.forEach((fn) => fn());
+export function closeMenus(withRows = true) {
+  if (get().openWrap || get().navMore) set({ openWrap: null, navMore: false });
+  if (withRows) menuLayers.forEach((layer) => layer.close());
 }
 
-export function anyMenuOpen(): boolean { return get().schoolMenu || get().navMore; }
+export function anyMenuOpen(): boolean {
+  return Boolean(get().openWrap) || get().navMore || [...menuLayers].some((layer) => layer.isOpen());
+}
 
-export function toggleSchoolMenu() {
-  const open = !get().schoolMenu;
+/** Открыть или закрыть меню .menu-wrap по его id. */
+export function toggleMenu(id: string) {
+  const open = get().openWrap !== id;
   closeMenus();
-  set({ schoolMenu: open });
+  set({ openWrap: open ? id : null });
 }
+
+export function toggleSchoolMenu() { toggleMenu("schoolMenu"); }
 
 /** Лист «Ещё» нижней панели на телефоне. */
 export function toggleNavMore() {
   const open = !get().navMore;
   closeMenus();
   set({ navMore: open });
+}
+
+/* ── Esc и повторное нажатие раздела в меню: разделы добавляют свои слои ── */
+
+const escapeLayers: Array<(event: KeyboardEvent) => boolean> = [];
+/** Обработчик Esc раздела: true — обработан (дальше не идёт). Порядок — как добавлены. */
+export function onEscape(fn: (event: KeyboardEvent) => boolean): () => void {
+  escapeLayers.push(fn);
+  return () => { escapeLayers.splice(escapeLayers.indexOf(fn), 1); };
+}
+export function escapeSections(event: KeyboardEvent): boolean {
+  return escapeLayers.some((fn) => fn(event));
+}
+
+const reselect: Record<string, () => boolean> = {};
+/** Нажали в меню раздел, который уже открыт (журнал класса → к плиткам). true — обработано. */
+export function onReselect(page: string, fn: () => boolean): () => void {
+  reselect[page] = fn;
+  return () => { if (reselect[page] === fn) delete reselect[page]; };
 }
 
 /* ── Защита черновика: смена школы, «Назад» в браузере, закрытие вкладки ── */
@@ -134,6 +161,7 @@ export function showPage(name: string) {
 
 /** Раздел из меню: из меню «Школы» и «Сотрудники» — к списку. */
 export function switchPage(name: string) {
+  if (name === get().page && reselect[name]?.()) { closeMenus(); return; }
   if (name === "schools" || name === "users") set({ args: { ...get().args, [name]: "" } });
   showPage(name);
   setRoute();
@@ -159,6 +187,18 @@ export function setRoute(replace = false) {
   else history.pushState(null, "", url);
 }
 
+const routeListeners = new Set<(route: Route) => void>();
+/** Разделы с хвостом адреса (журнал: #journal/12+13) разбирают его сами — до показа раздела. */
+export function onRoute(fn: (route: Route) => void): () => void {
+  routeListeners.add(fn);
+  return () => { routeListeners.delete(fn); };
+}
+
+/** Записать хвост адреса раздела (раздел сам решает, когда звать setRoute). */
+export function setArg(page: string, arg: string) {
+  set({ args: { ...get().args, [page]: arg } });
+}
+
 /** Открыть раздел по адресу. Неизвестный раздел — не трогаем. */
 export function applyRoute(hash = window.location.hash) {
   const route = parseHash(hash);
@@ -173,6 +213,7 @@ export function applyRoute(hash = window.location.hash) {
   } else if (route.page === "users" || route.page === "journal") {
     set({ args: { ...get().args, [route.page]: route.arg } });
   }
+  routeListeners.forEach((fn) => fn(route));
   showPage(route.page);
 }
 
@@ -231,5 +272,8 @@ export function selectSchool(id: number) {
 export function resetNav() {
   set(useNav.getInitialState(), true);
   guards.clear();
-  menuClosers.clear();
+  menuLayers.clear();
+  escapeLayers.length = 0;
+  routeListeners.clear();
+  for (const key of Object.keys(reselect)) delete reselect[key];
 }

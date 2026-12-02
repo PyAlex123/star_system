@@ -8,13 +8,17 @@ import { toast, ToastHost } from "../../shared/ui/Toast";
 import { getCookie } from "../../shared/lib/cookies";
 import { takeSwitchedLogin, useStateQuery } from "./data/api";
 import type { PanelState } from "./data/types";
+import { JournalPage } from "./journal/JournalPage";
+import { JournalModals } from "./journal/Modals";
+import { SidePanel } from "./journal/SidePanel";
+import { wireJournal } from "./journal/wiring";
 import { MePage } from "./me/MePage";
 import {
   chatTickSlow, pollOrders, refreshChatBadge, refreshCheckinBadge, refreshDeskBadge,
 } from "./shell/badges";
 import { Dialogs, showInfo } from "./shell/dialogs";
 import {
-  anyMenuOpen, applyRole, applyRoute, closeMenus, hasDraft, onHistoryMove, PAGES, resolveSchool, schoolOf, setRoute,
+  anyMenuOpen, applyRole, applyRoute, closeMenus, escapeSections, hasDraft, onHistoryMove, PAGES, resolveSchool, schoolOf, setRoute,
   showPage, syncSchoolTheme, useNav,
 } from "./shell/nav";
 import { bodyClasses, isAdmin, permsOf } from "./shell/roles";
@@ -22,8 +26,11 @@ import { logout, ShellModals, Side } from "./shell/Shell";
 
 /** Перенесённые разделы. Остальные — пустая страница до своего этапа. */
 const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
+  journal: JournalPage,
   me: MePage,
 };
+
+wireJournal();
 const NARROW = new Set(["lessons", "users"]);
 
 function Pages() {
@@ -95,9 +102,11 @@ function useGlobalHandlers() {
     const onClick = (e: MouseEvent) => {
       if (!e.composedPath().some((el) => (el as Element).matches?.(inside))) closeMenus();
     };
+    // Esc — по слоям: окно (его закрывает само окно) → меню и окошки → разделы (панель ученика, журнал класса)
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || modalOpen()) return;
       if (anyMenuOpen()) closeMenus();
+      else escapeSections(e);
     };
     const onVisible = () => {
       if (document.hidden) return;
@@ -135,8 +144,9 @@ export function TeacherApp() {
   return <>
     <Side />
     <Pages />
-    <aside className="side-panel" id="sidePanel" role="dialog" aria-label="Карточка ученика" hidden />
+    <SidePanel />
     <ShellModals />
+    <JournalModals />
     <Dialogs />
     <ToastHost duration={3400} />
   </>;
