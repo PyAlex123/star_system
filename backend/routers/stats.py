@@ -27,14 +27,21 @@ def get_state(user: Dict[str, Any] = Depends(require_panel)):
 
 
 @router.get("/stats")
-def school_stats(school_id: int, days: Optional[int] = None,
+def school_stats(school_id: Optional[int] = None, days: Optional[int] = None,
                  user: Dict[str, Any] = Depends(require_panel)):
-    """Статистика школы за 7, 30, 90 дней или за всё время (days не указан)."""
+    """Статистика школы за 7, 30, 90 дней или за всё время (days не указан).
+    Без school_id — «Все школы»: все видимые пользователю школы с системой наград вместе."""
     if days is not None and days not in PERIODS:
         raise bad_request("Период — 7, 30 или 90 дней")
     database = db.load_db()
-    school_or_404(database, school_id, user)
-    return stats.school_stats(database, school_id, days)
+    if school_id is not None:
+        school_or_404(database, school_id, user)
+        return stats.school_stats(database, school_id, days)
+    allowed = db.allowed_school_ids(database, user)
+    schools = [s for s in database.get("schools", []) if s["id"] in allowed and db.rewards_on(s)]
+    # Как в меню панели: сначала школы, потом детские сады
+    schools.sort(key=lambda s: s.get("kind") == "kindergarten")
+    return stats.school_stats(database, None, days, [s["id"] for s in schools])
 
 
 @router.get("/stats/student/{student_id}")

@@ -6,7 +6,7 @@
    через Node. Ниже — отрисовка страницы.
 
    «Мой урок» — занятие расписания, где учитель я; руководству центра — уроки всех учителей
-   выбранной школы. Объединённые классы (одна клетка таблицы) — один урок, как на плитках журнала.
+   выбранной школы. Во «Всех школах» — по всем школам, где я веду уроки (у урока — его школа). Объединённые классы (одна клетка таблицы) — один урок, как на плитках журнала.
    Подключается после schedule.js, bell.js, checkin.js, checkin-page.js и cabinet.js. */
 
 const HOME_MISSED_DAYS = 14;      // «Не отмечены» — за последние две недели
@@ -157,7 +157,7 @@ function nextSchoolDay(today, days) {
 
 /** «2-й урок» или время начала, если занятие не по звонкам. */
 function homeLessonLabel(item) {
-  return item.lesson ? lessonLabel(schoolById(activeSchool), item.lesson) : item.start;
+  return item.lesson ? lessonLabel(schoolById(item.school ?? activeSchool), item.lesson) : item.start;
 }
 
 /* ── Страница ─────────────────────────────────────────────── */
@@ -171,15 +171,23 @@ function homeMonthKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-/** Занятия «Главной»: мои; руководству центра — всех учителей выбранной школы. */
-function homeEntries() {
-  const all = schoolSchedule();
+/** Занятия «Главной» в школе: мои; руководству центра — всех учителей. */
+function homeEntries(schoolId = activeSchool) {
+  const all = schoolSchedule(schoolId);
   return isAdmin() ? all : all.filter((e) => e.user_id === state.me?.id);
 }
 
-/** Классы выбранной школы — для записей журнала и итогов месяца. */
+/** Уроки по расписанию с from по to во всех школах «Главной» (выбранной или всех, где я веду
+ *  уроки). Номера уроков у школ свои — уроки считаются по школам, у каждого — school. */
+function homeItems(from, to) {
+  return teachSchools()
+    .flatMap((s) => homeOccurrences(homeEntries(s.id), state.lessons, from, to).map((o) => ({ ...o, school: s.id })))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+}
+
+/** Классы школ «Главной» — для записей журнала и итогов месяца. */
 function homeClassIds() {
-  return new Set(sortedClasses(activeSchool).map((c) => c.id));
+  return new Set(teachSchools().flatMap((s) => sortedClasses(s.id)).map((c) => c.id));
 }
 
 /** Записи уроков, которые я отметил в этой школе (руководству центра — все). */
@@ -190,7 +198,7 @@ function homeMarked() {
 
 /** Классы урока по порядку списка классов: «5-А + 5-Б». */
 function homeClassNames(item) {
-  const order = new Map(sortedClasses(activeSchool).map((c, i) => [c.id, i]));
+  const order = new Map(scopeClasses().map((c, i) => [c.id, i]));
   return entriesName([...item.entries].sort((a, b) => (order.get(a.class_id) ?? 0) - (order.get(b.class_id) ?? 0)));
 }
 
@@ -199,7 +207,8 @@ function homeLessonMeta(item, { withNumber = true } = {}) {
   const room = lessonRoom(item.entries);
   const teachers = isAdmin() ? [...new Set(item.entries.map((e) => staffName(e.user_id)).filter(Boolean))] : [];
   const tag = tagById(item.entries[0]?.tag)?.name || "";       // «Робототехника» — какой это урок
-  return [tag, withNumber && item.lesson ? lessonLabel(schoolById(activeSchool), item.lesson) : "", room ? `каб. ${room}` : "", ...teachers]
+  const school = allSchools() ? schoolById(item.school)?.name || "" : "";   // во «Всех школах» — чей урок
+  return [school, tag, withNumber && item.lesson ? homeLessonLabel(item) : "", room ? `каб. ${room}` : "", ...teachers]
     .filter(Boolean).map(escapeHtml).join(" · ");
 }
 
@@ -229,6 +238,9 @@ function pickHomeMonth(offset) {
 /** Открыть журнал класса (или общий урок) на дату урока. */
 function openJournalAt(date, ids) {
   leaveDraftGuard(() => {
+    // Класс другой школы (из «Всех школ» или задачи) — в его школу на время
+    const school = classById(ids[0])?.school_id;
+    if (school !== undefined && school !== activeSchool) visitSchool(school, { render: false });
     draft = {};
     draftMarks = {};
     jointClasses = null;
@@ -243,16 +255,18 @@ function openJournalAt(date, ids) {
 function renderHome() {
   if (!$("homeCounters")) return;
   const me = state.me || {};
+  const schools = teachSchools();
   const school = schoolById(activeSchool);
   const { now, today, minutes } = homeNow();
 
   $("homeDate").textContent = formatDay(today, { weekday: true, year: false });
   $("homeGreeting").textContent = me.name ? `Здравствуйте, ${me.name}` : "Здравствуйте";
-  $("homeSchool").textContent = school?.name || "";
-  $("homePosts").textContent = school ? postsLabel(me) : "";
-  renderBell($("homeBell"), school);
+  $("homeSchool").textContent = allSchools()
+    ? `Все школы · ${schools.length} ${plural(schools.length, "школа", "школы", "школ")}` : school?.name || "";
+  $("homePosts").textContent = schools.length ? postsLabel(me) : "";
+  renderBell($("homeBell"), bellSchool());
 
-  if (!school) {
+  if (!schools.length) {
     $("homeQuick").innerHTML = "";
     $("homeCounters").innerHTML = `<div class="tile home-note">${escapeHtml(isAdmin()
       ? "Школ пока нет — добавьте первую в меню «Школа»." : "Вам пока не открыта ни одна школа.")}</div>`;
@@ -263,9 +277,10 @@ function renderHome() {
 
   // Уроки отмечаются в любой школе (в школе без наград — посещаемостью); звёзды и призы — только с наградами
   const withStars = rewardsHere();
-  const nextDay = nextSchoolDay(today, school.days);
+  // Следующий учебный день — по самой длинной неделе среди школ (у одной из них может быть суббота)
+  const nextDay = nextSchoolDay(today, Math.max(...schools.map((s) => s.days || 5)));
   const from = shiftDay(weekMonday(today), -7 * (HOME_ACTIVITY_WEEKS - 1));
-  const occurrences = homeOccurrences(homeEntries(), state.lessons, from, nextDay);
+  const occurrences = homeItems(from, nextDay);
   const missed = missedLessons(occurrences, today, minutes);
   const waiting = withStars ? schoolOrders("waiting").length : 0;
 
@@ -354,10 +369,11 @@ function renderHomeTodo(missed, waiting, today) {
     const [, m, d] = item.date.split("-");
     const ids = item.dueIds.length ? item.dueIds : item.classIds;
     const teacher = isAdmin() ? [...new Set(item.entries.map((e) => staffName(e.user_id)).filter(Boolean))].join(", ") : "";
+    const where = allSchools() ? schoolById(item.school)?.name || "" : "";      // во «Всех школах» — чей урок
     rows.push(`<div class="home-todo">
       <span class="home-todo-ic">${icon("book")}</span>
       <span class="home-what"><b>${escapeHtml(homeClassNames(item))} · ${d}.${m} · ${escapeHtml(homeLessonLabel(item))}</b>
-        <small>${teacher ? `${escapeHtml(teacher)} · ` : ""}урок не отмечен в журнале</small></span>
+        <small>${[where, teacher].filter(Boolean).map((t) => `${escapeHtml(t)} · `).join("")}урок не отмечен в журнале</small></span>
       <button type="button" class="btn btn-ghost btn-sm" onclick="openJournalAt('${item.date}', [${ids.join(",")}])">Открыть журнал</button>
     </div>`);
   }
@@ -395,7 +411,7 @@ function renderHomeMonth(now, withStars) {
   const work = monthWork(isAdmin() ? null : state.me?.id, month, homeClassIds());
   // Средняя посещаемость моих уроков за месяц (руководству — всех уроков школы)
   const key = homeMonthKey(month);
-  const sizes = Object.fromEntries(sortedClasses(activeSchool).map((c) => [c.id, classStudents(c.id).length]));
+  const sizes = Object.fromEntries([...homeClassIds()].map((id) => [id, classStudents(id).length]));
   const rate = averageAttendance(homeMarked().filter((l) => String(l.date).startsWith(key)), sizes);
   $("homeMonthSeg").querySelectorAll("button").forEach((button, i) =>
     button.setAttribute("aria-checked", String((i === 0 ? 0 : -1) === homeMonthOffset)));

@@ -13,7 +13,9 @@ const CATEGORY_NAMES = { small: "Небольшой приз", medium: "Сред
 const PANEL_THEMES = ["sky", "clear", "sticker"];   // где есть боковая панель ученика
 
 let state = { schools: [], classes: [], students: [], prizes: [], lessons: [] };
-let activeSchool = null;   // id школы
+let activeSchool = null;   // id школы; null — «Все школы» (у кого их больше одной)
+let visitFrom;             // школа выбрана на время (открыли класс из «Всех школ»): куда вернуться — null или id
+let scopeReady = false;    // выбор по умолчанию сделан (первая загрузка)
 let activeClass = null;    // id класса
 let draft = {};            // { student_id: звёзды за текущий урок }
 let draftMarks = {};       // { student_id: "absent" | "late" | "excused" } — посещаемость текущего урока
@@ -180,20 +182,74 @@ function journalStudents() { return journalClassIds().flatMap((id) => classStude
 function jointName() { return combinedName((jointClasses || []).map((id) => classById(id)?.name || "")); }
 function jointTitle() { return (jointClasses || []).map((id) => classById(id)?.name || "").join(" + "); }
 
+/* ── «Все школы» ─────────────────────────────────────────────
+   У кого больше одной школы, панель открывается без выбранной школы: разделы показывают
+   всё по всем школам, школа в шапке только сужает показ. Журнал класса, окна правки и звёзды
+   работают с одной школой — открыли класс из общего вида, и панель на время переходит в его
+   школу (visitSchool); «← Все классы» и другой раздел возвращают «Все школы» (leaveVisit). */
+
+/** Школ больше одной — есть режим «Все школы». */
+function multiSchool() { return state.schools.length > 1; }
+/** Сейчас «Все школы». */
+function allSchools() { return activeSchool === null && multiSchool(); }
+/** Школы показа: выбранная или все — сначала школы, потом детские сады (как в меню). */
+function scopeSchools() {
+  const list = activeSchool !== null ? [schoolById(activeSchool)].filter(Boolean) : state.schools;
+  return [...list.filter((s) => !isKindergarten(s)), ...list.filter(isKindergarten)];
+}
+function scopeSchoolIds() { return new Set(scopeSchools().map((s) => s.id)); }
+/** Классы показа: по школам, внутри школы — по имени. */
+function scopeClasses() { return scopeSchools().flatMap((s) => sortedClasses(s.id)); }
+function schoolOfClass(id) { return schoolById(classById(id)?.school_id) || null; }
+
+/** Выбор школы из шапки помнится во вкладке браузера (F5 его не сбрасывает), новая вкладка — «Все школы». */
+function rememberScope() {
+  try { sessionStorage.setItem("zv_scope", activeSchool === null ? "all" : String(activeSchool)); } catch (_) {}
+}
+function rememberedScope() {
+  let saved = null;
+  try { saved = sessionStorage.getItem("zv_scope"); } catch (_) {}
+  const id = Number(saved);
+  return saved && saved !== "all" && schoolById(id) ? id : null;
+}
+
+/** На время перейти в школу класса (открыли класс, урок или карточку школы из общего вида). */
+function visitSchool(id, { render = true } = {}) {
+  if (id === null || id === undefined || id === activeSchool || !schoolById(id)) return;
+  const from = visitFrom === undefined ? activeSchool : visitFrom;
+  useSchool(id, { render });
+  visitFrom = from;
+}
+
+/** Вернуться туда, откуда пришли в школу на время. true — вернулись. */
+function leaveVisit({ render = true } = {}) {
+  if (visitFrom === undefined) return false;
+  const back = schoolById(visitFrom) ? visitFrom : null;
+  visitFrom = undefined;
+  useSchool(back, { render });
+  return true;
+}
+
 async function loadState() {
   state = await api("/api/state");
 
-  if (!schoolById(activeSchool)) {
-    const remembered = parseInt(getCookie("zv_school"));
-    activeSchool = schoolById(remembered) ? remembered : state.schools[0]?.id ?? null;
+  if (!scopeReady) {
+    activeSchool = rememberedScope();
+    scopeReady = true;
   }
+  if (activeSchool !== null && !schoolById(activeSchool)) { activeSchool = null; visitFrom = undefined; }
+  if (visitFrom !== undefined && visitFrom !== null && !schoolById(visitFrom)) visitFrom = null;
+  // Одна школа — она и выбрана; «Все школы» не нужны
+  if (!multiSchool()) { activeSchool = state.schools[0]?.id ?? null; visitFrom = undefined; }
   const classes = sortedClasses(activeSchool);
   if (!classes.some((c) => c.id === activeClass)) {
     activeClass = classes[0]?.id ?? null;
     draft = {}; draftMarks = {};
     journalView = "home";
   }
-  if (!classes.some((c) => c.id === lessonClass)) lessonClass = activeClass;
+  // «Уроки»: в школе — её класс; во «Всех школах» null — все классы
+  if (activeSchool !== null) { if (!classes.some((c) => c.id === lessonClass)) lessonClass = activeClass; }
+  else if (lessonClass !== null && !scopeClasses().some((c) => c.id === lessonClass)) lessonClass = null;
   if (jointClasses && !jointClasses.every((id) => classes.some((c) => c.id === id))) {
     jointClasses = null;
     draft = {}; draftMarks = {};
@@ -221,8 +277,14 @@ const POSTS = { director: "Директор", head_primary: "Завуч нача
 const POSTS_SHORT = { director: "директор", head_primary: "завуч нач.", head_secondary: "завуч сред.", teacher: "учитель" };
 const ADMIN_POSTS = ["director", "head_primary", "head_secondary"];
 
-/** Должности сотрудника в школе (по умолчанию — в выбранной). */
-function postsOf(user, school = activeSchool) { return (user?.posts || {})[String(school)] || []; }
+/** Должности сотрудника в школе (по умолчанию — в выбранной). school = null — «Все школы»:
+ *  должности во всех школах вместе (разделы не прячутся; права на правку сервер проверяет
+ *  по школе класса или урока). */
+function postsOf(user, school = activeSchool) {
+  const posts = user?.posts || {};
+  if (school === null || school === undefined) return [...new Set(Object.values(posts).flat())];
+  return posts[String(school)] || [];
+}
 /** Учитель в выбранной школе — журнал и звёзды. Администратору можно всё. */
 function teachesHere(school = activeSchool) { return isAdmin() || postsOf(state.me, school).includes("teacher"); }
 /** Руководство выбранной школы: директор или завуч. */
@@ -232,8 +294,11 @@ function managesHere(school = activeSchool) {
 /** «Администрация школы» в выбранной школе — карточки, призы школы (журнал — только если ещё и учитель). */
 function isSchoolAdmin() { return managesHere(); }
 /** Школа участвует в системе наград. Без неё — расписание, ученики списком, опросы без звёзд
- *  и отметки; звёзд, призов, карточек с QR, уроков и статистики нет. */
-function rewardsHere(school = activeSchool) { return schoolById(school)?.rewards !== false; }
+ *  и отметки; звёзд, призов, карточек с QR, уроков и статистики нет. «Все школы» — хоть одна с наградами. */
+function rewardsHere(school = activeSchool) {
+  if (school === null || school === undefined) return !state.schools.length || state.schools.some((s) => s.rewards !== false);
+  return schoolById(school)?.rewards !== false;
+}
 // «Уроки» есть и в школе без наград — там они с посещаемостью, без звёзд
 const REWARD_PAGES = ["prizes", "cards", "stats"];
 /** Стартовый раздел и куда уводить с раздела, которого в этой школе у человека нет:
@@ -246,8 +311,14 @@ function canEdit() { return teachesHere(); }
 function postsLabel(user, school = activeSchool) {
   if (user?.role === "superadmin") return "администратор";
   const posts = postsOf(user, school);
-  return posts.length ? posts.map((p) => POSTS_SHORT[p] || p).join(" · ") : "нет должности в этой школе";
+  if (posts.length) return posts.map((p) => POSTS_SHORT[p] || p).join(" · ");
+  return school === null || school === undefined ? "без должности" : "нет должности в этой школе";
 }
+
+/** Школы, где я веду уроки (журнал, «Главная»): в «Всех школах» — все такие, иначе выбранная. */
+function teachSchools() { return scopeSchools().filter((s) => teachesHere(s.id)); }
+/** Школы, где я руковожу (карточки, призы школы); администратору — все. */
+function manageSchools() { return scopeSchools().filter((s) => isAdmin() || managesHere(s.id)); }
 
 /** Имя сотрудника: администратору приходит полный список, остальным — коллеги по школам. */
 function staffList() { return state.users || state.staff || []; }
@@ -313,50 +384,65 @@ function renderAll() {
 
 function renderSchoolMenu() {
   const school = schoolById(activeSchool);
-  const count = sortedClasses(activeSchool).length;
-  $("schoolLabel").textContent = school?.name || "Нет школы";
-  $("schoolCount").textContent = school ? `${count} ${plural(count, "класс", "класса", "классов")}` : "";
+  const all = allSchools();
+  const count = all ? scopeClasses().length : sortedClasses(activeSchool).length;
+  $("schoolLabel").textContent = all ? "Все школы" : school?.name || "Нет школы";
+  $("schoolCount").textContent = school || all ? `${count} ${plural(count, "класс", "класса", "классов")}` : "";
   const item = (s) => `
     <button role="menuitemradio" aria-checked="${s.id === activeSchool}" class="${s.id === activeSchool ? "checked" : ""}"
             onclick="selectSchool(${s.id})"><span>${escapeHtml(s.name)}</span>${s.id === activeSchool ? icon("check", "ic ic-sm") : ""}</button>`;
+  const items = [];
+  // «Все школы» — первым пунктом, у кого школ больше одной
+  if (multiSchool()) {
+    items.push(`<button role="menuitemradio" aria-checked="${all}" class="${all ? "checked" : ""}" onclick="selectSchool(null)">
+      <span>Все школы</span>${all ? icon("check", "ic ic-sm") : ""}</button>`, `<div class="menu-sep"></div>`);
+  }
   // Детские сады — отдельной группой под подзаголовком
   const gardens = state.schools.filter(isKindergarten);
-  const items = state.schools.filter((s) => !isKindergarten(s)).map(item);
+  items.push(...state.schools.filter((s) => !isKindergarten(s)).map(item));
   if (gardens.length) items.push(`<div class="menu-caption" role="presentation">Детские сады</div>`, ...gardens.map(item));
-  if (state.schools.length) items.push(`<div class="menu-sep"></div>`);
+  if (state.schools.length && (school || isAdmin())) items.push(`<div class="menu-sep"></div>`);
   if (school) items.push(`<button role="menuitem" onclick="openTheme()">${icon("palette", "ic ic-sm")}Оформление школы…</button>`);
   // Сотрудники, место на карте, переименование и удаление — в разделе «Школы»
   if (isAdmin()) {
-    items.push(`<button role="menuitem" onclick="closeMenus(); ${school ? `openSchoolCard(${school.id})` : "switchPage('schools')"}">${icon("school", "ic ic-sm")}Карточка школы…</button>`);
-    items.push(`<button role="menuitem" onclick="closeMenus(); switchPage('schools')">${icon("grid", "ic ic-sm")}Все школы</button>`);
+    if (school) items.push(`<button role="menuitem" onclick="closeMenus(); openSchoolCard(${school.id})">${icon("school", "ic ic-sm")}Карточка школы…</button>`);
+    items.push(`<button role="menuitem" onclick="closeMenus(); switchPage('schools')">${icon("grid", "ic ic-sm")}Раздел «Школы»</button>`);
   }
   $("schoolMenuList").innerHTML = items.join("");
   $("pasteSchoolName").textContent = school?.name || "—";
 }
 
+/** Выбор в шапке: школа или null — «Все школы». Такой выбор не временный и помнится во вкладке. */
 function selectSchool(id) {
   closeMenus();
-  if (id === activeSchool) return;
+  if (id === activeSchool) {
+    // Были в школе на время (открыли класс) — теперь она выбрана насовсем
+    if (visitFrom !== undefined) { visitFrom = undefined; rememberScope(); renderSchoolMenu(); }
+    return;
+  }
   leaveDraftGuard(() => {
     useSchool(id);
+    rememberScope();
     setRoute();
   });
 }
 
-/** Сделать школу выбранной: журнал — к плиткам, тема панели — её. В разделе «Школы»
- *  открытая карточка тоже переходит на эту школу. */
-function useSchool(id) {
+/** Сделать школу выбранной (null — «Все школы»): журнал — к плиткам, тема панели — её
+ *  (у «Всех школ» тема остаётся прежней). В разделе «Школы» открытая карточка тоже переходит
+ *  на эту школу. render = false — перерисует тот, кто позвал. */
+function useSchool(id, { render = true } = {}) {
   activeSchool = id;
+  visitFrom = undefined;
   jointClasses = null;
   journalView = "home";
-  activeClass = sortedClasses(id)[0]?.id ?? null;
+  activeClass = id !== null ? sortedClasses(id)[0]?.id ?? null : null;
   lessonClass = activeClass;
   draft = {}; draftMarks = {};
   panelId = null;
   rowPop = null;
   if (typeof schoolView !== "undefined" && schoolView) schoolView = id;
   syncSchoolTheme();
-  renderAll();
+  if (render) renderAll();
 }
 
 /* ── Журнал: «Сегодня» (плитки) и журнал класса ───────────── */
@@ -383,11 +469,14 @@ function renderJournalHead() {
     const [y, m, d] = day.split("-").map(Number);
     const weekday = new Date(y, m - 1, d).toLocaleDateString("ru-RU", { weekday: "long" });
     const date = formatDay(day, { year: false });
-    const count = sortedClasses(activeSchool).length;
+    const schools = allSchools() ? teachSchools() : [];
+    const count = allSchools() ? schools.reduce((sum, s) => sum + sortedClasses(s.id).length, 0) : sortedClasses(activeSchool).length;
+    const where = allSchools() ? `Все школы · ${schools.length} ${plural(schools.length, "школа", "школы", "школ")}`
+      : school ? escapeHtml(school.name) : "";
     host.innerHTML = `<div class="j-title-text">
       <h1 class="page-title">${isToday ? `Сегодня — ${escapeHtml(weekday)}, ${escapeHtml(date)}`
         : `${escapeHtml(weekday.charAt(0).toUpperCase() + weekday.slice(1))}, ${escapeHtml(date)}`}</h1>
-      <p class="page-sub">${school ? `${escapeHtml(school.name)} · ${count} ${plural(count, "класс", "класса", "классов")}` : "Школ пока нет"}${
+      <p class="page-sub">${where ? `${where} · ${count} ${plural(count, "класс", "класса", "классов")}` : "Школ пока нет"}${
         isToday ? "" : ` · <button class="btn btn-link btn-sm" onclick="setLessonDate(localToday())">вернуться к сегодня</button>`}</p>
     </div>`;
     return;
@@ -400,7 +489,8 @@ function renderJournalHead() {
       ${icon("arrow-left", "ic ic-sm")}<span>Все классы</span></button>
     <div class="j-title-text">
       <h1 class="page-title j-class" title="${escapeHtml(name)}">${jointClasses ? icon("users") : ""}<span>${escapeHtml(name)}</span></h1>
-      <p class="page-sub">${jointClasses ? "Общий урок · " : ""}${count} ${kids(count)}</p>
+      <p class="page-sub">${multiSchool() && schoolById(activeSchool) ? `${escapeHtml(schoolById(activeSchool).name)} · ` : ""}${
+        jointClasses ? "Общий урок · " : ""}${count} ${kids(count)}</p>
       ${jointClasses ? "" : classInfoHtml(cls)}
     </div>
     ${jointClasses ? "" : `<button class="icon-btn" id="classMenuBtn" onclick="openClassMenu(event)"
@@ -421,19 +511,102 @@ function parallelTitle(parallel) {
 
 const TILE_STATE = { done: "проведён", now: "идёт сейчас", next: "следующий", past: "не отмечен", later: "", gone: "" };
 
-/** Экран «Сегодня»: крупные плитки уроков на выбранную дату и все классы по параллелям. */
+/** Плитка урока на «Сегодня». kind — lessonTileState (с «следующим»). */
+function lessonTileHtml(group, kind) {
+  const ids = group.map((e) => e.class_id);
+  const first = group[0];
+  const together = ids.length > 1;
+  const room = lessonRoom(group);
+  const count = ids.reduce((sum, id) => sum + classStudents(id).length, 0);
+  const names = group.map((e) => classById(e.class_id)?.name || "").join(", ");
+  const label = TILE_STATE[kind];
+  return `<button type="button" class="lesson-tile ${kind}"
+      onclick="${together ? `openJoint([${ids.join(",")}])` : `selectClass(${ids[0]})`}"
+      aria-label="${escapeHtml(first.start)}, ${escapeHtml(names)}${tagById(first.tag) ? `, ${escapeHtml(tagById(first.tag).name)}` : ""}${label ? `, ${label}` : ""}. Открыть журнал">
+    <span class="lt-time">${escapeHtml(first.start)}<span>–${escapeHtml(first.end)}</span></span>
+    <b class="lt-class">${together ? icon("users") : ""}<span>${entriesName(group).split(" + ").map((n) => `<span class="nw">${escapeHtml(n)}</span>`).join(" + ")}</span></b>
+    ${tagChip(first.tag, { full: true })}
+    <span class="lt-meta">${[together ? "общий урок" : "", room ? `каб. ${escapeHtml(room)}` : "", `${count} ${kids(count)}`].filter(Boolean).join(" · ")}</span>
+    ${label ? `<span class="lt-state">${kind === "done" ? icon("check", "ic ic-xs") : ""}${label}</span>` : ""}
+  </button>`;
+}
+
+/** Плитки уроков школы на дату: «идёт сейчас», «следующий», «проведён», «не отмечен». */
+function schoolLessonTiles(school, day, today, nowMinutes) {
+  const lessons = todayLessons(schoolSchedule(school.id).filter((e) => e.weekday === isoWeekday(day) && entryShownOn(e, day)));
+  let nextFound = false;
+  return lessons.map((group) => {
+    const first = group[0];
+    let kind = lessonTileState(first.start, first.end, day, today, nowMinutes, group.every((e) => lessonHeld(e.class_id, day)));
+    if (kind === "later" && day === today && !nextFound) { kind = "next"; nextFound = true; }
+    if (kind === "past" && day < String(first.created_at || "").slice(0, 10)) kind = "later";   // занятия тогда ещё не было
+    return lessonTileHtml(group, kind);
+  });
+}
+
+/** Плитки классов школы по параллелям; последняя — «Добавить классы» в эту школу. */
+function schoolClassTiles(school, day) {
+  const classes = sortedClasses(school.id);
+  const order = new Map(classes.map((c, i) => [c.id, i]));
+  const add = `<button type="button" class="class-tile add" onclick="openClassGrid(${school.id})">${icon("plus")}<span>${
+    isKindergarten(school) ? "Добавить группы" : "Добавить классы"}</span></button>`;
+  if (!classes.length) {
+    return `<div class="card empty">${icon("users", "ic ic-xl")}<b>В школе ${quoted(escapeHtml(school.name))} пока нет классов</b>
+      <button class="btn btn-md" onclick="openClassGrid(${school.id})">${icon("plus", "ic ic-sm")}${isKindergarten(school) ? "Добавить группы" : "Добавить классы"}</button></div>`;
+  }
+  return `<div class="par-grid">` + groupByParallel(classes).map((group) => `
+    <div class="par-row">
+      <span class="par-name">${parallelTitle(group.parallel)}</span>
+      <div class="tile-grid classes">${group.classes.map((c) => {
+        const count = classStudents(c.id).length;
+        const got = classStarsOn(c.id, day);
+        return `<button type="button" class="class-tile c${order.get(c.id) % 3}" onclick="selectClass(${c.id})"
+            aria-label="${escapeHtml(c.name)}, ${count} ${kids(count)}. Открыть журнал">
+          <b>${escapeHtml(c.name)}</b>
+          <span class="ct-count">${count ? `${count} ${kids(count)}` : "нет учеников"}</span>
+          ${c.room ? `<span class="ct-room">каб. ${escapeHtml(c.room)}</span>` : ""}
+          ${got ? `<span class="ct-got" title="Начислено за ${dotted(day)}">${icon("star", "ic ic-xs")}+${got}</span>` : ""}
+        </button>`;
+      }).join("")}</div>
+    </div>`).join("") + `<div class="par-row"><span class="par-name"></span><div class="tile-grid classes">${add}</div></div></div>`;
+}
+
+/** Подзаголовок школы в общем виде: название, сколько классов (и extra), справа — action. */
+function schoolGroupHead(school, extra = "", action = "") {
+  const count = sortedClasses(school.id).length;
+  const what = isKindergarten(school) ? plural(count, "группа", "группы", "групп") : plural(count, "класс", "класса", "классов");
+  return `<div class="school-group"><h3><span>${escapeHtml(school.name)}</span><small>${count} ${what}${extra}</small></h3>${action}</div>`;
+}
+
+/** Раздел работает с одной школой (ссылка опроса, загрузка списка) — во «Всех школах» просим выбрать. */
+function schoolChooser(hint, schools = scopeSchools()) {
+  if (!schools.length) return `<div class="card empty">${icon("school", "ic ic-xl")}<b>Школ пока нет</b></div>`;
+  return `<section class="card school-pick" aria-label="Выбор школы">
+    <p class="school-pick-hint">${icon("school")}<span>${escapeHtml(hint)}</span></p>
+    <div class="school-pick-grid">${schools.map((s) => {
+      const count = sortedClasses(s.id).length;
+      const what = isKindergarten(s) ? plural(count, "группа", "группы", "групп") : plural(count, "класс", "класса", "классов");
+      return `<button type="button" class="school-pick-btn" onclick="selectSchool(${s.id})">
+        <b>${escapeHtml(s.name)}</b><small>${isKindergarten(s) ? "детский сад · " : ""}${count} ${what}</small></button>`;
+    }).join("")}</div>
+  </section>`;
+}
+
+/** Экран «Сегодня»: крупные плитки уроков на выбранную дату и все классы по параллелям.
+ *  Во «Всех школах» — по школам, где я веду уроки (администратору — по всем), с подзаголовками. */
 function renderJournalHome() {
   const tiles = $("todayTiles");
   if (!tiles || journalView === "class") return;
-  const school = schoolById(activeSchool);
-  const classes = sortedClasses(activeSchool);
+  const all = allSchools();
+  const schools = all ? teachSchools() : [schoolById(activeSchool)].filter(Boolean);
   const day = lessonDay();
   const today = localToday();
   $("todayTitle").textContent = day === today ? "Уроки на сегодня" : `Уроки на ${dotted(day)}`;
-  renderBell($("journalBell"), day === today ? school : null);   // звонок — только «на сегодня»
-  if (!school) {
+  $("classesTitle").textContent = all ? "Классы по школам" : "Все классы";
+  renderBell($("journalBell"), day === today ? bellSchool() : null);   // звонок — только «на сегодня»
+  if (!schools.length) {
     tiles.innerHTML = `<div class="card empty">${icon("school", "ic ic-xl")}${isAdmin()
-      ? "<b>Школ пока нет</b>Добавьте первую в меню «Школа»."
+      ? "<b>Школ пока нет</b>Добавьте первую в разделе «Школы»."
       : "<b>Вам пока не открыта ни одна школа</b>Обратитесь к администратору."}</div>`;
     $("classTiles").innerHTML = "";
     return;
@@ -441,70 +614,31 @@ function renderJournalHome() {
 
   const clock = new Date();
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
-  const lessons = todayLessons(schoolSchedule().filter((e) => e.weekday === isoWeekday(day) && entryShownOn(e, day)));
-  let nextFound = false;
-  tiles.innerHTML = lessons.length ? `<div class="tile-grid lessons">${lessons.map((group) => {
-    const ids = group.map((e) => e.class_id);
-    const first = group[0];
-    const together = ids.length > 1;
-    let kind = lessonTileState(first.start, first.end, day, today, nowMinutes, ids.every((id) => lessonHeld(id, day)));
-    if (kind === "later" && day === today && !nextFound) { kind = "next"; nextFound = true; }
-    if (kind === "past" && day < String(first.created_at || "").slice(0, 10)) kind = "later";   // занятия тогда ещё не было
-    const room = lessonRoom(group);
-    const count = ids.reduce((sum, id) => sum + classStudents(id).length, 0);
-    const names = group.map((e) => classById(e.class_id)?.name || "").join(", ");
-    const label = TILE_STATE[kind];
-    return `<button type="button" class="lesson-tile ${kind}"
-        onclick="${together ? `openJoint([${ids.join(",")}])` : `selectClass(${ids[0]})`}"
-        aria-label="${escapeHtml(first.start)}, ${escapeHtml(names)}${tagById(first.tag) ? `, ${escapeHtml(tagById(first.tag).name)}` : ""}${label ? `, ${label}` : ""}. Открыть журнал">
-      <span class="lt-time">${escapeHtml(first.start)}<span>–${escapeHtml(first.end)}</span></span>
-      <b class="lt-class">${together ? icon("users") : ""}<span>${entriesName(group).split(" + ").map((n) => `<span class="nw">${escapeHtml(n)}</span>`).join(" + ")}</span></b>
-      ${tagChip(first.tag, { full: true })}
-      <span class="lt-meta">${[together ? "общий урок" : "", room ? `каб. ${escapeHtml(room)}` : "", `${count} ${kids(count)}`].filter(Boolean).join(" · ")}</span>
-      ${label ? `<span class="lt-state">${kind === "done" ? icon("check", "ic ic-xs") : ""}${label}</span>` : ""}
-    </button>`;
-  }).join("")}</div>`
-    : `<div class="j-empty">${icon("calendar")}<span>На эту дату занятий по расписанию нет.</span>
-        <button class="btn btn-ghost btn-sm" onclick="switchPage('schedule')">${icon("clock", "ic ic-sm")}Открыть расписание</button></div>`;
-
-  const order = new Map(classes.map((c, i) => [c.id, i]));
-  const add = `<button type="button" class="class-tile add" onclick="openClassGrid()">${icon("plus")}<span>Добавить классы</span></button>`;
-  $("classTiles").innerHTML = classes.length
-    ? `<div class="par-grid">` + groupByParallel(classes).map((group) => `
-      <div class="par-row">
-        <span class="par-name">${parallelTitle(group.parallel)}</span>
-        <div class="tile-grid classes">${group.classes.map((c) => {
-          const count = classStudents(c.id).length;
-          const got = classStarsOn(c.id, day);
-          return `<button type="button" class="class-tile c${order.get(c.id) % 3}" onclick="selectClass(${c.id})"
-              aria-label="${escapeHtml(c.name)}, ${count} ${kids(count)}. Открыть журнал">
-            <b>${escapeHtml(c.name)}</b>
-            <span class="ct-count">${count ? `${count} ${kids(count)}` : "нет учеников"}</span>
-            ${c.room ? `<span class="ct-room">каб. ${escapeHtml(c.room)}</span>` : ""}
-            ${got ? `<span class="ct-got" title="Начислено за ${dotted(day)}">${icon("star", "ic ic-xs")}+${got}</span>` : ""}
-          </button>`;
-        }).join("")}</div>
-      </div>`).join("") + `<div class="par-row"><span class="par-name"></span><div class="tile-grid classes">${add}</div></div></div>`
-    : `<div class="card empty">${icon("users", "ic ic-xl")}<b>В школе ${quoted(escapeHtml(school.name))} пока нет классов</b>
-        <button class="btn btn-md" onclick="openClassGrid()">${icon("plus", "ic ic-sm")}Добавить классы</button></div>`;
+  const empty = `<div class="j-empty">${icon("calendar")}<span>На эту дату занятий по расписанию нет.</span>
+      <button class="btn btn-ghost btn-sm" onclick="switchPage('schedule')">${icon("clock", "ic ic-sm")}Открыть расписание</button></div>`;
+  if (!all) {
+    const lessons = schoolLessonTiles(schools[0], day, today, nowMinutes);
+    tiles.innerHTML = lessons.length ? `<div class="tile-grid lessons">${lessons.join("")}</div>` : empty;
+    $("classTiles").innerHTML = schoolClassTiles(schools[0], day);
+    return;
+  }
+  // Все школы: уроки — только у школ, где они есть на эту дату; классы — у всех школ
+  const blocks = schools.map((s) => ({ school: s, lessons: schoolLessonTiles(s, day, today, nowMinutes) }))
+    .filter((b) => b.lessons.length);
+  tiles.innerHTML = blocks.length ? blocks.map((b) => `
+    <div class="school-block">${schoolGroupHead(b.school, ` · ${b.lessons.length} ${plural(b.lessons.length, "урок", "урока", "уроков")}`)}
+      <div class="tile-grid lessons">${b.lessons.join("")}</div></div>`).join("") : empty;
+  $("classTiles").innerHTML = schools.map((s) => `
+    <div class="school-block">${schoolGroupHead(s)}${schoolClassTiles(s, day)}</div>`).join("");
 }
 
 /* ── Карточки учеников (администрация школы) ──────────────── */
 
 /** Классы плитками по параллелям; плитка открывает карточки для печати в новой вкладке. */
-function renderCardsPage() {
-  const host = $("cardsTiles");
-  if (!host) return;
-  const classes = sortedClasses(activeSchool);
-  const withKids = state.students.some((s) => classById(s.class_id)?.school_id === activeSchool);
-  $("cardsZipBtn").disabled = !withKids;
-  $("cardsZipBtn").title = withKids ? "Архив: по PDF на каждый класс, листы А4 по 8 карточек" : "В школе пока нет учеников";
-  if (!classes.length) {
-    host.innerHTML = `<div class="card empty">${icon("users", "ic ic-xl")}<b>В школе пока нет классов</b></div>`;
-    return;
-  }
+/** Плитки классов для печати карточек. */
+function cardTilesHtml(classes) {
   const order = new Map(classes.map((c, i) => [c.id, i]));
-  host.innerHTML = `<div class="par-grid">` + groupByParallel(classes).map((group) => `
+  return `<div class="par-grid">` + groupByParallel(classes).map((group) => `
     <div class="par-row">
       <span class="par-name">${parallelTitle(group.parallel)}</span>
       <div class="tile-grid classes">${group.classes.map((c) => {
@@ -517,6 +651,33 @@ function renderCardsPage() {
         </a>`;
       }).join("")}</div>
     </div>`).join("") + "</div>";
+}
+
+function renderCardsPage() {
+  const host = $("cardsTiles");
+  if (!host) return;
+  $("cardsZipBtn").hidden = allSchools();
+  if (allSchools()) {
+    const schools = manageSchools().filter((s) => rewardsHere(s.id));
+    host.innerHTML = schools.map((s) => {
+      const classes = sortedClasses(s.id);
+      const withKids = classes.some((c) => classStudents(c.id).length);
+      const zip = withKids ? `<button class="btn btn-ghost btn-sm cards-zip-btn" onclick="downloadSchoolCards(${s.id})"
+          title="Архив: по PDF на каждый класс, листы А4 по 8 карточек">${icon("export", "ic ic-sm")}Все карточки школы</button>` : "";
+      return `<div class="school-block">${schoolGroupHead(s, "", zip)}${classes.length ? cardTilesHtml(classes)
+        : `<p class="muted">В школе пока нет классов.</p>`}</div>`;
+    }).join("") || `<div class="card empty">${icon("users", "ic ic-xl")}<b>Школ с системой наград пока нет</b></div>`;
+    return;
+  }
+  const classes = sortedClasses(activeSchool);
+  const withKids = state.students.some((s) => classById(s.class_id)?.school_id === activeSchool);
+  $("cardsZipBtn").disabled = !withKids;
+  $("cardsZipBtn").title = withKids ? "Архив: по PDF на каждый класс, листы А4 по 8 карточек" : "В школе пока нет учеников";
+  if (!classes.length) {
+    host.innerHTML = `<div class="card empty">${icon("users", "ic ic-xl")}<b>В школе пока нет классов</b></div>`;
+    return;
+  }
+  host.innerHTML = cardTilesHtml(classes);
 }
 
 function setLessonDate(iso) {
@@ -545,6 +706,7 @@ function goJournalHome() {
     draft = {}; draftMarks = {};
     panelId = null;
     rowPop = null;
+    leaveVisit({ render: false });
     setRoute();
     renderAll();
     window.scrollTo(0, 0);
@@ -580,6 +742,8 @@ function openClassMenu(event) {
 function selectClass(id) {
   if (journalView === "class" && !jointClasses && activeClass === id) return;
   leaveDraftGuard(() => {
+    const school = classById(id)?.school_id;
+    if (school !== undefined && school !== activeSchool) visitSchool(school, { render: false });
     jointClasses = null;
     activeClass = id;
     lessonClass = id;
@@ -601,16 +765,19 @@ function classKey(name) { return String(name).toLowerCase().replace(/[\s-]/g, ""
 
 const GRID_LETTERS = ["А", "Б", "В", "Г", "Д"];
 
-function openClassGrid() {
-  if (!activeSchool) return toast("Сначала выберите школу", "error");
-  const existing = new Set(sortedClasses(activeSchool).map((c) => classKey(c.name)));
+let classGridSchool = null;      // школа окна «Добавить классы»
+
+function openClassGrid(schoolId = activeSchool) {
+  if (!schoolById(schoolId)) return toast("Сначала выберите школу в шапке", "error");
+  classGridSchool = schoolId;
+  const existing = new Set(sortedClasses(schoolId).map((c) => classKey(c.name)));
   pickedClasses = new Set();
-  const garden = isKindergarten(schoolById(activeSchool));
+  const garden = isKindergarten(schoolById(schoolId));
   $("classGridTitle").textContent = garden ? "Добавить группы" : "Добавить классы";
   $("classGridSub").innerHTML = garden
     ? `Названия групп детского сада <b id="classGridSchool"></b> — через запятую.`
     : `Отметьте нужные. Серые уже есть в школе <b id="classGridSchool"></b>.`;
-  $("classGridSchool").textContent = schoolById(activeSchool)?.name || "—";
+  $("classGridSchool").textContent = schoolById(schoolId)?.name || "—";
   $("classGrid").hidden = garden;
   $("classOtherLabel").textContent = garden ? "Названия групп" : "Другие названия";
   $("classOther").placeholder = garden ? "Младшая, Средняя, Старшая, Подготовительная" : "Робототехника, 10-Ф1 — через запятую";
@@ -649,7 +816,7 @@ function updateClassGridButton() {
   const count = classGridNames().length;
   const button = $("classGridSubmit");
   button.disabled = count === 0;
-  const garden = isKindergarten(schoolById(activeSchool));
+  const garden = isKindergarten(schoolById(classGridSchool));
   button.textContent = !count ? "Создать"
     : garden ? `Создать ${count} ${plural(count, "группу", "группы", "групп")}`
     : `Создать ${count} ${plural(count, "класс", "класса", "классов")}`;
@@ -659,9 +826,9 @@ async function submitClassGrid() {
   const names = classGridNames();
   if (!names.length) return;
   try {
-    const result = await api("/api/classes/bulk", { method: "POST", json: { school_id: activeSchool, names } });
+    const result = await api("/api/classes/bulk", { method: "POST", json: { school_id: classGridSchool, names } });
     closeModal("modalClasses");
-    if (result.created.length) {
+    if (result.created.length && classGridSchool === activeSchool) {
       activeClass = result.created[0].id;
       draft = {}; draftMarks = {};
     }
@@ -815,10 +982,13 @@ function confirmJoint() {
 
 /** Общий журнал классов ids — из полоски «по расписанию» или окна выбора. */
 function openJoint(ids) {
-  const list = sortedClasses(activeSchool).map((c) => c.id).filter((id) => ids.includes(id));
+  // Общий урок — классы одной школы; из «Всех школ» — на время в неё
+  const school = classById(ids[0])?.school_id;
+  const list = sortedClasses(school).map((c) => c.id).filter((id) => ids.includes(id));
   if (list.length < 2) { if (list.length) selectClass(list[0]); return; }
   if (journalView === "class" && jointClasses?.join() === list.join()) return;
   leaveDraftGuard(() => {
+    if (school !== activeSchool) visitSchool(school, { render: false });
     draft = {}; draftMarks = {};
     panelId = null;
     rowPop = null;
@@ -1861,13 +2031,24 @@ async function confirmDeduct() {
 /* ── Уроки (T3): отмена ошибочного начисления ─────────────── */
 
 function renderLessons() {
+  const all = allSchools();
   const classes = sortedClasses(activeSchool);
-  $("lessonClasses").innerHTML = classes.map((c) => `
+  $("lessonClasses").innerHTML = all ? "" : classes.map((c) => `
     <button role="tab" aria-selected="${c.id === lessonClass}" onclick="pickLessonClass(${c.id})">${escapeHtml(c.name)}</button>`).join("");
-  $("lessonClasses").hidden = classes.length < 2;
+  $("lessonClasses").hidden = all || classes.length < 2;
+  // Все школы: «Все классы» и классы списком по школам
+  const pick = $("lessonClassPick");
+  pick.hidden = !all;
+  if (all) {
+    pick.innerHTML = `<option value="">Все классы</option>` + scopeSchools().map((s) => `
+      <optgroup label="${escapeHtml(s.name)}">${sortedClasses(s.id).map((c) =>
+        `<option value="${c.id}" ${c.id === lessonClass ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}</optgroup>`).join("");
+    pick.value = lessonClass ? String(lessonClass) : "";
+  }
 
   const host = $("lessonList");
-  const lessons = (state.lessons || []).filter((l) => l.class_id === lessonClass).slice(0, 60);
+  const pool = all && lessonClass === null ? new Set(scopeClasses().map((c) => c.id)) : new Set([lessonClass]);
+  const lessons = (state.lessons || []).filter((l) => pool.has(l.class_id)).slice(0, 60);
   if (!lessons.length) {
     host.innerHTML = `<div class="card empty">${icon("calendar", "ic ic-xl")}<b>Уроков пока нет</b>
       ${rewardsHere() ? "Здесь появится каждый завершённый урок — кому сколько звёзд досталось и кого не было."
@@ -1879,14 +2060,14 @@ function renderLessons() {
 
 function pickLessonClass(id) { lessonClass = id; renderLessons(); }
 
-/** Посещаемость урока: ученики класса урока с Н · О · У; правка — сразу на сервере. */
-function lessonAttendanceHtml(lesson) {
+/** Посещаемость урока: ученики класса урока с Н · О · У; правка — сразу на сервере (учителю школы урока). */
+function lessonAttendanceHtml(lesson, edit = canEdit()) {
   const marks = lesson.attendance || {};
   const kidsOf = classStudents(lesson.class_id);
   if (!kidsOf.length) return "";
   const rows = kidsOf.map((s) => {
     const mark = marks[String(s.id)];
-    const control = canEdit()
+    const control = edit
       ? markButtons(s.id, mark, "setLessonMark", s.name, `${lesson.id}, `)
       : mark ? `<span class="att-tag ${mark}">${MARKS[mark].title.toLowerCase()}</span>` : `<span class="muted">был</span>`;
     return `<div class="lesson-att-row ${isAway(mark) ? "away" : ""}">
@@ -1910,7 +2091,10 @@ async function setLessonMark(lessonId, studentId, status) {
 
 function lessonHtml(lesson) {
   const open = openLessons.has(lesson.id);
-  const withStars = rewardsHere();
+  // Права и звёзды — по школе урока (во «Всех школах» уроки разных школ в одном списке)
+  const lessonSchool = classById(lesson.class_id)?.school_id ?? activeSchool;
+  const withStars = rewardsHere(lessonSchool);
+  const edit = teachesHere(lessonSchool);
   const visits = marksText(countMarks(lesson.attendance || {}));
   const awards = lesson.awards || null;
   const undone = lesson.undone || {};
@@ -1923,7 +2107,7 @@ function lessonHtml(lesson) {
   const items = entries.map(([id, value, isUndone]) => {
     const student = studentById(parseInt(id));
     const name = student ? escapeHtml(student.name) : "Ученик удалён";
-    const button = !student || !canEdit() ? "" : isUndone
+    const button = !student || !edit ? "" : isUndone
       ? `<button class="act-btn" onclick="restoreAward(${lesson.id}, ${id})">${icon("undo", "ic ic-sm")}Вернуть</button>`
       : `<button class="act-btn" onclick="undoAward(${lesson.id}, ${id})">${icon("undo", "ic ic-sm")}Отменить</button>`;
     return `<div class="lesson-item ${isUndone ? "undone" : ""}">
@@ -1935,9 +2119,9 @@ function lessonHtml(lesson) {
     </div>`;
   }).join("");
   const foot = !withStars ? "" : awards
-    ? `<div class="lesson-foot"><span>${canEdit() ? "Отмена списывает звёзды с баланса и убирает запись из истории ученика."
+    ? `<div class="lesson-foot"><span>${edit ? "Отмена списывает звёзды с баланса и убирает запись из истории ученика."
         : `Провёл: ${escapeHtml(staffName(lesson.user_id) || "не указано")}`}</span>
-        ${Object.keys(awards).length && canEdit() ? `<button class="btn btn-danger-quiet btn-sm" onclick="undoLesson(${lesson.id})">${icon("undo", "ic ic-sm")}Отменить весь урок…</button>` : ""}</div>`
+        ${Object.keys(awards).length && edit ? `<button class="btn btn-danger-quiet btn-sm" onclick="undoLesson(${lesson.id})">${icon("undo", "ic ic-sm")}Отменить весь урок…</button>` : ""}</div>`
     : `<div class="lesson-foot"><span>Урок проведён до обновления: в нём не записано, кому сколько звёзд начислено, поэтому отменить его нельзя.</span></div>`;
   return `
     <section class="lesson">
@@ -1945,13 +2129,14 @@ function lessonHtml(lesson) {
         ${icon("chevron-right")}
         <span class="lesson-when">
           <span class="lesson-date">${escapeHtml(formatDay(lesson.date))}</span>
-          <span class="lesson-meta">${escapeHtml(weekday)} · ${escapeHtml(lesson.class_name || classById(lesson.class_id)?.name || "")}${withStars ? ` · ${count} ${kids(count)}` : ""}${lesson.joint_names ? ` · общий урок ${escapeHtml(lesson.joint_names)}` : ""}${visits ? ` · ${escapeHtml(visits)}` : ""}</span>
+          <span class="lesson-meta">${escapeHtml(weekday)} · ${escapeHtml(lesson.class_name || classById(lesson.class_id)?.name || "")}${
+            allSchools() ? ` · ${escapeHtml(schoolById(lessonSchool)?.name || "")}` : ""}${withStars ? ` · ${count} ${kids(count)}` : ""}${lesson.joint_names ? ` · общий урок ${escapeHtml(lesson.joint_names)}` : ""}${visits ? ` · ${escapeHtml(visits)}` : ""}</span>
         </span>
         ${justDone && (lesson.id === justDone || lesson.group === justDone) ? `<span class="tag tag-accent">только что</span>` : ""}
         ${lessonRunsTag(lesson)}
         ${withStars ? `<span class="pill-star plus">${icon("star")}<b>+${lesson.total_stars}</b></span>` : ""}
       </button>
-      ${open ? `<div class="lesson-items">${lessonRunsRow(lesson)}${withStars ? items : ""}${lessonAttendanceHtml(lesson)}${foot}</div>` : ""}
+      ${open ? `<div class="lesson-items">${lessonRunsRow(lesson)}${withStars ? items : ""}${lessonAttendanceHtml(lesson, edit)}${foot}</div>` : ""}
     </section>`;
 }
 
@@ -1996,13 +2181,14 @@ function undoLesson(lessonId) {
 
 /* ── Призы (T2) ───────────────────────────────────────────── */
 
-/** Призы выбранной школы: общие и от её администрации. */
+/** Призы выбранной школы: общие и от её администрации; во «Всех школах» — общие и всех школ. */
 function schoolPrizes(schoolId = activeSchool) {
-  return (state.prizes || []).filter((p) => !p.school_id || p.school_id === schoolId);
+  const schools = schoolId === null ? scopeSchoolIds() : new Set([schoolId]);
+  return (state.prizes || []).filter((p) => !p.school_id || schools.has(p.school_id));
 }
 
 /** Менять приз: администратор системы — любой, администрация школы — только призы своей школы. */
-function canEditPrize(prize) { return isAdmin() || (isSchoolAdmin() && Boolean(prize?.school_id)); }
+function canEditPrize(prize) { return isAdmin() || (Boolean(prize?.school_id) && managesHere(prize.school_id)); }
 
 let prizeScope = "all";          // витрина в панели: все, общие или только призы выбранной школы
 
@@ -2012,7 +2198,7 @@ function renderPrizeScope(prizes) {
   const school = schoolById(activeSchool);
   const own = prizes.filter((p) => p.school_id).length;
   const scopes = [["all", "Все", prizes.length], ["common", "Общие", prizes.length - own],
-    ["school", school ? `Только «${school.name}»` : "Только этой школы", own]];
+    ["school", allSchools() ? "От школ" : school ? `Только «${school.name}»` : "Только этой школы", own]];
   $("prizeScope").innerHTML = scopes.map(([key, label, count]) => `
     <button type="button" role="radio" aria-checked="${prizeScope === key}" onclick="pickPrizeScope('${key}')">
       <span class="ps-label">${escapeHtml(label)}</span><span class="ps-count">${count}</span></button>`).join("");
@@ -2020,11 +2206,13 @@ function renderPrizeScope(prizes) {
 
 /* ── Покупки учеников: приз куплен в кабинете, звёзды списаны — ждёт выдачи ── */
 
-/** Покупки учеников выбранной школы (сервер отдаёт только тем, кто выдаёт: учителям и администратору). */
+/** Покупки учеников выбранной школы, во «Всех школах» — всех (сервер отдаёт только тем, кто выдаёт:
+ *  учителям и администратору). */
 function schoolOrders(status = null) {
+  const schools = scopeSchoolIds();
   return (state.orders || []).filter((o) => {
     const student = studentById(o.student_id);
-    return student && classById(student.class_id)?.school_id === activeSchool && (!status || o.status === status);
+    return student && schools.has(classById(student.class_id)?.school_id) && (!status || o.status === status);
   });
 }
 
@@ -2039,7 +2227,8 @@ function orderAgo(iso) {
 
 function orderRow(o, open) {
   const student = studentById(o.student_id);
-  const cls = classById(student?.class_id)?.name || "";
+  const cls = [classById(student?.class_id)?.name || "", allSchools() ? schoolOfClass(student?.class_id)?.name || "" : ""]
+    .filter(Boolean).join(" · ");
   const name = escapeHtml(student?.name || "Ученик");
   const prize = escapeHtml(o.prize_name);
   const state = o.status === "issued" ? `<span class="ord-tag ok">${icon("check", "ic ic-xs")}выдан · ${escapeHtml(o.closed_by_name || "")}</span>`
@@ -2127,7 +2316,8 @@ function renderPrizes() {
   const prizes = all.filter((p) => prizeScope === "all" || (prizeScope === "common" ? !p.school_id : Boolean(p.school_id)));
   if (!prizes.length) {
     grid.innerHTML = `<div class="card empty" style="grid-column:1/-1">${icon("gift", "ic ic-xl")}<b>${all.length
-      ? (prizeScope === "school" ? "У этой школы своих призов пока нет" : "Общих призов пока нет") : "Призов пока нет"}</b>${
+      ? (prizeScope === "school" ? (allSchools() ? "У школ своих призов пока нет" : "У этой школы своих призов пока нет")
+        : "Общих призов пока нет") : "Призов пока нет"}</b>${
       prizeScope === "school" && (isAdmin() || isSchoolAdmin()) ? "Добавьте приз — его увидят только дети этой школы." : ""}</div>`;
     return;
   }
@@ -2146,7 +2336,8 @@ function renderPrizes() {
           ${photo}
           <span class="price-badge">${icon("star")}<b>${prize.cost}</b></span>
           ${hidden ? `<span class="hidden-badge">${icon("eye-off")}Скрыт от детей</span>` : ""}
-          ${prize.school_id ? `<span class="from-badge">${icon("school")}от администрации школы</span>` : ""}
+          ${prize.school_id ? `<span class="from-badge">${icon("school")}${allSchools()
+            ? escapeHtml(schoolById(prize.school_id)?.name || "от администрации школы") : "от администрации школы"}</span>` : ""}
           ${canEditPrize(prize) ? `<div class="prize-acts">
             <button onclick="openPrize(${prize.id})" aria-label="Изменить: ${name}" title="Изменить">${icon("pencil")}</button>
             <button onclick="togglePrize(${prize.id})" aria-label="${hidden ? "Показать детям" : "Скрыть от детей"}"
@@ -2214,10 +2405,17 @@ function pickCategory(cat) {
 
 function updateDescLen() { $("prizeDescLen").textContent = `${$("prizeDesc").value.length} / 60`; }
 
+/** Чей приз в окне: администратор и руководство нескольких школ выбирают, иначе — выбранная школа
+ *  (во «Всех школах» — единственная школа, где человек руководит). */
+function prizeOwner() {
+  if (isAdmin() || !$("prizeSchoolField").hidden) return Number($("prizeSchool").value) || null;
+  if (prizeTarget) return state.prizes.find((p) => p.id === prizeTarget)?.school_id ?? null;
+  return activeSchool ?? manageSchools()[0]?.id ?? null;
+}
+
 /** Подпись окна приза: чей он и кто его увидит. */
 function updatePrizeOwner() {
-  const owner = isAdmin() ? Number($("prizeSchool").value) || null
-    : prizeTarget ? state.prizes.find((p) => p.id === prizeTarget)?.school_id : activeSchool;
+  const owner = prizeOwner();
   const name = schoolById(owner)?.name || "";
   $("prizeModalSub").textContent = owner
     ? `Приз школы «${name}»: его увидят только дети этой школы, с пометкой «от администрации школы».`
@@ -2228,12 +2426,16 @@ function openPrize(id = null) {
   prizeTarget = id;
   const prize = id ? state.prizes.find((p) => p.id === id) : null;
   $("prizeModalTitle").textContent = prize ? "Изменить приз" : "Новый приз";
+  const managed = manageSchools().filter((s) => rewardsHere(s.id));
+  $("prizeSchoolField").hidden = !isAdmin() && (Boolean(prize) || !allSchools() || managed.length < 2);
   if (isAdmin()) {
     // По умолчанию — общий; из фильтра «Только этой школы» — приз выбранной школы
     const owner = prize ? prize.school_id : prizeScope === "school" ? activeSchool : null;
     $("prizeSchool").innerHTML = `<option value="">Все школы — общий приз</option>` + state.schools
       .map((s) => `<option value="${s.id}">${escapeHtml(s.name)}${s.rewards === false ? " (без системы наград)" : ""}</option>`).join("");
     $("prizeSchool").value = owner ? String(owner) : "";
+  } else if (!$("prizeSchoolField").hidden) {
+    $("prizeSchool").innerHTML = managed.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("");
   }
   updatePrizeOwner();
   $("prizeName").value = prize?.name || "";
@@ -2258,8 +2460,8 @@ async function savePrize() {
   if (!payload.name) return toast("Введите название приза", "error");
   try {
     let prizeId = prizeTarget;
-    // Чей приз: администратор выбирает в окне; администрация школы — для школы, выбранной в меню
-    const owner = isAdmin() ? { school_id: Number($("prizeSchool").value) || null } : prizeTarget ? {} : { school_id: activeSchool };
+    // Чей приз: администратор выбирает в окне; администрация школы — для своей школы
+    const owner = isAdmin() || !prizeTarget ? { school_id: prizeOwner() } : {};
     if (prizeTarget) {
       await api(`/api/prizes/${prizeTarget}`, { method: "PATCH", json: { ...payload, ...owner } });
     } else {
@@ -2307,7 +2509,8 @@ function removePrize(id) {
 /* ── Импорт и экспорт ─────────────────────────────────────── */
 
 function openPaste() {
-  if (!activeSchool) return toast("Сначала добавьте школу", "error");
+  closeMenus();
+  if (!activeSchool) return toast(multiSchool() ? "Выберите школу в шапке — ученики добавятся в неё" : "Сначала добавьте школу", "error");
   $("pasteArea").value = "";
   $("pasteSchoolName").textContent = schoolById(activeSchool)?.name || "—";
   openModal("modalPaste");
@@ -2432,6 +2635,8 @@ function downloadFile(path) {
 function downloadTemplate() { downloadFile("/api/excel/template"); }
 
 function exportExcel() {
+  // Во «Всех школах» — журнал всех школ, где я учитель (сервер без school_id так и делает)
+  if (allSchools()) return downloadFile("/api/excel/export");
   if (!activeSchool) return toast("Сначала выберите школу", "error");
   downloadFile(`/api/excel/export?school_id=${activeSchool}`);
 }
@@ -2441,7 +2646,7 @@ async function uploadExcel(event) {
   event.target.value = "";
   closeMenus();
   if (!file) return;
-  if (!activeSchool) return toast("Сначала выберите школу", "error");
+  if (!activeSchool) return toast("Выберите школу в шапке — ученики добавятся в неё", "error");
   if (!/\.xlsx$/i.test(file.name)) return toast("Нужен файл Excel .xlsx — скачайте шаблон и заполните его", "error");
 
   const form = new FormData();
@@ -2817,6 +3022,17 @@ function currentPage() { return document.querySelector(".page.active")?.id.repla
 /** Раздел из меню. Повторное нажатие «Журнал» из журнала класса — назад к плиткам. */
 function switchPage(name) {
   if (name === "journal" && currentPage() === "journal" && journalView === "class") { closeMenus(); return goJournalHome(); }
+  // Были в школе на время (открыли класс из «Всех школ») — другой раздел снова по всем школам
+  if (visitFrom !== undefined) {
+    return leaveDraftGuard(() => {
+      leaveVisit({ render: false });
+      if (name === "schools") schoolView = null;
+      if (name === "users") userView = null;
+      renderAll();
+      showPage(name);
+      setRoute();
+    });
+  }
   if (name === "schools") schoolView = null;          // из меню — список школ
   if (name === "users") userView = null;              // из меню — список сотрудников
   showPage(name);
@@ -2862,7 +3078,10 @@ function routeHash() {
   const page = currentPage();
   if (page === "schools") return schoolView ? `#schools/${schoolView}` : "#schools";
   if (page === "users") return userView ? `#users/${userView}` : "#users";
-  if (page === "schedule") return scheduleView === "plan" ? "#schedule/plan" : "#schedule";
+  if (page === "schedule") {
+    const view = currentScheduleView();
+    return view === "plan" ? "#schedule/plan" : view === "teachers" ? "#schedule/teachers" : "#schedule";
+  }
   if (page !== "journal") return `#${page}`;
   return journalView === "class" ? `#journal/${(jointClasses || [activeClass]).join("+")}` : "#journal";
 }
@@ -2876,13 +3095,23 @@ function setRoute(replace = false) {
 function applyRoute() {
   const [page, arg] = decodeURIComponent(location.hash.slice(1)).split("/");
   if (!page || !$(`page-${page}`)) return;
+  const schoolBefore = activeSchool;
+  // Адрес школы или класса — в эту школу на время; другой адрес — назад во «Все школы»
+  const journalIds = page === "journal" ? String(arg || "").split("+").map(Number).filter((id) => classById(id)) : [];
+  const wantSchool = page === "schools" && arg && schoolById(Number(arg)) ? Number(arg)
+    : journalIds.length ? classById(journalIds[0]).school_id : null;
+  if (wantSchool === null && visitFrom !== undefined) leaveVisit({ render: false });
   if (page === "schools") {
-    const id = Number(arg);
-    schoolView = arg && schoolById(id) ? id : null;
-    if (schoolView && schoolView !== activeSchool) useSchool(schoolView);
+    schoolView = wantSchool;
+    if (schoolView && schoolView !== activeSchool) visitSchool(schoolView, { render: false });
     if (schoolView) loadCheckinRules();
   }
-  if (page === "schedule") scheduleView = arg === "plan" ? "plan" : "table";
+  if (page === "journal" && wantSchool !== null && wantSchool !== activeSchool) visitSchool(wantSchool, { render: false });
+  if (page === "schedule") {
+    const view = arg === "plan" || arg === "teachers" ? arg : "table";
+    if (view !== scheduleView) scheduleTeacher = null;
+    scheduleView = view;
+  }
   if (page === "users") {
     const id = Number(arg);
     const next = arg && staffUser(id) ? id : null;
@@ -2902,6 +3131,7 @@ function applyRoute() {
       if (ids.length) { activeClass = ids[0]; lessonClass = ids[0]; }
     }
   }
+  if (activeSchool !== schoolBefore) renderAll();
   showPage(page);
   if (page === "journal") renderTable();
   // #tasks/12 — сразу открыть задачу (ссылка из сообщения или закладка)

@@ -256,18 +256,57 @@ def test_staff_week_by_weekday():
     """Страница сотрудника: расписание этой недели по дням; объединённые классы — одной строкой;
     закончившееся занятие и чужие — не показываются."""
     schedule = """[
-      {user_id: 2, weekday: 1, start: "09:00", end: "09:45", class_id: 1, room: "12", tag: "t1"},
-      {user_id: 2, weekday: 1, start: "09:00", end: "09:45", class_id: 2, room: ""},
+      {user_id: 2, weekday: 1, start: "09:00", end: "09:45", class_id: 1, room: "12", tag: "t1", lesson: 2},
+      {user_id: 2, weekday: 1, start: "09:00", end: "09:45", class_id: 2, room: "", lesson: 2},
       {user_id: 2, weekday: 3, start: "11:00", end: "11:45", class_id: 3, room: ""},
       {user_id: 2, weekday: 2, start: "10:00", end: "10:45", class_id: 1, valid_to: "2026-11-01"},
       {user_id: 3, weekday: 1, start: "12:00", end: "12:45", class_id: 1}]"""
-    classes = '[{id: 1, school_id: 1, name: "5-А"}, {id: 2, school_id: 1, name: "5-Б"}, {id: 3, school_id: 2, name: "Нулевка"}]'
+    classes = ('[{id: 1, school_id: 1, name: "5-А"}, {id: 2, school_id: 1, name: "5-Б"},'
+               ' {id: 3, school_id: 2, name: "Нулевка", room: "7"}]')
     schools = '[{id: 1, name: "Бек"}, {id: 2, name: "ForKids"}]'
     week = eval_common(f"staffWeek({schedule}, 2, '2026-12-02', {classes}, {schools})", PAGE + ("staff.js",))
     assert [(d["weekday"], d["date"]) for d in week] == [(1, "2026-11-30"), (3, "2026-12-02")]
-    assert week[0]["lessons"] == [{"start": "09:00", "end": "09:45", "school": "Бек", "classes": ["5-А", "5-Б"],
-                                   "room": "12", "tag": "t1"}]
-    assert week[1]["lessons"][0]["school"] == "ForKids"
+    assert week[0]["lessons"] == [{"start": "09:00", "end": "09:45", "school": "Бек", "school_id": 1, "lesson": 2,
+                                   "classes": ["5-А", "5-Б"], "class_ids": [1, 2], "room": "12", "tag": "t1"}]
+    other = week[1]["lessons"][0]
+    assert (other["school"], other["school_id"], other["room"]) == ("ForKids", 2, "7"), "кабинет — у класса"
+    # Любая дата недели даёт ту же неделю; следующая неделя — свои даты
+    assert eval_common(f"staffWeek({schedule}, 2, '2026-11-30', {classes}, {schools})", PAGE + ("staff.js",)) == week
+    later = eval_common(f"staffWeek({schedule}, 2, '2026-12-07', {classes}, {schools})", PAGE + ("staff.js",))
+    assert [d["date"] for d in later] == ["2026-12-07", "2026-12-09"]
+
+
+def test_teachers_week_rows():
+    """«Расписание» → «Учителя» («Все школы»): строка на учителя по всем его школам; без уроков — не попадает."""
+    schedule = """[
+      {user_id: 2, weekday: 1, start: "09:00", end: "09:45", class_id: 1},
+      {user_id: 2, weekday: 1, start: "09:00", end: "09:45", class_id: 2},
+      {user_id: 2, weekday: 2, start: "14:00", end: "14:30", class_id: 3},
+      {user_id: 3, weekday: 4, start: "08:00", end: "08:45", class_id: 1, valid_to: "2026-11-01"},
+      {user_id: 4, weekday: 5, start: "10:00", end: "10:45", class_id: 3}]"""
+    classes = '[{id: 1, school_id: 1, name: "5-А"}, {id: 2, school_id: 1, name: "5-Б"}, {id: 3, school_id: 2, name: "Нулевка"}]'
+    schools = '[{id: 1, name: "Бек"}, {id: 2, name: "ForKids"}]'
+    rows = eval_common(f"teachersWeek({schedule}, [2, 3, 4], '2026-12-02', {classes}, {schools})", PAGE + ("staff.js",))
+    assert [(r["user_id"], r["lessons"]) for r in rows] == [(2, 2), (4, 1)], "у 3-го занятие закончилось"
+    assert [l["school"] for d in rows[0]["days"] for l in d["lessons"]] == ["Бек", "ForKids"], "обе школы — в одной строке"
+    assert rows[0]["days"][0]["lessons"][0]["classes"] == ["5-А", "5-Б"]
+
+
+def test_bell_school_when_all_schools():
+    """Звонок во «Всех школах»: школа урока, который идёт; иначе следующего; иначе последнего сегодня."""
+    schedule = """[
+      {user_id: 2, weekday: 3, start: "09:00", end: "09:45", class_id: 1},
+      {user_id: 2, weekday: 3, start: "13:00", end: "13:30", class_id: 3},
+      {user_id: 3, weekday: 3, start: "11:00", end: "11:45", class_id: 1}]"""
+    classes = '[{id: 1, school_id: 1}, {id: 3, school_id: 2}]'
+    at = lambda hm, user=2: eval_common(
+        f"bellSchoolAt({schedule}, {classes}, {user}, new Date(2026, 11, 2, {hm[0]}, {hm[1]}))", PAGE + ("bell.js",))
+    assert at((8, 0)) == 1, "до уроков — школа первого"
+    assert at((9, 10)) == 1, "идёт урок"
+    assert at((10, 0)) == 2, "окно — школа следующего"
+    assert at((13, 10)) == 2
+    assert at((16, 0)) == 2, "после уроков — школа последнего"
+    assert at((9, 10), user=5) is None, "своих уроков сегодня нет — звонка нет"
 
 
 def test_day_groups_one_row_per_teacher_and_school():

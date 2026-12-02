@@ -1,12 +1,14 @@
 /* «План занятий» (#schedule/plan) — вид страницы «Расписание»: сколько уроков должно пройти
    у класса за период и хватает ли расписания. Сервер — /api/plans (backend/routers/plans.py),
    счёт — stats.plan_status (праздники и отмены «Отметок» вычтены); ТЗ — MDs/08-teacher-desk.md §6.
-   Читают все, у кого есть должность в школе; задаёт, меняет и удаляет — руководство центра. */
+   Читают все, у кого есть должность в школе; задаёт, меняет и удаляет — руководство центра.
+   Во «Всех школах» — планы всех школ (/api/plans без school_id), по школам. */
 
 const PLANS_FRESH_MS = 60000;     // список планов школы — не чаще раза в минуту (и после каждого изменения)
 
-let plansData = null;             // { school, plans, today, at } — ответ /api/plans выбранной школы
-let plansLoading = null;          // id школы, для которой идёт запрос
+let plansData = null;             // { school, plans, today, at } — ответ /api/plans; school — id или "all"
+let plansLoading = null;          // id школы (или "all"), для которой идёт запрос
+let planSchool = null;            // школа окна «Задать план»
 let plansView = "class";          // "class" — по классам, "teacher" — по учителям
 let plansClass = "";              // фильтр: id класса или ""
 let plansQuery = "";
@@ -80,14 +82,17 @@ function planGroupsByTeacher(plans) {
 
 /* ── Данные ─────────────────────────────────────────────────── */
 
+/** Ключ планов: id выбранной школы или "all" — «Все школы». */
+function plansKey() { return activeSchool ?? (allSchools() ? "all" : null); }
+
 async function loadPlans(force = false) {
-  const school = activeSchool;
+  const school = plansKey();
   if (!school) return;
   const fresh = plansData && plansData.school === school && Date.now() - plansData.at < PLANS_FRESH_MS;
   if ((fresh && !force) || plansLoading === school) return;
   plansLoading = school;
   try {
-    const data = await api(`/api/plans?school_id=${school}`);
+    const data = await api(school === "all" ? "/api/plans" : `/api/plans?school_id=${school}`);
     plansData = { school, plans: data.plans, today: data.today, at: Date.now() };
   } catch (error) {
     if (currentPage() === "schedule" && scheduleView === "plan") {
@@ -97,14 +102,14 @@ async function loadPlans(force = false) {
   } finally {
     plansLoading = null;
   }
-  if (activeSchool !== school) return;
+  if (plansKey() !== school) return;
   if (currentPage() === "schedule" && scheduleView === "plan") renderPlans();
   if (currentPage() === "home") renderHome();
 }
 
-/** Планы выбранной школы, если уже загружены. */
+/** Планы выбранной школы (во «Всех школах» — всех), если уже загружены. */
 function schoolPlans() {
-  return plansData && plansData.school === activeSchool ? plansData.plans : null;
+  return plansData && plansData.school === plansKey() ? plansData.plans : null;
 }
 
 /* ── Вид «План занятий» ─────────────────────────────────────── */
@@ -130,15 +135,18 @@ function renderPlans() {
   const host = $("planHost");
   if (!host) return;
   const admin = isAdmin();
-  const classes = sortedClasses(activeSchool);
+  const multi = allSchools();
+  const classes = scopeClasses();
   if (plansClass && !classes.some((c) => String(c.id) === plansClass)) plansClass = "";
-  $("planClassFilter").innerHTML = `<option value="">Все классы</option>` + classes
-    .map((c) => `<option value="${c.id}" ${String(c.id) === plansClass ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("");
+  const option = (c) => `<option value="${c.id}" ${String(c.id) === plansClass ? "selected" : ""}>${escapeHtml(c.name)}</option>`;
+  $("planClassFilter").innerHTML = `<option value="">Все классы</option>` + (multi
+    ? scopeSchools().map((s) => `<optgroup label="${escapeHtml(s.name)}">${sortedClasses(s.id).map(option).join("")}</optgroup>`).join("")
+    : classes.map(option).join(""));
   $("planViewSeg").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.view === plansView)));
   if ($("planQuery").value !== plansQuery) $("planQuery").value = plansQuery;
   $("planAdd").hidden = !admin;
 
-  if (!activeSchool) {
+  if (!plansKey()) {
     host.innerHTML = `<div class="empty">${icon("school", "ic ic-xl")}<b>Школ пока нет</b></div>`;
     return;
   }
@@ -171,15 +179,20 @@ function renderPlans() {
     return;
   }
 
+  let lastSchool = null;
   const blocks = shownClasses.map((cls) => {
     const mine = list.filter((p) => p.class_id === cls.id);
     if (needle && !mine.length && !cls.name.toLowerCase().includes(needle)) return "";
+    // Во «Всех школах» — только классы с планами (иначе длинный список «План не задан»), по школам
+    if (multi && !mine.length && !plansClass) return "";
+    const head = multi && cls.school_id !== lastSchool ? schoolGroupHead(schoolById(cls.school_id)) : "";
+    lastSchool = cls.school_id;
     const teachers = [...new Set(plans.filter((p) => p.class_id === cls.id).flatMap((p) => p.teachers))]
       .map(staffName).filter(Boolean);
     const cards = mine.length ? mine.map((p) => planCardHtml(p, today, false)).join("")
       : `<div class="plan-none"><span>План не задан</span>${admin
           ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openPlanNew(${cls.id})">${icon("plus", "ic ic-sm")}Задать</button>` : ""}</div>`;
-    return `<section class="plan-group">
+    return `${head}<section class="plan-group">
       <div class="plan-group-head"><h2>${escapeHtml(cls.name)}</h2>${teachers.length ? `<small>${escapeHtml(teachers.join(", "))}</small>` : ""}</div>
       <div class="plan-cards">${cards}</div>
     </section>`;
@@ -197,7 +210,8 @@ function planCardHtml(plan, today, withClass) {
   const state = planStateLabel(s);
   const progress = planProgressText(plan, today);
   const share = s.planned ? Math.min(100, Math.round((s.held / s.planned) * 100)) : 0;
-  const title = [withClass ? plan.class_name : "", plan.note || (withClass ? "" : "План занятий")].filter(Boolean).join(" · ");
+  const where = withClass && allSchools() ? schoolById(plan.school_id)?.name || "" : "";
+  const title = [withClass ? plan.class_name : "", where, plan.note || (withClass ? "" : "План занятий")].filter(Boolean).join(" · ");
   const menu = isAdmin() ? `<div class="menu-wrap" id="planMenu${plan.id}">
       <button class="icon-btn" title="Ещё" aria-label="Действия с планом" onclick="toggleMenu('planMenu${plan.id}', event)">${icon("more", "ic ic-sm")}</button>
       <div class="menu right" role="menu">
@@ -224,6 +238,11 @@ function openPlanNew(classId = null) {
   if (!isAdmin()) return;
   planEditId = null;
   planPicked = new Set(classId ? [classId] : []);
+  // Классы плана — одной школы: класса из кнопки, выбранной или (во «Всех школах») первой — с выбором в окне
+  planSchool = classById(classId)?.school_id ?? activeSchool ?? scopeSchools()[0]?.id ?? null;
+  $("planSchoolField").hidden = !allSchools();
+  $("planSchool").innerHTML = scopeSchools().map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("");
+  $("planSchool").value = planSchool ? String(planSchool) : "";
   $("planModalTitle").textContent = "Задать план";
   $("planSave").textContent = "Задать план";
   $("planClassesField").hidden = false;
@@ -245,6 +264,8 @@ function openPlanEdit(id) {
   planPicked = new Set([plan.class_id]);
   $("planModalTitle").textContent = "Изменить план";
   $("planSave").textContent = "Сохранить";
+  $("planSchoolField").hidden = true;
+  planSchool = classById(plan.class_id)?.school_id ?? activeSchool;
   $("planClassesField").hidden = true;
   $("planClassName").hidden = false;
   $("planClassName").textContent = `Класс ${plan.class_name}`;
@@ -256,9 +277,17 @@ function openPlanEdit(id) {
   openModal("modalPlan");
 }
 
+/** Школа в окне «Задать план» («Все школы»): выбранные классы другой школы сбрасываются. */
+function pickPlanSchool(value) {
+  planSchool = Number(value) || null;
+  planPicked = new Set();
+  renderPlanPick();
+  updatePlanHint();
+}
+
 /** Сетка классов по параллелям: «вся параллель» у каждой строки, «вся школа» — сверху. */
 function renderPlanPick() {
-  const classes = sortedClasses(activeSchool);
+  const classes = sortedClasses(planSchool);
   const all = classes.length && classes.every((c) => planPicked.has(c.id));
   $("planAllBtn").setAttribute("aria-pressed", String(Boolean(all)));
   $("planPickList").innerHTML = groupByParallel(classes).map(({ parallel, classes: list }) => {
@@ -282,7 +311,7 @@ function togglePlanClass(id) {
 }
 
 function togglePlanParallel(parallel) {
-  const list = sortedClasses(activeSchool).filter((c) => parallelOf(c.name) === parallel);
+  const list = sortedClasses(planSchool).filter((c) => parallelOf(c.name) === parallel);
   const whole = list.every((c) => planPicked.has(c.id));
   for (const c of list) { if (whole) planPicked.delete(c.id); else planPicked.add(c.id); }
   renderPlanPick();
@@ -290,7 +319,7 @@ function togglePlanParallel(parallel) {
 }
 
 function togglePlanSchool() {
-  const classes = sortedClasses(activeSchool);
+  const classes = sortedClasses(planSchool);
   const all = classes.every((c) => planPicked.has(c.id));
   planPicked = all ? new Set() : new Set(classes.map((c) => c.id));
   renderPlanPick();
@@ -302,7 +331,7 @@ function updatePlanHint() {
   clearTimeout(planHintTimer);
   const hint = $("planLessonsHint");
   const from = $("planFrom").value, to = $("planTo").value;
-  const first = sortedClasses(activeSchool).find((c) => planPicked.has(c.id));
+  const first = sortedClasses(planSchool).find((c) => planPicked.has(c.id));
   if (!first || !from || !to || to < from) {
     hint.textContent = "Сколько уроков должно пройти за период — от 1 до 400.";
     return;
@@ -372,11 +401,13 @@ function removePlan(id) {
 
 /* ── «Главная» ──────────────────────────────────────────────── */
 
-/** Мои планы для «Главной»: учителю — классы, где он ведёт занятия; руководству центра — все классы школы. */
+/** Мои планы для «Главной»: учителю — классы, где он ведёт занятия; руководству центра — все классы
+ *  школы (во «Всех школах» — школ, где я веду уроки). */
 function homePlans() {
   const plans = schoolPlans();
   if (!plans) return null;
-  return isAdmin() ? plans : plans.filter((p) => p.teachers.includes(state.me?.id));
+  const schools = new Set(teachSchools().map((s) => s.id));
+  return plans.filter((p) => schools.has(p.school_id) && (isAdmin() || p.teachers.includes(state.me?.id)));
 }
 
 /** Плитка «Итогов месяца»: по действующим планам — проведено из плана. */

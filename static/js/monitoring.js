@@ -43,6 +43,12 @@ let liveListHtml = "";
 
 async function loadMonitor() {
   if (!$("monHost")) return;
+  // «Все школы»: ссылка, QR и опросы у каждой школы свои — просим выбрать школу
+  if (allSchools()) {
+    $("monLink").innerHTML = "";
+    $("monHost").innerHTML = schoolChooser("Ссылка для учеников, QR и опросы у каждой школы свои. Выберите школу:", teachSchools());
+    return;
+  }
   if (!activeSchool) {
     $("monLink").innerHTML = "";
     $("monHost").innerHTML = `<div class="card empty">${icon("school", "ic ic-xl")}<b>Школ пока нет</b></div>`;
