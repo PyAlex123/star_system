@@ -52,6 +52,8 @@ try {
   await visit("/teacher");
   await visit("/teacher-next#me", () => page.locator("#page-me.active #profileName").waitFor());
   await visit("/teacher-next#journal/1", () => page.locator("#page-journal.active #tableHost .jt-row").first().waitFor());
+  await visit("/teacher-next#home", () => page.locator("#page-home.active #homeQuick .home-quick-btn").first().waitFor());
+  await visit("/teacher-next#prizes", () => page.locator("#page-prizes.active .prize-card").first().waitFor());
   await visit("/_ui", () => page.locator("#root .page-title").waitFor());   // витрина на React отрисовалась
   const link = await (await page.request.get(`${PREFIX}/api/monitoring/link?school_id=1`)).json();
   await context.clearCookies();

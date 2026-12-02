@@ -2,7 +2,8 @@
    Заменяет schoolSchedule, lessonTags, tagById, cellEntries, uniqueClasses, entriesName, lessonHeld,
    lessonTileState, todayLessons из static/js/schedule.js (строки 129–135, 150–160, 195–220, 297–318). */
 import type { LessonTag, PanelState, ScheduleEntry } from "../data/types";
-import { clockMinutes, combinedName, sortedClasses } from "./time";
+import { BELLS2_FROM, clockMinutes, combinedName, sortedClasses } from "./time";
+import type { School } from "../data/types";
 
 const LESSON_TAGS_DEFAULT: LessonTag[] = [{ id: "t1", name: "Инф гос", short: "Гос" },
                                           { id: "t2", name: "Инф кружок", short: "Кружок" },
@@ -65,4 +66,11 @@ export function todayLessons(state: PanelState, schoolId: number | null, entries
     else groups.push([e]);
   }
   return groups.map((g) => uniqueClasses(g.length > 1 && g[0].lesson ? cellEntries(state, schoolId, g[0].weekday, g[0].lesson, g) : g));
+}
+
+/** «2-й урок» или «2-й урок · Детский сад» — у второго времени уроков. */
+export function lessonLabel(school: School | null | undefined, lesson: number | null | undefined): string {
+  if (!lesson) return "";
+  if (lesson <= BELLS2_FROM) return `${lesson}-й урок`;
+  return `${lesson - BELLS2_FROM}-й урок · ${school?.bells2?.name || "второе время"}`;
 }

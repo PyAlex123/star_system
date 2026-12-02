@@ -11,7 +11,7 @@ import type { PanelState, Student } from "../data/types";
 import { isAway, toggleMark, type Mark } from "../lib/attendance";
 import { sortedClasses } from "../lib/time";
 import { confirmAsk } from "../shell/dialogs";
-import { closeMenus, setArg, setRoute, useNav } from "../shell/nav";
+import { closeMenus, setArg, setRoute, showPage, useNav } from "../shell/nav";
 import {
   classGotOn, clampDraft, localToday, PANEL_THEMES, starWord, trimDraft, usedBank,
 } from "./logic";
@@ -158,6 +158,17 @@ export function openJoint(ids: number[]) {
     set({ ...EMPTY, joint: list, classId: list[0], view: "class" });
     writeRoute();
     window.scrollTo(0, 0);
+  });
+}
+
+/** Открыть журнал класса (или общий урок) на дату урока — с «Главной». */
+export function openJournalAt(date: string, ids: number[]) {
+  void guarded(() => {
+    set({ ...EMPTY, joint: null, view: "home" });
+    showPage("journal");
+    setLessonDate(date);
+    if (ids.length > 1) openJoint(ids);
+    else selectClass(ids[0]);
   });
 }
 

@@ -2,7 +2,7 @@
    homePage, postsLabel, applyRole, showPage (переадресации) из static/js/teacher.js (строки 214–289, 2826–2831),
    canDesk из desk.js (36–40), canManageCheckins из checkin.js (9–11). Сервер проверяет права сам —
    панель лишь прячет то, что всё равно недоступно. */
-import type { School, Staff } from "../data/types";
+import type { PanelState, Prize, School, Staff } from "../data/types";
 
 export const POSTS: Record<string, string> = {
   director: "Директор", head_primary: "Завуч начальной школы", head_secondary: "Завуч средней школы", teacher: "Учитель",
@@ -112,3 +112,17 @@ export function allPosts(user: Staff): string {
 }
 
 export function isKindergarten(school: School | null | undefined): boolean { return school?.kind === "kindergarten"; }
+
+/** Сотрудники: администратору приходит полный список, остальным — коллеги по школам. */
+export function staffList(state: PanelState | undefined): Staff[] { return state?.users || state?.staff || []; }
+export function staffName(state: PanelState | undefined, id: number | null | undefined): string {
+  return staffList(state).find((u) => u.id === id)?.name || "";
+}
+export function staffById(state: PanelState | undefined, id: number | null | undefined): Staff | null {
+  return staffList(state).find((u) => u.id === id) || (state?.me?.id === id ? state!.me : null);
+}
+
+/** Менять приз: администратор системы — любой, руководство школы — только призы своей школы. */
+export function canEditPrize(p: Perms, prize: Prize | null | undefined): boolean {
+  return p.admin || (p.manages && Boolean(prize?.school_id));
+}

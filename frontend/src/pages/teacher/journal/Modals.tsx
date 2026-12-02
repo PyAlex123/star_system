@@ -15,6 +15,7 @@ import { WeekBars } from "../../../shared/ui/WeekBars";
 import { useStateQuery } from "../data/api";
 import type { PanelState, Student } from "../data/types";
 import { countMarks, MARKS } from "../lib/attendance";
+import { CATEGORY_NAMES, orderAgo } from "../lib/orders";
 import { combinedName, dotted, sortedClasses } from "../lib/time";
 import { closeMenus, schoolOf, useNav } from "../shell/nav";
 import { isKindergarten, permsOf } from "../shell/roles";
@@ -23,11 +24,10 @@ import {
   saveClass, saveLogin, submitLesson,
 } from "./actions";
 import {
-  avatarUrl, classKey, finishTitle, GRID_LETTERS, gridButtonText, gridNames, localToday, parseLines, usedBank,
+  avatarUrl, classKey, finishTitle, GRID_LETTERS, gridButtonText, gridNames, parseLines, usedBank,
 } from "./logic";
 import { closeModal, journalStudents, jointTitle, lessonDay, openJoint, openModal, useJournal, type ActivityData } from "./store";
 
-const CATEGORY_NAMES: Record<string, string> = { small: "Небольшой приз", medium: "Средний приз", large: "Большой приз" };
 
 /* ── Итог урока ── */
 
@@ -96,14 +96,6 @@ function FinishModal({ state }: { state: PanelState }) {
 }
 
 /* ── Выдать приз ── */
-
-function orderAgo(iso: string | undefined): string {
-  const d = new Date(iso || "");
-  if (Number.isNaN(d.getTime())) return "";
-  const day = (iso || "").slice(0, 10);
-  const time = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  return day === localToday() ? `сегодня, ${time}` : `${formatDay(day, { year: false })}, ${time}`;
-}
 
 function GiveModal({ state }: { state: PanelState }) {
   const modal = useJournal((s) => s.modal);

@@ -1,0 +1,125 @@
+/* Снимок панели GET /api/state (backend/db.py::public_state) — поля, которые читает панель на React. */
+
+export interface Bell { start: string; end: string }
+
+export interface School {
+  id: number;
+  name: string;
+  kind?: string;
+  theme?: string | null;
+  rewards?: boolean;
+  days?: number;
+  bells?: Bell[];
+  bells2?: { name?: string; bells?: Bell[] } | null;
+}
+
+export interface SchoolClass {
+  id: number;
+  name: string;
+  school_id: number;
+  room?: string | null;
+  head_name?: string | null;
+  head_phone?: string | null;
+  kindergarten?: boolean;
+}
+
+export interface HistoryEntry { date: string; delta: number; reason?: string | null }
+
+export interface Student {
+  id: number;
+  name: string;
+  class_id: number;
+  total_stars?: number;
+  history?: HistoryEntry[];
+  token?: string | null;
+  login?: string | null;
+  password_shown?: string | null;
+  tg_id?: number | string | null;
+  last_login?: string | null;
+  rating_hidden?: boolean;
+  avatar?: Avatar | null;
+}
+
+export interface Lesson {
+  id: number;
+  class_id: number;
+  user_id?: number | null;
+  date: string;
+  group?: number | null;
+  total_stars?: number;
+  awards?: Record<string, number>;
+  undone?: Record<string, number>;
+  attendance?: Record<string, string>;
+  class_name?: string;
+  joint_names?: string;
+  students_rewarded?: number;
+}
+
+export interface ScheduleEntry {
+  id: number;
+  class_id: number;
+  user_id?: number | null;
+  weekday: number;
+  lesson?: number | null;
+  start: string;
+  end: string;
+  room?: string | null;
+  tag?: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  created_at?: string | null;
+}
+
+export interface Order {
+  id: number;
+  student_id: number;
+  status: string;
+  prize_name?: string;
+  prize_image?: string | null;
+  cost?: number;
+  created_at?: string;
+  closed_at?: string | null;
+  closed_by_name?: string | null;
+  cancel_reason?: string | null;
+}
+
+export interface Prize {
+  id: number;
+  name: string;
+  desc?: string | null;
+  cost: number;
+  image?: string | null;
+  category?: string;
+  school_id?: number | null;
+  active?: boolean;
+}
+
+export interface Avatar { type?: string; value?: string }
+
+export interface Staff {
+  id: number;
+  name: string;
+  login?: string;
+  role: string;
+  posts?: Record<string, string[]>;
+  phone?: string | null;
+  avatar?: Avatar | null;
+}
+
+export interface LessonTag { id: string; name: string; short: string }
+
+export interface PanelState {
+  schools: School[];
+  classes: SchoolClass[];
+  students: Student[];
+  lessons: Lesson[];
+  schedule: ScheduleEntry[];
+  orders?: Order[];
+  prizes?: Prize[];
+  lesson_tags?: LessonTag[];
+  telegram_login?: boolean;
+  bot_username?: string | null;
+  me: Staff;
+  users?: Staff[];
+  staff?: Staff[];
+}

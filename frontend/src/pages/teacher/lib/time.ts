@@ -87,3 +87,14 @@ export function entryShownOn(entry: ScheduleEntry, iso: string): boolean {
 export function sortedClasses(classes: SchoolClass[], schoolId: number | null): SchoolClass[] {
   return classes.filter((c) => c.school_id === schoolId).sort((a, b) => a.name.localeCompare(b.name, "ru", { numeric: true }));
 }
+
+/** Дата через step дней (step может быть отрицательным). */
+export function shiftDay(iso: string, step: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return isoDate(new Date(y, m - 1, d + step));
+}
+
+/** Понедельник недели, в которую входит дата. */
+export function weekMonday(iso: string): string {
+  return shiftDay(iso, 1 - isoWeekday(iso));
+}

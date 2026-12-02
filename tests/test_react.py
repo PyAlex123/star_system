@@ -86,6 +86,15 @@ def test_lockfile_is_committed():
         assert name in deps, f"{name} нужен для сборки в Docker (npm ci --omit=dev)"
 
 
+@pytest.mark.skipif(not (shutil.which("git") and (ROOT / ".git").exists()), reason="не рабочая копия git")
+def test_sources_not_ignored_by_git():
+    """Исходники интерфейса не скрыты .gitignore: правило `data/` без «/» когда-то прятало
+    frontend/src/pages/teacher/data/ — сборка из свежей копии репозитория ломалась."""
+    ignored = subprocess.run(["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "frontend/src"],
+                             cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    assert ignored == []
+
+
 MANIFEST = ROOT / "static" / "dist" / ".vite" / "manifest.json"
 
 

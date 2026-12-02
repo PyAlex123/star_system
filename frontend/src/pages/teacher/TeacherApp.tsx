@@ -13,6 +13,11 @@ import { JournalModals } from "./journal/Modals";
 import { SidePanel } from "./journal/SidePanel";
 import { wireJournal } from "./journal/wiring";
 import { MePage } from "./me/MePage";
+import { CardsPage } from "./cards/CardsPage";
+import { HomePage } from "./home/HomePage";
+import { LessonsPage } from "./lessons/LessonsPage";
+import { PrizesPage } from "./prizes/PrizesPage";
+import { StatsPage } from "./stats/StatsPage";
 import {
   chatTickSlow, pollOrders, refreshChatBadge, refreshCheckinBadge, refreshDeskBadge,
 } from "./shell/badges";
@@ -26,7 +31,12 @@ import { logout, ShellModals, Side } from "./shell/Shell";
 
 /** Перенесённые разделы. Остальные — пустая страница до своего этапа. */
 const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
+  home: HomePage,
   journal: JournalPage,
+  prizes: PrizesPage,
+  lessons: LessonsPage,
+  cards: CardsPage,
+  stats: StatsPage,
   me: MePage,
 };
 

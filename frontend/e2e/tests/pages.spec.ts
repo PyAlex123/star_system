@@ -39,7 +39,7 @@ test.describe("панель учителя", () => {
   test("главная", async ({ page }) => {
     await loginStaff(page, "teacher");
     await page.goto(`${panelFor("home")}#home`);
-    await scene(page, "teacher-home");
+    await scene(page, "teacher-home", { roots: PANEL_ROOTS });
   });
 
   test("журнал класса", async ({ page }) => {

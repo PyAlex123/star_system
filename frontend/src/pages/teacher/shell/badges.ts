@@ -6,6 +6,7 @@ import { create } from "zustand";
 import { modalOpen } from "../../../shared/ui/Modal";
 import { api, reloadState, stateNow } from "../data/api";
 import type { PanelState } from "../data/types";
+import { schoolOrders } from "../lib/orders";
 import { currentPerms, hasDraft, useNav } from "./nav";
 import type { Perms } from "./roles";
 
@@ -22,10 +23,7 @@ export function badgeText(count: number): string { return count > 99 ? "99+" : S
 /** Призы, которые ждут выдачи в выбранной школе (видит учитель школы с наградами). */
 export function waitingOrders(state: PanelState | undefined, school: number | null, p: Perms): number {
   if (!state || !p.teaches || !p.rewards) return 0;
-  const schoolOfClass = new Map(state.classes.map((c) => [c.id, c.school_id]));
-  const classOf = new Map(state.students.map((s) => [s.id, s.class_id]));
-  return (state.orders || []).filter((o) => o.status === "waiting" && classOf.has(o.student_id)
-    && schoolOfClass.get(classOf.get(o.student_id)!) === school).length;
+  return schoolOrders(state, school, "waiting").length;
 }
 
 /** Сумма чисел листа «Ещё» на телефоне: только видимые разделы. */
