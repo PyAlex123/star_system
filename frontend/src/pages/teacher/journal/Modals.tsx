@@ -119,7 +119,7 @@ function GiveModal({ state }: { state: PanelState }) {
   const bought = (state.orders || []).filter((o) => o.student_id === id && o.status === "waiting");
   const prize = prizes.find((p) => p.id === prizeId);
   return (
-    <Modal open={Boolean(student)} onClose={closeModal} id="modalGive" className="give" role="dialog">
+    <Modal open={Boolean(student)} onClose={closeModal} id="modalGive" className="give" role="dialog" label="Выдать приз">
       {student ? <>
         <div className="give-head">
           <img id="giveAvatar" src={avatarUrl(student)} alt="" />

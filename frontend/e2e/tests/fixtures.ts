@@ -94,7 +94,8 @@ export async function scene(page: Page, name: string,
 /** Корни разметки каркаса панели: меню, открытый раздел, открытые окна, уведомления. */
 export const PANEL_ROOTS = ["#side", ".page.active", ".backdrop.open", "#toastHost"];
 
-/** Разметка без текста: для поиска причины расхождения снимков. Оболочка React (#root) и служебные теги опускаются. */
+/** Разметка без текста: для поиска причины расхождения снимков. Оболочка React (#root) и служебные теги опускаются,
+ *  у скрытых (hidden) элементов — только сам элемент. */
 function domSkeleton(roots: string[] | null): string {
   const SKIP = new Set(["SCRIPT", "STYLE", "LINK", "META", "NOSCRIPT", "TEMPLATE"]);
   const KEEP = /^(id|class|role|hidden|type|name|for|href|data-page|data-tab|data-view|data-state|data-theme|data-mode|data-night|data-day|aria-[a-z-]+)$/;
@@ -110,6 +111,8 @@ function domSkeleton(roots: string[] | null): string {
         .sort();
       lines.push(`${"  ".repeat(depth)}${el.tagName.toLowerCase()}${attrs.join("")}`);
     }
+    // Содержимое скрытого (hidden) не видно и на снимок не влияет: старая страница оставляет там устаревшую разметку
+    if (el.hasAttribute("hidden")) return;
     for (const child of Array.from(el.children)) walk(child, wrapper ? depth : depth + 1);
   };
   if (roots) {

@@ -19,7 +19,7 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-export function Modal({ open, onClose, children, id, className = "", style, focus = "field", labelledBy, role = "dialog" }: {
+export function Modal({ open, onClose, children, id, className = "", style, focus = "field", labelledBy, label, role = "dialog" }: {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -29,6 +29,8 @@ export function Modal({ open, onClose, children, id, className = "", style, focu
   /** "field" — фокус в первое поле; "dialog" — на окно (окно для чтения: на телефоне не выскочит клавиатура). */
   focus?: "field" | "dialog";
   labelledBy?: string;
+  /** aria-label окна (когда заголовка с id нет). */
+  label?: string;
   role?: string | null;
 }) {
   const modalRef = useRef<HTMLDivElement>(null);
@@ -59,7 +61,7 @@ export function Modal({ open, onClose, children, id, className = "", style, focu
   if (!open) return null;
   return createPortal(
     <div className="backdrop open" id={id} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={modalRef} className={`modal ${className}`.trim()} style={style} role={role ?? undefined} aria-labelledby={labelledBy}>
+      <div ref={modalRef} className={`modal ${className}`.trim()} style={style} role={role ?? undefined} aria-labelledby={labelledBy} aria-label={label}>
         {children}
       </div>
     </div>,
