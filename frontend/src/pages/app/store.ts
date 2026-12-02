@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { BASE } from "../../shared/api/base";
 import { ApiError, requestJson, type RequestOptions } from "../../shared/api/request";
+import { getCookie } from "../../shared/lib/cookies";
 import { quoted, fmt } from "../../shared/lib/words";
 import { applyMode, applyTheme, cssToken, currentTheme } from "../../shared/theme/theme";
 import { backButton, confirmAction, haptic, insideTelegram, webApp } from "../../shared/telegram/webapp";
@@ -72,10 +73,6 @@ const session = {
   },
 };
 
-export function getCookie(name: string): string | null {
-  const m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-  return m ? decodeURIComponent(m[1]) : null;
-}
 
 function savedGoal(): number | null {
   return parseInt(storage.get("zv_goal") || "") || null;

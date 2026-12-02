@@ -1,7 +1,7 @@
 /* Сцены страниц: вход, кабинет ученика, опрос, панель учителя, витрина компонентов.
    На этапе 0 обе стороны — старый интерфейс: прогон проверяет, что стенд стабилен (снимки совпадают сами с собой).
    По мере переноса эти же сцены сравнивают новый интерфейс со старым. */
-import { PANEL, STUDENT_ID } from "./qa";
+import { panelFor, STUDENT_ID } from "./qa";
 import { expect, loginStaff, recordMutations, scene, settle, test } from "./fixtures";
 
 test.describe("страницы без входа", () => {
@@ -38,13 +38,13 @@ test("страница опроса", async ({ page }) => {
 test.describe("панель учителя", () => {
   test("главная", async ({ page }) => {
     await loginStaff(page, "teacher");
-    await page.goto(`${PANEL}#home`);
+    await page.goto(`${panelFor("home")}#home`);
     await scene(page, "teacher-home");
   });
 
   test("журнал класса", async ({ page }) => {
     await loginStaff(page, "teacher");
-    await page.goto(`${PANEL}#journal/1`);
+    await page.goto(`${panelFor("journal")}#journal/1`);
     await scene(page, "teacher-journal");
   });
 });

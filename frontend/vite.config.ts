@@ -7,7 +7,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-const ENTRIES = ["ui", "login", "enter", "m", "app"];   // дальше по этапам: teacher
+const ENTRIES = ["ui", "login", "enter", "m", "app", "teacher"];
 
 export default defineConfig(({ mode }) => ({
   root: import.meta.dirname,

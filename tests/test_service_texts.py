@@ -24,6 +24,7 @@ def test_public_pages_clean(client, url):
 
 def test_teacher_pages_clean(teacher):
     assert not SERVICE.search(visible_text(teacher.get("/teacher").text))
+    assert not SERVICE.search(visible_text(teacher.get("/teacher-next").text))
     assert not SERVICE.search(visible_text(teacher.get("/cards/1").text))
 
 

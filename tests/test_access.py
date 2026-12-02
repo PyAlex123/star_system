@@ -32,6 +32,17 @@ def test_teacher_page_redirects_to_login(client):
     assert r.headers["location"].startswith("/login?next=")
 
 
+def test_react_panel_like_teacher_page(client, teacher):
+    """Панель на React (временный адрес на время переноса): вход — как у /teacher, страница — оболочка сборки."""
+    r = client.get("/teacher-next", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == "/login?next=/teacher-next"
+    html = teacher.get("/teacher-next").text
+    assert 'src="/static/dist/assets/teacher-' in html
+    assert '<body class="teacher">' in html and 'href="/static/css/teacher.css?v=' in html
+    assert html.count('<symbol id="i-') > 30, "иконки вшиты в страницу"
+
+
 def test_cards_page_redirects_to_login(client):
     r = client.get("/cards/1", follow_redirects=False)
     assert r.status_code == 307

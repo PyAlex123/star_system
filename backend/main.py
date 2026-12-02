@@ -188,7 +188,7 @@ class ResponseHeaders:
 # повторное сжатие только тратит процессор. Ответы API не трогаем: они маленькие,
 # а сжатие ответов с секретами рядом с текстом от пользователя — лишний риск (BREACH).
 _COMPRESSIBLE_STATIC = (".css", ".js", ".svg")
-_COMPRESSIBLE_PAGES = {"/", "/teacher", "/login", "/enter", "/app", "/_ui", "/m"}
+_COMPRESSIBLE_PAGES = {"/", "/teacher", "/teacher-next", "/login", "/enter", "/app", "/_ui", "/m"}
 
 
 def _compressible(path: str) -> bool:
@@ -303,6 +303,14 @@ def teacher_page(request: Request):
     Тема — школы, с которой учитель работал последней."""
     database = db.load_db()
     return _page("teacher.html", request, themes.panel_theme(request, database, panel_user(request)))
+
+
+@app.get("/teacher-next", response_class=HTMLResponse, dependencies=[Depends(require_teacher_page)])
+def teacher_next_page(request: Request):
+    """Панель учителя на React (frontend/src/pages/teacher) — временный адрес на время переноса:
+    разделы переезжают по одному, рабочая панель — /teacher. Вход и тема — как у /teacher."""
+    database = db.load_db()
+    return _page("teacher-next.html", request, themes.panel_theme(request, database, panel_user(request)))
 
 
 @app.get("/login", response_class=HTMLResponse)

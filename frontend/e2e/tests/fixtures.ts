@@ -80,16 +80,22 @@ export async function settle(page: Page) {
   await page.waitForTimeout(150);
 }
 
-/** Сцена: снимок всей страницы + «скелет» разметки (теги, id, классы, роли, aria-*, hidden — без текста). */
-export async function scene(page: Page, name: string, opts: { mask?: Locator[]; fullPage?: boolean } = {}) {
+/** Сцена: снимок всей страницы + «скелет» разметки (теги, id, классы, роли, aria-*, hidden — без текста).
+ *  roots — сравнивать разметку только этих частей (панель учителя: у старой скрытые разделы и закрытые окна всегда
+ *  в разметке, у новой — по мере переноса). Снимок экрана — всегда всей страницы. */
+export async function scene(page: Page, name: string,
+                            opts: { mask?: Locator[]; fullPage?: boolean; roots?: string[] } = {}) {
   await settle(page);
   await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: opts.fullPage ?? true, mask: opts.mask });
-  const skeleton = await page.evaluate(domSkeleton);
+  const skeleton = await page.evaluate(domSkeleton, opts.roots ?? null);
   expect.soft(skeleton, "разметка").toMatchSnapshot(`${name}.dom.txt`);
 }
 
+/** Корни разметки каркаса панели: меню, открытый раздел, открытые окна, уведомления. */
+export const PANEL_ROOTS = ["#side", ".page.active", ".backdrop.open", "#toastHost"];
+
 /** Разметка без текста: для поиска причины расхождения снимков. Оболочка React (#root) и служебные теги опускаются. */
-function domSkeleton(): string {
+function domSkeleton(roots: string[] | null): string {
   const SKIP = new Set(["SCRIPT", "STYLE", "LINK", "META", "NOSCRIPT", "TEMPLATE"]);
   const KEEP = /^(id|class|role|hidden|type|name|for|href|data-page|data-tab|data-view|data-state|data-theme|data-mode|data-night|data-day|aria-[a-z-]+)$/;
   const lines: string[] = [];
@@ -106,7 +112,15 @@ function domSkeleton(): string {
     }
     for (const child of Array.from(el.children)) walk(child, wrapper ? depth : depth + 1);
   };
-  walk(document.body, 0);
+  if (roots) {
+    lines.push(`body${Array.from(document.body.classList).sort().map((c) => `.${c}`).join("")}`);
+    for (const selector of roots) {
+      lines.push(`# ${selector}`);
+      document.querySelectorAll(selector).forEach((el) => walk(el, 1));
+    }
+  } else {
+    walk(document.body, 0);
+  }
   return lines.join("\n") + "\n";
 }
 
