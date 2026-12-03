@@ -339,6 +339,7 @@
       <p class="page-sub no-rewards-only">Проведённые уроки по датам с посещаемостью. Отметку можно поправить.</p>
     </div>
     <div class="seg class-seg" id="lessonClasses" role="tablist" aria-label="Класс"></div>
+    <select id="lessonClassPick" class="input-sm lesson-class-pick" onchange="pickLessonClass(Number(this.value) || null)" aria-label="Класс" hidden></select>
   </div>
   <div class="lesson-list" id="lessonList"></div>
 </main>
@@ -369,7 +370,7 @@
       <button type="button" role="radio" data-view="table" aria-checked="true" onclick="setScheduleView('table')">Таблица</button>
       <button type="button" role="radio" data-view="plan" aria-checked="false" onclick="setScheduleView('plan')">План занятий</button>
     </div>
-    <div class="week-nav sched-table-only" role="group" aria-label="Неделя">
+    <div class="week-nav sched-weeks" role="group" aria-label="Неделя">
       <button class="icon-btn boxed" onclick="shiftScheduleWeek(-1)" title="Предыдущая неделя" aria-label="Предыдущая неделя">
         <svg class="ic ic-sm"><use href="#i-chevron-left"></use></svg></button>
       <button class="btn btn-ghost btn-sm" id="weekLabel" onclick="shiftScheduleWeek(0)" title="К этой неделе">Эта неделя</button>
@@ -405,6 +406,9 @@
     <div id="planHost"></div>
   </div>
   <div class="card sched sched-table-only" id="weekGrid" role="table" aria-label="Расписание по урокам"></div>
+  <!-- «Все школы»: одно расписание учителя по всем его школам и неделя учителей (руководству) -->
+  <div class="sched-mine-only" id="myWeek"></div>
+  <div class="sched-teachers-only" id="teachersWeekHost"></div>
   <section class="sched-extra sched-table-only" id="schedExtra">
     <div class="sched-extra-head">
       <h2 class="sched-extra-title">Занятия в другое время</h2>
@@ -595,6 +599,15 @@
     </section>
   </div>
 
+  <section class="me-section" id="meWeekBlock" hidden>
+    <div class="me-month-head">
+      <h2 class="me-h2">Моя неделя</h2>
+      <button class="btn btn-ghost btn-sm" onclick="openMyWeek()">
+        <svg class="ic ic-sm"><use href="#i-clock"></use></svg>Открыть в «Расписании»</button>
+    </div>
+    <div id="meWeek"></div>
+  </section>
+
   <section class="me-section" id="meTodayBlock" hidden>
     <h2 class="me-h2">Мои уроки сегодня</h2>
     <div class="card ck-list" id="meToday"></div>
@@ -719,7 +732,7 @@
       <div class="modal-title" id="prizeModalTitle">Новый приз</div>
       <p class="modal-sub" id="prizeModalSub">Эти призы видят дети в своём кабинете.</p>
     </div>
-    <div class="field admin-only">
+    <div class="field" id="prizeSchoolField" hidden>
       <label for="prizeSchool">Для кого приз</label>
       <select id="prizeSchool" onchange="updatePrizeOwner()"></select>
     </div>
@@ -1034,6 +1047,10 @@
     <div>
       <div class="modal-title" id="planModalTitle">Задать план</div>
       <p class="modal-sub">Сколько уроков должно пройти у класса за период. Темы не нужны — только число.</p>
+    </div>
+    <div class="field" id="planSchoolField" hidden>
+      <label for="planSchool">Школа</label>
+      <select id="planSchool" onchange="pickPlanSchool(this.value)"></select>
     </div>
     <div class="field" id="planClassesField">
       <div class="plan-pick-top">

@@ -65,11 +65,16 @@ def _present(database: Dict[str, Any], plan: Dict[str, Any], today: date,
 
 
 @router.get("/api/plans")
-def list_plans(school_id: int, user: Dict[str, Any] = Depends(require_panel)):
-    """Планы школы со счётом и учителями класса по расписанию."""
+def list_plans(school_id: Optional[int] = None, user: Dict[str, Any] = Depends(require_panel)):
+    """Планы школы со счётом и учителями класса по расписанию.
+    Без school_id — «Все школы»: планы всех видимых пользователю школ."""
     database = db.load_db()
-    school_or_404(database, school_id, user)
-    class_ids = {c["id"] for c in db.school_classes(database, school_id)}
+    if school_id is not None:
+        school_or_404(database, school_id, user)
+        schools = {school_id}
+    else:
+        schools = db.allowed_school_ids(database, user)
+    class_ids = {c["id"] for c in database["classes"] if c["school_id"] in schools}
     plans = sorted((p for p in database.get("plans", []) if p["class_id"] in class_ids),
                    key=lambda p: (p["class_id"], p["date_from"]))
     exceptions = _exceptions(plans)

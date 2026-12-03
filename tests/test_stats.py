@@ -149,3 +149,38 @@ def test_joint_lesson_counts_once(teacher):
     assert st["teachers"][0]["lessons"] == 2 and st["teachers"][0]["stars"] == 5
     rows = {c["name"]: c["lessons"] for c in st["classes"]}
     assert rows["5-А"] == 2 and rows["5-Б"] == 1
+
+
+def test_all_schools_stats(teacher, school_teacher):
+    """«Все школы» в панели: /api/stats без school_id — все видимые школы с наградами вместе."""
+    other = school_teacher.other["school"]
+    garden = teacher.post("/api/schools", json={"name": "Без наград"}).json()["school"]["id"]
+    teacher.post("/api/classes", json={"school_id": garden, "name": "Младшая"})
+    assert teacher.put(f"/api/schools/{garden}/rewards", json={"rewards": False}).status_code == 200
+
+    all_ = teacher.get("/api/stats?days=30").json()
+    assert all_["school_id"] is None
+    assert [s["id"] for s in all_["schools"]] == [1, other], "школа без наград не попадает"
+    one = teacher.get("/api/stats?school_id=1&days=30").json()
+    two = teacher.get(f"/api/stats?school_id={other}&days=30").json()
+    assert all_["totals"]["students"] == one["totals"]["students"] + two["totals"]["students"]
+    assert [c["name"] for c in all_["classes"]] == ["5-А", "5-Б", "6-А", "9-Я"], "классы — по школам"
+    assert next(c for c in all_["classes"] if c["name"] == "9-Я")["school"] == "Чужая школа"
+    assert next(s for s in all_["students"] if s["id"] == school_teacher.other["student"])["school_id"] == other
+
+    mine = school_teacher.get("/api/stats").json()
+    assert [s["id"] for s in mine["schools"]] == [1], "учителю — только его школы"
+    assert all(c["school_id"] == 1 for c in mine["classes"])
+    assert teacher.get("/api/stats?days=13").status_code == 400
+
+
+def test_all_schools_plans(teacher, school_teacher):
+    """/api/plans без school_id — планы всех видимых школ."""
+    other_class = school_teacher.other["class"]
+    body = {"date_from": "2026-11-01", "date_to": "2026-12-31", "lessons": 8, "note": ""}
+    assert teacher.post("/api/plans", json={**body, "class_ids": [1]}).status_code == 200
+    assert teacher.post("/api/plans", json={**body, "class_ids": [other_class]}).status_code == 200
+    plans = teacher.get("/api/plans").json()["plans"]
+    assert sorted(p["class_id"] for p in plans) == sorted([1, other_class])
+    assert [p["class_id"] for p in school_teacher.get("/api/plans").json()["plans"]] == [1], "чужая школа не видна"
+    assert school_teacher.get(f"/api/plans?school_id={school_teacher.other['school']}").status_code == 404

@@ -28,7 +28,9 @@ let cellPick = null;          // открытая ячейка: { school, weekda
 let bellsDraft = [];          // время уроков в окне «Время уроков»
 let bells2Draft = { on: false, name: "", bells: [] };   // второе время уроков в том же окне
 let scheduleWeek = 0;         // 0 — эта неделя, −1 — прошлая, 1 — следующая
-let scheduleView = "table";   // "table" — таблица уроков, "plan" — план занятий (plans.js), адрес #schedule/plan
+let scheduleView = "table";   // "table" — таблица уроков, "plan" — план занятий (plans.js), адрес #schedule/plan;
+                              // во «Всех школах»: "mine" — моя неделя, "teachers" — учителя (#schedule/teachers)
+let scheduleTeacher = null;   // «Учителя»: открытая неделя учителя (id) или null — все учителя
 let scheduleSplit = false;    // окно занятия в режиме «новое время с даты»
 
 /** День недели ISO-даты: 1 — понедельник … 7 — воскресенье. */
@@ -127,8 +129,9 @@ function visibleDays(days, entries) {
 
 /* ── Данные школы ─────────────────────────────────────────── */
 
-function schoolSchedule() {
-  const ids = new Set(sortedClasses(activeSchool).map((c) => c.id));
+/** Занятия школы (по умолчанию — выбранной; во «Всех школах» выбранной нет — пусто). */
+function schoolSchedule(schoolId = activeSchool) {
+  const ids = new Set(sortedClasses(schoolId).map((c) => c.id));
   return (state.schedule || []).filter((e) => ids.has(e.class_id))
     .sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
 }
@@ -193,7 +196,7 @@ function lessonLabel(school, lesson) {
 
 /** Занятия ячейки — классы урока в порядке списка классов. */
 function cellEntries(weekday, lesson, all = weekSchedule()) {
-  const order = new Map(sortedClasses(activeSchool).map((c, i) => [c.id, i]));
+  const order = new Map(scopeClasses().map((c, i) => [c.id, i]));
   return all.filter((e) => e.weekday === weekday && e.lesson === lesson)
     .sort((a, b) => (order.get(a.class_id) ?? 0) - (order.get(b.class_id) ?? 0));
 }
@@ -319,23 +322,60 @@ function todayLessons(entries) {
 
 /* ── Вкладка «Расписание» ─────────────────────────────────── */
 
-/** «Таблица · План занятий» вверху страницы «Расписание». */
+/** Виды страницы: в школе — «Таблица · План занятий»; во «Всех школах» таблицы школы нет —
+ *  «Моя неделя» (кто ведёт уроки), «Учителя» (администратор и руководство) и «План занятий».
+ *  «Моя неделя» — всегда по всем моим школам: в школе она тоже есть, если у меня есть уроки. */
+function scheduleViews() {
+  const mine = (state.schedule || []).some((e) => e.user_id === state.me?.id);
+  if (!allSchools()) return [["table", "Таблица"], ...(mine ? [["mine", "Моя неделя"]] : []), ["plan", "План занятий"]];
+  const views = [];
+  if (mine || (!isAdmin() && teachesHere(null))) views.push(["mine", "Моя неделя"]);
+  // Администратору первой — неделя учителей (его дело — смотреть за всеми), руководству-учителю — своя
+  if (isAdmin()) views.unshift(["teachers", "Учителя"]);
+  else if (managesHere(null)) views.push(["teachers", "Учителя"]);
+  views.push(["plan", "План занятий"]);
+  return views;
+}
+
+/** Открытый вид: выбранный, если он есть в этом режиме, иначе первый (во «Всех школах» «Таблица»
+ *  из адреса #schedule — это «Моя неделя» или «Учителя»). */
+function currentScheduleView() {
+  const views = scheduleViews().map(([key]) => key);
+  return views.includes(scheduleView) ? scheduleView : views[0];
+}
+
+/** Переключатель видов вверху страницы «Расписание». */
 function setScheduleView(view) {
-  if (view === scheduleView) return;
+  if (view === currentScheduleView()) return;
   scheduleView = view;
+  scheduleTeacher = null;
   closeMenus();
   if (view === "plan" && plansData) plansData.at = 0;    // расписание могли поменять — пересчитать
   renderSchedule();
   setRoute();
 }
 
+/** «Моя неделя» из кабинета. */
+function openMyWeek() {
+  scheduleView = "mine";
+  scheduleWeek = 0;
+  switchPage("schedule");
+}
+
 function renderSchedule() {
   const grid = $("weekGrid");
   if (!grid) return;
   const page = $("page-schedule");
-  page.dataset.view = scheduleView;
-  $("scheduleViews").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.view === scheduleView)));
-  if (scheduleView === "plan") {
+  const view = currentScheduleView();
+  page.dataset.view = view;
+  $("scheduleViews").innerHTML = scheduleViews().map(([key, name]) =>
+    `<button type="button" role="radio" data-view="${key}" aria-checked="${key === view}" onclick="setScheduleView('${key}')">${name}</button>`).join("");
+  if (view === "mine" || view === "teachers") {
+    closeCellPop();
+    renderWeekViews(view);
+    return;
+  }
+  if (view === "plan") {
     $("scheduleHint").textContent = "Сколько уроков должно пройти у класса за период, хватает ли расписания и успеваем ли.";
     closeCellPop();
     renderPlans();
@@ -471,6 +511,127 @@ function pickScheduleClass(id) {
 function pickScheduleTag(id) {
   scheduleTag = id;
   renderSchedule();
+}
+
+/* ── «Все школы»: одно расписание учителя ─────────────────── */
+
+/** Сколько колонок дней: Пн–Пт, суббота — если учатся в субботу или есть уроки; воскресенье — если есть уроки. */
+function weekDayCount(weeks, schools = scopeSchools()) {
+  const used = new Set(weeks.flatMap((week) => week.map((d) => d.weekday)));
+  if (used.has(7)) return 7;
+  return used.has(6) || schools.some((s) => (s.days || 5) >= 6) ? 6 : 5;
+}
+
+/** Урок в колонке дня: время, классы, школа и кабинет, метка; учителю школы урока — открыть журнал
+ *  (сегодня и раньше). withSchool — подписать школу (у кого школ несколько). */
+function weekLessonHtml(lesson, date, today, { withSchool = true, open = true } = {}) {
+  const school = schoolById(lesson.school_id);
+  const number = lesson.lesson ? lessonLabel(school, lesson.lesson) : "";
+  const meta = [withSchool ? lesson.school : "", number, lesson.room ? `каб. ${lesson.room}` : ""].filter(Boolean);
+  const inner = `<span class="sw-time">${escapeHtml(lesson.start)}–${escapeHtml(lesson.end)}</span>
+    <b class="sw-class">${escapeHtml(combinedName(lesson.classes))}</b>
+    ${meta.length ? `<span class="sw-meta">${escapeHtml(meta.join(" · "))}</span>` : ""}
+    ${lesson.tag ? tagChip(lesson.tag) : ""}`;
+  return open && date <= today && teachesHere(lesson.school_id)
+    ? `<button type="button" class="sw-lesson" onclick="openJournalAt('${date}', [${lesson.class_ids.join(",")}])"
+        title="Открыть журнал">${inner}</button>`
+    : `<div class="sw-lesson">${inner}</div>`;
+}
+
+/** Неделя колонками (staffWeek): дни слева направо, уроки по времени, сегодня выделено, внизу — сколько уроков. */
+function weekColumnsHtml(week, dates, today, { empty = "", withSchool = true, open = true, schools = scopeSchools() } = {}) {
+  const total = week.reduce((sum, d) => sum + d.lessons.length, 0);
+  if (!total) return `<p class="me-empty">${escapeHtml(empty || "На этой неделе уроков по расписанию нет.")}</p>`;
+  const byDay = new Map(week.map((d) => [d.weekday, d]));
+  const count = weekDayCount([week], schools);
+  const columns = Array.from({ length: count }, (_, i) => {
+    const date = dates[i];
+    const day = byDay.get(i + 1);
+    const [, m, d] = date.split("-");
+    return `<section class="sw-day ${date === today ? "today" : ""} ${day ? "" : "free"}" aria-label="${WEEKDAYS_FULL[i]}, ${d}.${m}">
+      <h3 class="sw-head"><b>${WEEKDAYS[i]}</b><span>${d}.${m}</span>${date === today ? `<small>сегодня</small>` : ""}</h3>
+      ${day ? day.lessons.map((l) => weekLessonHtml(l, date, today, { withSchool, open })).join("") : `<p class="sw-none">нет уроков</p>`}
+    </section>`;
+  }).join("");
+  return `<div class="sw-grid" style="--days: ${count}">${columns}</div>
+    <p class="sw-total">${total} ${plural(total, "урок", "урока", "уроков")} в неделю</p>`;
+}
+
+/** Учителя, у кого есть уроки в школах показа (по расписанию), — по имени. */
+function scheduleTeacherIds() {
+  const ids = new Set(scopeClasses().map((c) => c.id));
+  const users = new Set((state.schedule || []).filter((e) => e.user_id && ids.has(e.class_id)).map((e) => e.user_id));
+  return [...users].sort((a, b) => (staffName(a) || "").localeCompare(staffName(b) || "", "ru"));
+}
+
+function pickScheduleTeacher(id) {
+  scheduleTeacher = id;
+  renderSchedule();
+  window.scrollTo(0, 0);
+}
+
+/** «Моя неделя» и «Учителя» на странице «Расписание» («Все школы»). */
+function renderWeekViews(view) {
+  const dates = thisWeekDates(scheduleWeek);
+  const today = isoDate(new Date());
+  const range = weekRangeLabel(dates);
+  $("weekLabel").textContent = scheduleWeek === 0 ? `Эта неделя · ${range}` : range;
+  $("weekLabel").setAttribute("aria-current", String(scheduleWeek === 0));
+  const editable = isAdmin() || teachesHere(null) || managesHere(null);
+  const change = editable ? " Чтобы изменить расписание, выберите школу в шапке." : "";
+  const classes = scopeClasses();
+  if (view === "mine") {
+    // Моё расписание — по всем моим школам, даже если в шапке выбрана одна
+    const multi = multiSchool();
+    $("scheduleHint").textContent = multi ? `Ваши уроки во всех школах — одно расписание.${allSchools() ? change : ""}` : "Ваши уроки на неделе.";
+    $("myWeek").innerHTML = weekColumnsHtml(staffWeek(state.schedule, state.me?.id, dates[0], state.classes, state.schools),
+      dates, today, { empty: "На этой неделе у вас нет уроков по расписанию.", withSchool: multi, schools: state.schools });
+    return;
+  }
+  const host = $("teachersWeekHost");
+  if (scheduleTeacher && !scheduleTeacherIds().includes(scheduleTeacher)) scheduleTeacher = null;
+  if (scheduleTeacher) {
+    const user = staffById(scheduleTeacher);
+    const week = staffWeek(state.schedule, scheduleTeacher, dates[0], classes, state.schools);
+    $("scheduleHint").textContent = `Уроки учителя во всех школах — одно расписание.${change}`;
+    host.innerHTML = `<div class="tw-person">
+        <button class="btn btn-ghost btn-md j-back" onclick="pickScheduleTeacher(null)">${icon("arrow-left", "ic ic-sm")}<span>Все учителя</span></button>
+        ${staffAvatar(user || { name: staffName(scheduleTeacher) })}
+        <b class="tw-person-name">${escapeHtml(user?.name || staffName(scheduleTeacher) || "Сотрудник")}</b>
+        ${isAdmin() && typeof openStaffPage === "function" && staffUser(scheduleTeacher)
+          ? `<button class="btn btn-ghost btn-sm" onclick="openStaffPage(${scheduleTeacher})">${icon("users", "ic ic-sm")}Страница сотрудника</button>` : ""}
+      </div>
+      ${weekColumnsHtml(week, dates, today, { empty: "На этой неделе у учителя нет уроков по расписанию." })}`;
+    return;
+  }
+  $("scheduleHint").textContent = `Уроки учителей во всех школах: у каждого — одна строка на неделю. Нажмите на имя — его неделя колонками.${change}`;
+  const rows = teachersWeek(state.schedule, scheduleTeacherIds(), dates[0], classes, state.schools);
+  if (!rows.length) {
+    host.innerHTML = `<p class="me-empty">На этой неделе уроков по расписанию нет.</p>`;
+    return;
+  }
+  const count = weekDayCount(rows.map((r) => r.days));
+  const headDays = Array.from({ length: count }, (_, i) => {
+    const [, m, d] = dates[i].split("-");
+    return `<th scope="col" class="tw-d ${dates[i] === today ? "today" : ""}"><span>${WEEKDAYS[i]}</span><b>${d}.${m}</b></th>`;
+  }).join("");
+  const body = rows.map((row) => {
+    const user = staffById(row.user_id);
+    const name = user?.name || staffName(row.user_id) || "Сотрудник";
+    const byDay = new Map(row.days.map((d) => [d.weekday, d]));
+    const cells = Array.from({ length: count }, (_, i) => {
+      const day = byDay.get(i + 1);
+      return `<td class="${dates[i] === today ? "today" : ""}">${day ? day.lessons.map((l) => `
+        <span class="tw-l"><b>${escapeHtml(l.start)}</b> ${escapeHtml(combinedName(l.classes))}<small>${escapeHtml(l.school)}</small></span>`).join("") : ""}</td>`;
+    }).join("");
+    return `<tr><th scope="row" class="tw-name">
+        <button type="button" class="tw-who" onclick="pickScheduleTeacher(${row.user_id})" title="Неделя учителя колонками">
+          ${staffAvatar(user || { name }, "sm")}<span><b>${escapeHtml(name)}</b><small>${row.lessons} ${plural(row.lessons, "урок", "урока", "уроков")}</small></span>
+        </button></th>${cells}</tr>`;
+  }).join("");
+  host.innerHTML = `<div class="card tw-wrap"><table class="tw-table">
+      <thead><tr><th scope="col" class="tw-name">Учитель</th>${headDays}</tr></thead>
+      <tbody>${body}</tbody></table></div>`;
 }
 
 /* ── Названия меток (администратор) ───────────────────────── */

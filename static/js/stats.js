@@ -1,10 +1,12 @@
 /* Вкладка «Статистика»: итоги школы за период, звёзды по неделям, классы,
    рейтинг учеников (школа · параллель · класс), «давно без звёзд», учителя.
-   Видна всем ролям панели, каждому — по его школам. Подключается после teacher.js. */
+   Во «Всех школах» — все школы с наградами вместе: классы по школам, рейтинг
+   по всем · по школе · по классу. Видна всем ролям панели, каждому — по его школам.
+   Подключается после teacher.js. */
 
 let statsDays = 30;            // 7, 30, 90 или null — всё время
 let statsData = null;
-let statsScope = "school";     // рейтинг: school | parallel | class
+let statsScope = "school";     // рейтинг: school — все ученики показа | one — школа («Все школы») | parallel | class
 let statsScopeValue = null;    // номер параллели или id класса
 let statsRankBy = "earned";    // earned — за всё время, period — за выбранный период
 let statsLoading = 0;
@@ -19,17 +21,20 @@ async function loadStats() {
   if (!host) return;
   document.querySelectorAll("#statsPeriod button").forEach((b) =>
     b.setAttribute("aria-checked", String(b.dataset.days === String(statsDays ?? ""))));
-  if (!activeSchool) {
+  if (!activeSchool && !allSchools()) {
     host.innerHTML = `<div class="card empty">${icon("school", "ic ic-xl")}<b>Школ пока нет</b></div>`;
     return;
   }
   const ticket = ++statsLoading;
-  if (!statsData || statsData.school_id !== activeSchool) host.innerHTML = `<div class="card empty">Считаем…</div>`;
+  const key = activeSchool ?? "all";                // «Все школы» — без school_id
+  if (!statsData || statsData.key !== key) host.innerHTML = `<div class="card empty">Считаем…</div>`;
   try {
-    const query = `/api/stats?school_id=${activeSchool}${statsDays ? `&days=${statsDays}` : ""}`;
-    const data = await api(query);
+    const params = [activeSchool ? `school_id=${activeSchool}` : "", statsDays ? `days=${statsDays}` : ""].filter(Boolean).join("&");
+    const data = await api(`/api/stats${params ? `?${params}` : ""}`);
     if (ticket !== statsLoading) return;            // пока считали, выбрали другой период или школу
-    statsData = data;
+    // «Параллель» — только у одной школы, «Школа» — только у «Всех школ»
+    if ((!data.school_id && statsScope === "parallel") || (data.school_id && statsScope === "one")) { statsScope = "school"; statsScopeValue = null; }
+    statsData = { ...data, key };
     renderStats();
   } catch (error) {
     host.innerHTML = `<div class="card empty">${escapeHtml(error.message)}</div>`;
@@ -40,11 +45,17 @@ function periodWord() {
   return statsDays ? `за ${statsDays} ${plural(statsDays, "день", "дня", "дней")}` : "за всё время";
 }
 
+/** Во «Всех школах» — несколько школ в одном счёте. */
+function statsMulti(d = statsData) { return !d.school_id; }
+function statsSchoolName(d, id) { return (d.schools || []).find((s) => s.id === id)?.name || schoolById(id)?.name || ""; }
+
 function renderStats() {
   const d = statsData;
   const t = d.totals;
   const school = schoolById(d.school_id);
-  $("statsSub").textContent = `${school?.name || ""} · ${periodWord()}`;
+  const count = (d.schools || []).length;
+  $("statsSub").textContent = statsMulti(d)
+    ? `Все школы · ${count} ${plural(count, "школа", "школы", "школ")} · ${periodWord()}` : `${school?.name || ""} · ${periodWord()}`;
   const share = t.students ? Math.round((t.active / t.students) * 100) : 0;
 
   $("statsHost").innerHTML = `
@@ -66,12 +77,12 @@ function renderStats() {
 
     <div class="stat-cols">
       <section class="card stat-card">
-        <h2 class="eyebrow">Классы</h2>
-        ${classTable(d.classes)}
+        <h2 class="eyebrow">${statsMulti(d) ? "Классы по школам" : "Классы"}</h2>
+        ${classTable(d.classes, statsMulti(d))}
       </section>
       <section class="card stat-card">
         <h2 class="eyebrow">Давно без звёзд</h2>
-        ${idleList(d.students)}
+        ${idleList(d.students, d)}
       </section>
     </div>
 
@@ -79,7 +90,8 @@ function renderStats() {
       <div class="stat-head">
         <h2 class="eyebrow">Рейтинг учеников</h2>
         <div class="seg" role="radiogroup" aria-label="Уровень">
-          ${[["school", "Школа"], ["parallel", "Параллель"], ["class", "Класс"]].map(([k, n]) =>
+          ${(statsMulti(d) ? [["school", "Все школы"], ["one", "Школа"], ["class", "Класс"]]
+            : [["school", "Школа"], ["parallel", "Параллель"], ["class", "Класс"]]).map(([k, n]) =>
             `<button role="radio" aria-checked="${statsScope === k}" onclick="setStatsScope('${k}')">${n}</button>`).join("")}
         </div>
         ${scopeSelect(d)}
@@ -102,12 +114,18 @@ function renderStats() {
     </section>` : ""}`;
 }
 
-function classTable(classes) {
+function classTable(classes, multi = false) {
   if (!classes.length) return `<p class="muted">Классов пока нет.</p>`;
   let lastParallel;
+  let lastSchool;
   const rows = classes.map((c) => {
-    const head = c.parallel !== lastParallel
-      ? `<div class="st-group">${c.parallel ? `${c.parallel} параллель` : "Без параллели"}</div>` : "";
+    // Во «Всех школах» — сначала школа, внутри — параллели
+    const schoolHead = multi && c.school_id !== lastSchool
+      ? `<div class="st-group st-school">${escapeHtml(c.school || "")}</div>` : "";
+    if (schoolHead) lastParallel = undefined;
+    lastSchool = c.school_id;
+    const head = schoolHead + (c.parallel !== lastParallel
+      ? `<div class="st-group">${c.parallel ? `${c.parallel} параллель` : "Без параллели"}</div>` : "");
     lastParallel = c.parallel;
     const lessons = String(c.lessons);
     const plan = c.planned ? `<small title="Проведено по расписанию">${c.held} из ${c.planned}</small>` : `<small>—</small>`;
@@ -124,18 +142,35 @@ function classTable(classes) {
       <span class="r" title="Доля уроков, на которых ученики были (опоздавшие — были)">Посещ.</span></div>${rows}</div>`;
 }
 
-function idleList(students) {
+/** «5-А» или во «Всех школах» — «5-А · Школа Бек». */
+function statsClassLabel(s, d = statsData) {
+  return statsMulti(d) && s.school_id ? `${s.class_name} · ${statsSchoolName(d, s.school_id)}` : s.class_name;
+}
+
+function idleList(students, d = statsData) {
   const idle = students.filter((s) => s.idle).sort((a, b) => b.idle_lessons - a.idle_lessons);
   if (!idle.length) return `<p class="muted">Все ученики получали звёзды на последних уроках.</p>`;
   return `<p class="muted st-note">${IDLE_LESSONS} и больше уроков подряд без звёзд. Повод поговорить с учеником — ребёнку эта метка не показывается.</p>
     <div class="st-table">${idle.slice(0, 12).map((s) => `<div class="st-row">
       <button class="link" onclick="openActivity(${s.id})">${escapeHtml(s.name)}</button>
-      <span class="muted">${escapeHtml(s.class_name)}</span>
+      <span class="muted">${escapeHtml(statsClassLabel(s, d))}</span>
       <span class="r">${s.idle_lessons} ${plural(s.idle_lessons, "урок", "урока", "уроков")}</span></div>`).join("")}
     </div>${idle.length > 12 ? `<p class="muted st-note">и ещё ${idle.length - 12}</p>` : ""}`;
 }
 
 function scopeSelect(d) {
+  if (statsScope === "one") {
+    const schools = d.schools || [];
+    if (!schools.some((s) => s.id === statsScopeValue)) statsScopeValue = schools[0]?.id ?? null;
+    return `<select aria-label="Школа" onchange="setStatsScopeValue(this.value)">${schools.map((s) =>
+      `<option value="${s.id}" ${s.id === statsScopeValue ? "selected" : ""}>${escapeHtml(s.name)}</option>`).join("")}</select>`;
+  }
+  if (statsScope === "class" && statsMulti(d)) {
+    if (!d.classes.some((c) => c.id === statsScopeValue)) statsScopeValue = d.classes[0]?.id ?? null;
+    return `<select aria-label="Класс" onchange="setStatsScopeValue(this.value)">${(d.schools || []).map((s) =>
+      `<optgroup label="${escapeHtml(s.name)}">${d.classes.filter((c) => c.school_id === s.id).map((c) =>
+        `<option value="${c.id}" ${c.id === statsScopeValue ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+  }
   if (statsScope === "parallel") {
     const grades = [...new Set(d.classes.map((c) => c.parallel).filter(Boolean))].sort((a, b) => a - b);
     if (!grades.includes(statsScopeValue)) statsScopeValue = grades[0] ?? null;
@@ -152,6 +187,7 @@ function scopeSelect(d) {
 
 function rankingTable(d) {
   let list = d.students.filter((s) => !s.hidden);
+  if (statsScope === "one") list = list.filter((s) => s.school_id === statsScopeValue);
   if (statsScope === "parallel") list = list.filter((s) => s.parallel === statsScopeValue);
   if (statsScope === "class") list = list.filter((s) => s.class_id === statsScopeValue);
   const key = statsRankBy === "period" ? "period" : "earned";
@@ -163,7 +199,7 @@ function rankingTable(d) {
       <span class="num st-place">${i + 1}</span>
       <img src="${escapeHtml(avatarUrl(s))}" alt="" loading="lazy">
       <button class="link" onclick="openActivity(${s.id})">${escapeHtml(s.name)}</button>
-      <span class="muted">${escapeHtml(s.class_name)}</span>
+      <span class="muted">${escapeHtml(statsClassLabel(s, d))}</span>
       <span class="meter" aria-hidden="true"><i style="width:${Math.round((s[key] / max) * 100)}%"></i></span>
       <span class="r num">${fmt(s[key])} ★</span>
     </div>`).join("")}</div>

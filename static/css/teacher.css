@@ -2487,8 +2487,11 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 
 /* ── «План занятий» — вид «Расписания» (plans.js) ── */
 
-#page-schedule[data-view="plan"] .sched-table-only { display: none !important; }
+#page-schedule:not([data-view="table"]) .sched-table-only { display: none !important; }
 #page-schedule:not([data-view="plan"]) .sched-plan-only { display: none !important; }
+#page-schedule[data-view="plan"] .sched-weeks { display: none !important; }
+#page-schedule:not([data-view="mine"]) .sched-mine-only { display: none !important; }
+#page-schedule:not([data-view="teachers"]) .sched-teachers-only { display: none !important; }
 .sched-views > button { white-space: nowrap; }
 .plan-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 18px; }
 .plan-filters select { max-width: 200px; }
@@ -2644,4 +2647,98 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
   .chat-compose .btn span { display: none; }
   .chat-compose .btn { width: 44px; padding: 0; justify-content: center; }
   .chat-hint { display: none; }
+}
+
+/* ── «Все школы»: школа не выбрана — разделы по всем школам (teacher.js, schedule.js) ── */
+
+/* Подзаголовок школы в общем виде (журнал, карточки, план занятий) */
+.school-block + .school-block { margin-top: 22px; }
+.school-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+  margin: 0 0 10px; }
+.school-group h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; min-width: 0; }
+.school-group h3 span { font: var(--dw) 18px/24px var(--font-display); overflow-wrap: anywhere; }
+.school-group h3 small { font-size: 13px; line-height: 18px; color: var(--muted); }
+
+/* Раздел работает с одной школой — плитки выбора */
+.school-pick { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; }
+.school-pick-hint { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 15px; line-height: 22px; }
+.school-pick-hint .ic { flex: none; margin-top: 3px; color: var(--accent-text); }
+.school-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.school-pick-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 12px 14px;
+  border: var(--bw) solid var(--line); border-radius: var(--r12); background: var(--surface); color: var(--text);
+  text-align: left; cursor: pointer; }
+.school-pick-btn b { font-weight: 700; overflow-wrap: anywhere; }
+.school-pick-btn small { font-size: 13px; color: var(--muted); }
+.school-pick-btn:hover { border-color: var(--accent-text); background: color-mix(in srgb, var(--accent-soft) 40%, var(--surface)); }
+.school-pick-btn:focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
+
+/* «Уроки»: класс списком по школам */
+.lesson-class-pick { max-width: 240px; }
+
+/* «Статистика»: школа над параллелями */
+.st-group.st-school { padding-top: 14px; font: var(--dw) 15px/20px var(--font-display); color: var(--text); }
+
+/* Неделя колонками: «Моя неделя», неделя учителя, кабинет */
+.sw-grid { display: grid; grid-template-columns: repeat(var(--days, 6), minmax(0, 1fr)); gap: 10px; }
+.sw-day { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border: var(--bw) solid var(--line);
+  border-radius: var(--r14); background: var(--surface); }
+.sw-day.today { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface)); }
+.sw-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 2px; font-size: 13px; line-height: 18px;
+  color: var(--muted); }
+.sw-head b { font: var(--dw) 16px/20px var(--font-display); color: var(--text); }
+.sw-head span { font-variant-numeric: tabular-nums; }
+.sw-head small { margin-left: auto; font-weight: 600; color: var(--accent-text); }
+.sw-lesson { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px;
+  border: var(--bw) solid var(--line-soft); border-radius: var(--r10); background: var(--surface-2); color: var(--text);
+  font: inherit; text-align: left; }
+button.sw-lesson { cursor: pointer; }
+button.sw-lesson:hover { border-color: var(--accent-text); }
+button.sw-lesson:focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
+.sw-time { font: var(--nw) 13px/18px var(--font-num); font-variant-numeric: tabular-nums; color: var(--muted); }
+.sw-class { font-weight: 700; font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
+.sw-meta { font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.sw-lesson .tag-chip { margin-top: 2px; }
+.sw-none { margin: 0 2px; font-size: 13px; color: var(--muted); }
+.sw-total { margin: 10px 2px 0; font-size: 14px; color: var(--muted); }
+
+/* «Учителя»: строка на учителя, колонки — дни; имя закреплено слева, прокрутка вбок внутри блока */
+.tw-wrap { padding: 0; overflow-x: auto; max-width: 100%; }
+.tw-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 18px; }
+.tw-table th, .tw-table td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; text-align: left; }
+.tw-table tbody tr:last-child > * { border-bottom: 0; }
+.tw-table thead th { background: var(--surface-3); border-bottom: 1px solid var(--line); color: var(--muted);
+  font: 600 11px/14px var(--font-ui); letter-spacing: .06em; text-transform: uppercase; }
+.tw-table th.tw-d { min-width: 132px; }
+.tw-table th.tw-d span, .tw-table th.tw-d b { display: block; }
+.tw-table th.tw-d b { font: var(--nw) 13px/16px var(--font-num); letter-spacing: 0; text-transform: none; color: var(--text); }
+.tw-table th.today b { color: var(--accent-text); }
+.tw-table td.today { background: color-mix(in srgb, var(--accent-soft) 30%, transparent); }
+.tw-table .tw-name { position: sticky; left: 0; z-index: 1; min-width: 200px; max-width: 220px; background: var(--surface);
+  border-right: 1px solid var(--line); }
+.tw-table thead .tw-name { background: var(--surface-3); }
+.tw-who { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; }
+.tw-who span { display: flex; flex-direction: column; min-width: 0; }
+.tw-who b { font-size: 14px; line-height: 18px; overflow-wrap: anywhere; }
+.tw-who small { font-size: 12px; color: var(--muted); }
+.tw-who:hover b { color: var(--accent-text); }
+.tw-who:focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
+.tw-l { display: block; padding: 2px 0; overflow-wrap: anywhere; }
+.tw-l b { font: var(--nw) 13px/18px var(--font-num); font-variant-numeric: tabular-nums; }
+.tw-l small { display: block; font-size: 12px; line-height: 16px; color: var(--muted); }
+.tw-l + .tw-l { margin-top: 4px; }
+.tw-person { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.tw-person-name { font: var(--dw) 20px/26px var(--font-display); }
+
+@media (max-width: 1100px) {
+  .sw-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  /* Дни друг под другом; день без уроков — одной строкой */
+  .sw-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sw-day.free { flex-direction: row; align-items: baseline; gap: 10px; padding: 8px 10px; }
+  .sw-lesson, .school-pick-btn { min-height: 44px; }
+  .tw-table .tw-name { min-width: 150px; max-width: 160px; }
+  .tw-table th.tw-d { min-width: 120px; }
+  .lesson-class-pick { max-width: none; width: 100%; height: 44px; }
 }

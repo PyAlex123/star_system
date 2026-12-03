@@ -183,8 +183,8 @@ function renderSchoolCard(school) {
   }
 }
 
-/** Открыть карточку школы. Школа становится выбранной: окна «Оформление», «Время уроков»
- *  и «Место на карте» работают с выбранной школой. */
+/** Открыть карточку школы. Школа на время становится выбранной: окна «Оформление», «Время
+ *  уроков» и «Место на карте» работают с выбранной школой; «← Все школы» возвращает прежний выбор. */
 function openSchoolCard(id) {
   const go = () => {
     schoolView = id;
@@ -193,7 +193,7 @@ function openSchoolCard(id) {
     loadCheckinRules();
   };
   if (id === activeSchool) return go();
-  leaveDraftGuard(() => { useSchool(id); go(); });
+  leaveDraftGuard(() => { visitSchool(id); go(); });
 }
 
 /** Галочки «Система наград» в карточке школы. Ошибка — галочка возвращается как была. */
@@ -215,6 +215,7 @@ async function setSchoolRewards(id, change, input) {
 
 function closeSchoolCard() {
   schoolView = null;
+  if (leaveVisit({ render: false })) renderAll();
   renderSchoolsPage();
   setRoute();
   window.scrollTo(0, 0);

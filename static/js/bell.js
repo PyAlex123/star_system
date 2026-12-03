@@ -31,6 +31,23 @@ function bellMoment(slots, sec) {
   return { kind: "after", i: slots.length - 1, left: 0, total: null };
 }
 
+/** Школа звонка, когда школа не выбрана («Все школы»): где у меня урок сейчас, иначе следующий
+ *  сегодня, иначе последний сегодня. null — своих уроков сегодня нет (звонка нет).
+ *  schedule — занятия, classes — классы (id → school_id), now — Date. */
+function bellSchoolAt(schedule, classes, userId, now) {
+  const day = isoDate(now);
+  const weekday = isoWeekday(day);
+  const schoolOf = new Map((classes || []).map((c) => [c.id, c.school_id]));
+  const mine = (schedule || []).filter((e) => e.user_id === userId && e.weekday === weekday
+    && schoolOf.has(e.class_id) && entryShownOn(e, day))
+    .sort((a, b) => clockMinutes(a.start) - clockMinutes(b.start));
+  if (!mine.length) return null;
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const pick = mine.find((e) => clockMinutes(e.start) <= minutes && minutes < clockMinutes(e.end))
+    || mine.find((e) => clockMinutes(e.start) > minutes) || mine[mine.length - 1];
+  return schoolOf.get(pick.class_id);
+}
+
 /** Сколько осталось: меньше часа — «12:34», больше — «1 ч 05 мин». */
 function leftText(sec) {
   const s = Math.max(0, Math.ceil(sec));
@@ -202,6 +219,12 @@ function bellView(school, now = new Date()) {
   return view;
 }
 
+/** Школа звонка: выбранная; во «Всех школах» — школа своего урока сегодня (bellSchoolAt). */
+function bellSchool(now = new Date()) {
+  if (!allSchools()) return schoolById(activeSchool);
+  return schoolById(bellSchoolAt(state.schedule, scopeClasses(), state.me?.id, now));
+}
+
 /** Нарисовать звонок в host. school — null, если звонок здесь не нужен (журнал на другую дату). */
 function renderBell(host, school) {
   if (!host) return;
@@ -235,7 +258,7 @@ function tickBells() {
     if ((view ? view.key : "") !== host.dataset.key) {
       if (host.id === "journalBell" && journalView === "home") renderJournalHome();
       else if (host.id === "homeBell") renderHome();
-      else renderBell(host, school);
+      else renderBell(host, host.id === "meBell" ? bellSchool() : school);
       continue;
     }
     if (!view || !view.cap) continue;

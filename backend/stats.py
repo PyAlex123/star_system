@@ -384,12 +384,19 @@ def plans_overlap(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
 
 # ── Статистика школы ──────────────────────────────────────────────────────────
 
-def school_stats(database: Dict[str, Any], school_id: int, days: Optional[int]) -> Dict[str, Any]:
+def school_stats(database: Dict[str, Any], school_id: Optional[int], days: Optional[int],
+                 school_ids: Optional[Iterable[int]] = None) -> Dict[str, Any]:
+    """Статистика школы — или нескольких школ вместе (school_ids, «Все школы» в панели:
+    school_id тогда None). Счёт тот же, меняется только, какие классы берутся."""
     now = today()
     start = now - timedelta(days=days - 1) if days else None
-    classes = sorted(db.school_classes(database, school_id),
-                     key=lambda c: (parallel_of(c["name"]) or 99, c["name"]))
+    wanted = [school_id] if school_ids is None else list(school_ids)
+    order = {sid: i for i, sid in enumerate(wanted)}
+    school_names = {s["id"]: s.get("name", "") for s in database.get("schools", [])}
+    classes = sorted((c for c in database["classes"] if c["school_id"] in order),
+                     key=lambda c: (order[c["school_id"]], parallel_of(c["name"]) or 99, c["name"]))
     class_ids = {c["id"] for c in classes}
+    class_school = {c["id"]: c["school_id"] for c in classes}
     students = [s for s in database["students"] if s.get("class_id") in class_ids]
 
     def in_period(value: Any) -> bool:
@@ -447,6 +454,7 @@ def school_stats(database: Dict[str, Any], school_id: int, days: Optional[int]) 
         present += total - visits["missed"]
         class_rows.append({
             "id": c["id"], "name": c["name"], "parallel": parallel_of(c["name"]),
+            "school_id": c["school_id"], "school": school_names.get(c["school_id"], ""),
             "students": len(kids), "active": per_class[c["id"]]["active"], "stars": stars,
             "avg": round(stars / len(kids), 1) if kids else 0,
             "lessons": lessons_per_class.get(c["id"], 0),
@@ -462,6 +470,7 @@ def school_stats(database: Dict[str, Any], school_id: int, days: Optional[int]) 
         period = sum(int(h["delta"]) for h in s.get("history", []) if is_earning(h) and in_period(h.get("date")))
         student_rows.append({
             "id": s["id"], "name": s["name"], "class_id": s["class_id"],
+            "school_id": class_school.get(s["class_id"]),
             "class_name": class_names.get(s["class_id"], ""), "parallel": parallel_of(class_names.get(s["class_id"], "")),
             "earned": earned(s), "period": period, "balance": s.get("total_stars", 0),
             "hidden": bool(s.get("rating_hidden")), "idle": act["idle"], "idle_lessons": act["idle_lessons"],
@@ -488,6 +497,7 @@ def school_stats(database: Dict[str, Any], school_id: int, days: Optional[int]) 
 
     return {
         "school_id": school_id,
+        "schools": [{"id": sid, "name": school_names.get(sid, "")} for sid in wanted],
         "days": days,
         "from": start.isoformat() if start else None,
         "to": now.isoformat(),

@@ -455,7 +455,6 @@ function openDeskJournal() {
   const cls = task && deskJournalTarget(task);
   if (!cls) return;
   closeModal("modalDeskView");
-  if (activeSchool !== cls.school_id) useSchool(cls.school_id);
   openJournalAt(localToday(), [cls.id]);
   if (task.student_id && studentById(task.student_id)) openPanel(task.student_id);
 }

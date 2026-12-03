@@ -19,8 +19,9 @@ function staffThisMonth() { return isoDate(new Date()).slice(0, 7); }
 /* ── Чистые помощники (проверяются в tests/test_frontend.py) ── */
 
 /** Расписание недели сотрудника: занятия, которые стоят в таблице на этой неделе (как entryShownOn),
- *  по дням; объединённые классы (одно время, одна школа) — одной строкой.
- *  [{weekday, date, lessons: [{start, end, school, classes, room, tag}]}] — только дни с уроками. */
+ *  по дням; объединённые классы (одно время, одна школа) — одной строкой. Неделя — та, где today.
+ *  [{weekday, date, lessons: [{start, end, school, school_id, lesson, classes, class_ids, room, tag}]}] —
+ *  только дни с уроками. Кабинет — свой у занятия, иначе кабинет класса (как lessonRoom). */
 function staffWeek(schedule, userId, today, classes, schools) {
   const classOf = new Map((classes || []).map((c) => [c.id, c]));
   const schoolName = new Map((schools || []).map((s) => [s.id, s.name]));
@@ -37,16 +38,30 @@ function staffWeek(schedule, userId, today, classes, schools) {
       const key = `${entry.start}|${entry.end}|${cls.school_id}`;
       if (!groups.has(key)) {
         groups.set(key, { start: entry.start, end: entry.end, school: schoolName.get(cls.school_id) || "",
-                          classes: [], room: entry.room || "", tag: entry.tag || null });
+                          school_id: cls.school_id, lesson: entry.lesson || null,
+                          classes: [], class_ids: [], room: entry.room || "", tag: entry.tag || null });
       }
       const group = groups.get(key);
-      if (!group.classes.includes(cls.name)) group.classes.push(cls.name);
+      if (!group.class_ids.includes(cls.id)) { group.classes.push(cls.name); group.class_ids.push(cls.id); }
       if (!group.room && entry.room) group.room = entry.room;
+      if (!group.lesson && entry.lesson) group.lesson = entry.lesson;
     }
     const lessons = [...groups.values()].sort((a, b) => a.start.localeCompare(b.start));
+    for (const lesson of lessons) {
+      if (!lesson.room) lesson.room = lesson.class_ids.map((id) => classOf.get(id)?.room).find(Boolean) || "";
+    }
     if (lessons.length) days.push({ weekday, date, lessons });
   }
   return days;
+}
+
+/** Неделя учителей («Расписание» → «Учителя»): по каждому из userIds — его staffWeek; учителя
+ *  без уроков на этой неделе не попадают. [{user_id, days, lessons — сколько уроков}] */
+function teachersWeek(schedule, userIds, today, classes, schools) {
+  return (userIds || []).map((id) => {
+    const days = staffWeek(schedule, id, today, classes, schools);
+    return { user_id: id, days, lessons: days.reduce((sum, d) => sum + d.lessons.length, 0) };
+  }).filter((row) => row.lessons);
 }
 
 /* ── Открыть и закрыть ────────────────────────────────────── */

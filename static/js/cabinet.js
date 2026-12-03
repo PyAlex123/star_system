@@ -1,5 +1,5 @@
 /* «Мой кабинет» (#me) — страница сотрудника: фото, школы и должности, отметки через бота,
-   уроки сегодня и за месяц со статусом отметки, часы, опоздания и журнал за месяц.
+   моя неделя (одно расписание по всем школам), уроки сегодня и за месяц со статусом отметки, часы, опоздания и журнал за месяц.
    Денег (ставки и сумм) здесь нет — их видит только администратор в «Отметках».
    Подключается после teacher.js и checkin-page.js (ckHours, ckStateLabel, shiftMonth, monthLabel). */
 
@@ -40,11 +40,23 @@ async function loadCabinet() {
 function renderCabinet() {
   if (!state.me || !$("page-me")) return;
   renderCabinetHead();
-  renderBell($("meBell"), schoolById(activeSchool));      // звонок — static/js/bell.js
+  renderBell($("meBell"), bellSchool());                  // звонок — static/js/bell.js
   renderCabinetSchools();
   renderCabinetBot();
+  renderCabinetWeek();
   renderCabinetToday();
   renderCabinetMonth();
+}
+
+/** «Моя неделя»: одно расписание по всем моим школам — эта неделя колонками (schedule.js). */
+function renderCabinetWeek() {
+  const mine = (state.schedule || []).some((e) => e.user_id === state.me?.id);
+  $("meWeekBlock").hidden = !mine;
+  if (!mine) return;
+  const dates = thisWeekDates(0);
+  const week = staffWeek(state.schedule, state.me.id, dates[0], state.classes, state.schools);
+  $("meWeek").innerHTML = weekColumnsHtml(week, dates, isoDate(new Date()),
+    { empty: "На этой неделе у вас нет уроков по расписанию.", withSchool: multiSchool(), schools: state.schools });
 }
 
 function renderCabinetHead() {
