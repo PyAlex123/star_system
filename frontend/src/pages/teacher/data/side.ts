@@ -19,9 +19,11 @@ interface SideData {
   /** school — id школы или "all" («Все школы»: /api/plans без school_id). */
   plans: { school: number | "all"; plans: Plan[]; today: string; at: number } | null;
   checkin: { month: string; at: number; data?: CabinetData; error?: boolean } | null;
+  /** План не загрузился: «Расписание» → «План занятий» показывает ошибку вместо «Загружаем…». */
+  plansError?: { school: number | "all"; message: string } | null;
 }
 
-export const useSide = create<SideData>(() => ({ deskHome: null, plans: null, checkin: null }));
+export const useSide = create<SideData>(() => ({ deskHome: null, plans: null, checkin: null, plansError: null }));
 
 let deskHomeAt = 0;
 let plansLoading: number | "all" | null = null;
@@ -54,8 +56,10 @@ export async function loadPlans(school: number | "all" | null, force = false) {
   plansLoading = school;
   try {
     const data = await api<{ plans: Plan[]; today: string }>(school === "all" ? "/api/plans" : `/api/plans?school_id=${school}`);
-    useSide.setState({ plans: { school, plans: data.plans, today: data.today, at: Date.now() } });
-  } catch { /* подождёт */ } finally {
+    useSide.setState({ plans: { school, plans: data.plans, today: data.today, at: Date.now() }, plansError: null });
+  } catch (error) {
+    useSide.setState({ plansError: { school, message: (error as Error).message } });
+  } finally {
     plansLoading = null;
   }
 }

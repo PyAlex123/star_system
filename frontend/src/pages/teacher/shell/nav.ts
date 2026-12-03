@@ -189,9 +189,16 @@ export function openSchoolCard(id: number) {
   void leaveGuard(() => { visitSchool(id); open(); });
 }
 
+const argProviders: Record<string, () => string> = {};
+/** Хвост адреса раздел считает сам (у «Расписания» — открытый вид: во «Всех школах» #schedule — это «Учителя»). */
+export function provideArg(page: string, fn: () => string): () => void {
+  argProviders[page] = fn;
+  return () => { if (argProviders[page] === fn) delete argProviders[page]; };
+}
+
 export function currentHash(): string {
   const { page, args } = get();
-  return routeHash(page, args[page] || "");
+  return routeHash(page, argProviders[page] ? argProviders[page]() : args[page] || "");
 }
 
 export function setRoute(replace = false) {
@@ -274,6 +281,13 @@ function rememberedScope(state: PanelState): number | null {
 
 let scopeReady = false;      // выбор по умолчанию сделан (первая загрузка)
 
+const resolvedListeners = new Set<(state: PanelState) => void>();
+/** Новый снимок разобран, школа выбрана (renderAll у старой панели: разделы, которые рисуются при каждом снимке). */
+export function onResolved(fn: (state: PanelState) => void): () => void {
+  resolvedListeners.add(fn);
+  return () => { resolvedListeners.delete(fn); };
+}
+
 /** После загрузки снимка (loadState): первая — запомненный во вкладке выбор или «Все школы»; выбранная школа
  *  пропала — «Все школы»; школа одна — она и выбрана. */
 export function resolveSchool(state: PanelState) {
@@ -283,6 +297,7 @@ export function resolveSchool(state: PanelState) {
   if (visitFrom !== undefined && visitFrom !== null && !schoolOf(state, visitFrom)) visitFrom = null;
   if (state.schools.length <= 1) { school = state.schools[0]?.id ?? null; visitFrom = undefined; }
   if (school !== get().school || visitFrom !== get().visitFrom) set({ school, visitFrom });
+  resolvedListeners.forEach((fn) => fn(state));
 }
 
 /** Права могли смениться (вход, школа): с недоступного раздела — на стартовый. */
@@ -341,5 +356,7 @@ export function resetNav() {
   menuLayers.clear();
   escapeLayers.length = 0;
   routeListeners.clear();
+  resolvedListeners.clear();
+  for (const key of Object.keys(argProviders)) delete argProviders[key];
   for (const key of Object.keys(reselect)) delete reselect[key];
 }
