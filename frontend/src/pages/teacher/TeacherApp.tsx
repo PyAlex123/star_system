@@ -17,6 +17,8 @@ import { HomePage } from "./home/HomePage";
 import { LessonsPage } from "./lessons/LessonsPage";
 import { PrizesPage } from "./prizes/PrizesPage";
 import { StatsPage } from "./stats/StatsPage";
+import { SchedulePage } from "./schedule/SchedulePage";
+import { wireSchedule } from "./schedule/wiring";
 import {
   chatTickSlow, pollOrders, refreshChatBadge, refreshCheckinBadge, refreshDeskBadge,
 } from "./shell/badges";
@@ -36,10 +38,12 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   lessons: LessonsPage,
   cards: CardsPage,
   stats: StatsPage,
+  schedule: SchedulePage,
   me: MePage,
 };
 
 wireJournal();
+wireSchedule();
 const NARROW = new Set(["lessons", "users"]);
 
 function Pages() {

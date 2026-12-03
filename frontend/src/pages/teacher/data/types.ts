@@ -123,3 +123,15 @@ export interface PanelState {
   users?: Staff[];
   staff?: Staff[];
 }
+
+/* ── «Расписание» (этап 7): кто и когда менял занятие, журнал правок расписания (state.schedule_log) ── */
+
+export interface ScheduleEntry {
+  updated_by_name?: string | null;
+  updated_by_role?: string | null;
+  updated_at?: string | null;
+}
+
+export interface ScheduleLogRow { at: string; school_id: number; user_name: string; role?: string | null; text: string }
+
+export interface PanelState { schedule_log?: ScheduleLogRow[] }
