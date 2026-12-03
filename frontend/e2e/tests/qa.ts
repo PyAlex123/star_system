@@ -11,7 +11,7 @@ export const TARGET: "old" | "new" = process.env.PW_TARGET === "old" ? "old" : "
 /** Адрес панели учителя. Пока перенос идёт, новая панель живёт на /teacher-next, и на новой стороне туда ведут только
  *  перенесённые разделы; остальные сравниваются на /teacher (их сцены не ломаются). После переключения — /teacher. */
 export const PANEL_NEW = "/teacher-next";
-export const PORTED = new Set(["me", "journal", "home", "lessons", "prizes", "cards", "stats"]);
+export const PORTED = new Set(["me", "journal", "home", "lessons", "prizes", "cards", "stats", "monitor"]);
 
 /** Адрес панели для раздела: на новой стороне перенесённые — /teacher-next. */
 export function panelFor(section: string): string {
