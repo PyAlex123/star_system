@@ -123,3 +123,21 @@ export interface PanelState {
   users?: Staff[];
   staff?: Staff[];
 }
+
+/* ── «Отметки» (этап 9): точка школы и поля сотрудника для отметок (их видит администратор) ── */
+
+export interface School {
+  address?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  radius_m?: number | null;
+}
+
+export interface Staff {
+  checkin_tracked?: boolean;
+  hourly_rate?: number | null;
+  tg_id?: number | null;
+  tg_username?: string | null;
+  tg_blocked_at?: string | null;
+  bot_code?: string | null;
+}

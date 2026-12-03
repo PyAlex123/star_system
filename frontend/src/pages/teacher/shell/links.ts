@@ -11,4 +11,6 @@ export const links = {
   openPlans() { setArg("schedule", "plan"); switchPage("schedule"); },
   /** «Мониторинг» → итоги опроса. */
   openMonResults(id: number) { void id; switchPage("monitor"); },
+  /** Страница сотрудника (этап 8) — пока раздел «Сотрудники». */
+  openStaffPage(id: number) { void id; switchPage("users"); },
 };

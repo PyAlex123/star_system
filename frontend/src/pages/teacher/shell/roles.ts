@@ -8,7 +8,7 @@ import { sortedClasses } from "../lib/time";
 export const POSTS: Record<string, string> = {
   director: "Директор", head_primary: "Завуч начальной школы", head_secondary: "Завуч средней школы", teacher: "Учитель",
 };
-const POSTS_SHORT: Record<string, string> = {
+export const POSTS_SHORT: Record<string, string> = {
   director: "директор", head_primary: "завуч нач.", head_secondary: "завуч сред.", teacher: "учитель",
 };
 export const ADMIN_POSTS = ["director", "head_primary", "head_secondary"];
