@@ -36,6 +36,8 @@ function server(status: Record<string, number> = {}) {
     const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
     calls.push({ path: url, method: init.method || "GET", body });
     if (status[path]) return Promise.resolve(new Response(JSON.stringify({ detail: "Неверный пароль" }), { status: status[path] }));
+    // «Статистика» здесь не проверяется: без данных — её экран ошибки, а не падение разметки на пустом ответе
+    if (path === "/api/stats") return Promise.resolve(new Response(JSON.stringify({ detail: "Нет данных" }), { status: 503 }));
     let payload: unknown = {};
     if (path === "/api/state") payload = snapshot();
     else if (path === "/api/checkin/my") payload = cabinet;
