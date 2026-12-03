@@ -194,6 +194,48 @@ def _seed(clock) -> None:
     clock.move_to(NOW - timedelta(minutes=12))
     ok(yusupov.post(f"/api/chats/{direct}/messages", data={"body": "Можно поменяться уроками в среду?"}))
 
+    _seed_checkin(clock, client, ok, teacher_id, yusupov_id)
+
+
+def _seed_checkin(clock, client, ok, teacher_id: int, yusupov_id: int) -> None:
+    """«Отметки»: точка школы № 1, отмечаются учитель (со ставкой) и второй учитель — с понедельника 23.11.
+    Геолокацию и кругляшок присылают только из Telegram — здесь их передаём сервису отметок так же, как бот
+    (backend/checkin/handlers.py). Остальное — через API. «Нет отметки» уроки получают при первом тике
+    планировщика уже на сервере стенда (часы стоят — итог одинаков при каждом запуске)."""
+    from backend.checkin import service
+
+    def at(day: int, hour: int, minute: int) -> datetime:
+        return datetime(2026, 11, day, hour, minute, tzinfo=TZ)
+
+    def checkin(user_id: int, moment: datetime, lat: float, lon: float, accuracy: float, video: bool = True):
+        clock.move_to(moment)
+        service.start_checkin(user_id, lat, lon, moment, accuracy=accuracy)
+        if video:
+            later = moment + timedelta(minutes=1)
+            clock.move_to(later)
+            service.finish_checkin(user_id, "video_note", False, f"qa-note-{user_id}-{moment:%d%H%M}",
+                                   f"qa-unique-{user_id}-{moment:%d%H%M}", later)
+
+    clock.move_to(at(23, 7, 0))
+    admin = client("admin", PASSWORDS["admin"])
+    ok(admin.put("/api/checkin/schools/1/location", json={"address": "Чиланзар, 5-й квартал, 12", "lat": 41.311081,
+                                                          "lon": 69.279737, "radius_m": 200}))
+    ok(admin.patch(f"/api/users/{teacher_id}", json={"checkin_tracked": True, "hourly_rate": 60000}))
+    ok(admin.patch(f"/api/users/{yusupov_id}", json={"checkin_tracked": True}))
+    ok(admin.get("/api/checkin/day"))            # уроки отмечающихся — по датам на две недели вперёд
+
+    # Пн 23.11: учитель — у школы, вовремя; второй учитель — с опозданием и далеко от школы (на проверку)
+    checkin(teacher_id, at(23, 7, 52), 41.311300, 69.279900, 12)
+    checkin(yusupov_id, at(23, 10, 2), 41.319000, 69.279737, 35)
+    # Вт 24.11: учитель не отметился (урок 6-А уйдёт в очередь); администратор — праздник в календаре
+    clock.move_to(at(24, 12, 0))
+    admin = client("admin", PASSWORDS["admin"])
+    ok(admin.post("/api/checkin/exceptions", json={"kind": "holiday", "date_from": "2026-12-08", "date_to": "2026-12-08",
+                                                   "school_id": None, "scope": "", "reason": "День Конституции"}))
+    # Ср 25.11 («сегодня» стенда): учитель отметился до первого урока; второй учитель прислал точку без урока
+    checkin(teacher_id, at(25, 7, 50), 41.311200, 69.279600, 8)
+    checkin(yusupov_id, at(25, 9, 5), 41.312000, 69.281000, 20, video=False)
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:

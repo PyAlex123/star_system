@@ -19,6 +19,10 @@ import { PrizesPage } from "./prizes/PrizesPage";
 import { StatsPage } from "./stats/StatsPage";
 import { SchedulePage } from "./schedule/SchedulePage";
 import { wireSchedule } from "./schedule/wiring";
+import { CheckinPage } from "./checkin/CheckinPage";
+import { CheckinModals } from "./checkin/Modals";
+import { openCheckinFromHash } from "./checkin/store";
+import { LocationModal } from "./map/LocationModal";
 import {
   chatTickSlow, pollOrders, refreshChatBadge, refreshCheckinBadge, refreshDeskBadge,
 } from "./shell/badges";
@@ -39,6 +43,7 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   cards: CardsPage,
   stats: StatsPage,
   schedule: SchedulePage,
+  checkin: CheckinPage,
   me: MePage,
 };
 
@@ -93,6 +98,7 @@ function useAfterState(state: PanelState | undefined) {
     void refreshChatBadge();
     setRoute(true);
     reportSwitchedLogin();
+    openCheckinFromHash();
   }, [state]);
 }
 
@@ -132,6 +138,8 @@ function useGlobalHandlers() {
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("popstate", onHistoryMove);
     window.addEventListener("beforeunload", onUnload);
+    // Кнопка «Открыть в панели» из группы «Отметки» ведёт на #checkin-lesson-<номер>
+    window.addEventListener("hashchange", openCheckinFromHash);
     const timers = [
       setInterval(() => void pollOrders(), 60000),                                       // покупки учеников
       setInterval(() => { if (!document.hidden) void refreshDeskBadge(true); }, 60000),  // «Задачи»
@@ -143,6 +151,7 @@ function useGlobalHandlers() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("popstate", onHistoryMove);
       window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("hashchange", openCheckinFromHash);
       timers.forEach(clearInterval);
     };
   }, []);
@@ -160,6 +169,8 @@ export function TeacherApp() {
     <SidePanel />
     <ShellModals />
     <JournalModals />
+    <CheckinModals />
+    <LocationModal />
     <Dialogs />
     <ToastHost duration={3400} />
   </>;
