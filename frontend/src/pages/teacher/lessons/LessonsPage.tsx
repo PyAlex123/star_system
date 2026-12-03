@@ -20,7 +20,7 @@ import { classStudents, useJournal } from "../journal/store";
 import { confirmAction } from "../shell/dialogs";
 import { links } from "../shell/links";
 import { schoolOf, useNav } from "../shell/nav";
-import { permsOf, staffName } from "../shell/roles";
+import { allSchools, scopeClasses, scopePerms, scopeSchools, staffName } from "../shell/roles";
 
 interface Run { id: number; title: string; finished: number; lesson_date: string; classes: Array<{ id: number }> }
 
@@ -102,13 +102,13 @@ export function lessonEntries(lesson: Lesson): Array<[number, number, boolean]> 
   ];
 }
 
-/** Подпись урока: «среда · 5-А · 4 ученика · общий урок 5-А + 5-Б · не было 1». */
-export function lessonMeta(lesson: Lesson, className: string, withStars: boolean): string {
+/** Подпись урока: «среда · 5-А · 4 ученика · общий урок 5-А + 5-Б · не было 1»; во «Всех школах» после класса — школа. */
+export function lessonMeta(lesson: Lesson, className: string, withStars: boolean, school = ""): string {
   const [y, m, d] = lesson.date.split("-").map(Number);
   const weekday = new Date(y, m - 1, d).toLocaleDateString("ru-RU", { weekday: "long" });
   const count = lesson.awards ? Object.keys(lesson.awards).length : lesson.students_rewarded || 0;
   const visits = marksText(countMarks(lesson.attendance || {}));
-  return `${weekday} · ${className}${withStars ? ` · ${count} ${kids(count)}` : ""}${lesson.joint_names ? ` · общий урок ${lesson.joint_names}` : ""}${visits ? ` · ${visits}` : ""}`;
+  return `${weekday} · ${className}${school ? ` · ${school}` : ""}${withStars ? ` · ${count} ${kids(count)}` : ""}${lesson.joint_names ? ` · общий урок ${lesson.joint_names}` : ""}${visits ? ` · ${visits}` : ""}`;
 }
 
 function Attendance({ state, lesson, canEdit }: { state: PanelState; lesson: Lesson; canEdit: boolean }) {
@@ -131,8 +131,8 @@ function Attendance({ state, lesson, canEdit }: { state: PanelState; lesson: Les
   );
 }
 
-function LessonItem({ state, lesson, withStars, canEdit, open, runs }: {
-  state: PanelState; lesson: Lesson; withStars: boolean; canEdit: boolean; open: boolean; runs: Run[];
+function LessonItem({ state, lesson, withStars, canEdit, open, runs, school }: {
+  state: PanelState; lesson: Lesson; withStars: boolean; canEdit: boolean; open: boolean; runs: Run[]; school: string;
 }) {
   const toggle = () => {
     const list = useLessons.getState().open;
@@ -146,7 +146,7 @@ function LessonItem({ state, lesson, withStars, canEdit, open, runs }: {
         <Icon name="chevron-right" />
         <span className="lesson-when">
           <span className="lesson-date">{formatDay(lesson.date)}</span>
-          <span className="lesson-meta">{lessonMeta(lesson, className, withStars)}</span>
+          <span className="lesson-meta">{lessonMeta(lesson, className, withStars, school)}</span>
         </span>
         {justDone ? <span className="tag tag-accent">только что</span> : null}
         {runs.length ? <span className="tag tag-accent" title="В этот день был опрос"><Icon name="activity" className="ic ic-xs" />опрос</span> : null}
@@ -200,7 +200,7 @@ export function LessonsPage({ active }: { active: boolean }) {
   const runs = useLessons((s) => s.runs);
   const journalClass = useJournal((s) => s.classId);
   const [, force] = useState(0);
-  const perms = state ? permsOf(state.me, schoolOf(state, schoolId)) : null;
+  const perms = state ? scopePerms(state, schoolId) : null;
   // Каждый заход (и новый снимок, пока раздел открыт) — опросы уроков школы: только тому, кто учит
   useEffect(() => {
     if (active && perms?.teaches) void loadLessonRuns(schoolId);
@@ -219,25 +219,50 @@ export function LessonsPage({ active }: { active: boolean }) {
     </div>
   );
   if (!state || !perms) {
-    return <main className={className} id="page-lessons">{head(<div className="seg class-seg" id="lessonClasses" role="tablist" aria-label="Класс" />)}<div className="lesson-list" id="lessonList" /></main>;
+    return <main className={className} id="page-lessons">{head(<>
+      <div className="seg class-seg" id="lessonClasses" role="tablist" aria-label="Класс" />
+      <select id="lessonClassPick" className="input-sm lesson-class-pick" aria-label="Класс" hidden />
+    </>)}<div className="lesson-list" id="lessonList" /></main>;
   }
-  const classes = sortedClasses(state.classes, schoolId);
-  const classId = classes.some((c) => c.id === picked) ? picked : journalClass;
-  const lessons = (state.lessons || []).filter((l) => l.class_id === classId).slice(0, 60);
+  const all = allSchools(state, schoolId);
+  const classes = all ? scopeClasses(state, null) : sortedClasses(state.classes, schoolId);
+  // В школе — класс вкладки или журнала; во «Всех школах» null — все классы
+  const classId = classes.some((c) => c.id === picked) ? picked : all ? null : journalClass;
+  const pool = new Set(all && classId === null ? classes.map((c) => c.id) : [classId]);
+  const lessons = (state.lessons || []).filter((l) => pool.has(l.class_id)).slice(0, 60);
+  const schoolOfClass = (id: number) => state.classes.find((c) => c.id === id)?.school_id ?? schoolId;
   return (
     <main className={className} id="page-lessons">
-      {head(
-        <div className="seg class-seg" id="lessonClasses" role="tablist" aria-label="Класс" hidden={classes.length < 2}>
-          {classes.map((c) => (
+      {head(<>
+        <div className="seg class-seg" id="lessonClasses" role="tablist" aria-label="Класс" hidden={all || classes.length < 2}>
+          {all ? null : classes.map((c) => (
             <button key={c.id} role="tab" aria-selected={c.id === classId} onClick={() => useLessons.setState({ classId: c.id })}>{c.name}</button>
           ))}
-        </div>,
-      )}
+        </div>
+        {/* Все школы: «Все классы» и классы списком по школам */}
+        <select id="lessonClassPick" className="input-sm lesson-class-pick" aria-label="Класс" hidden={!all}
+                value={classId ? String(classId) : ""} onChange={(e) => useLessons.setState({ classId: Number(e.target.value) || null })}>
+          {all ? <>
+            <option value="">Все классы</option>
+            {scopeSchools(state, null).map((s) => (
+              <optgroup key={s.id} label={s.name}>
+                {sortedClasses(state.classes, s.id).map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+              </optgroup>
+            ))}
+          </> : null}
+        </select>
+      </>)}
       <div className="lesson-list" id="lessonList">
-        {lessons.length ? lessons.map((l) => (
-          <LessonItem key={l.id} state={state} lesson={l} withStars={perms.rewards} canEdit={perms.teaches}
-                      open={open.includes(l.id)} runs={runs[`${l.class_id}|${l.date}`] || []} />
-        )) : (
+        {lessons.length ? lessons.map((l) => {
+          // Права и звёзды — по школе урока (во «Всех школах» уроки разных школ в одном списке)
+          const lessonSchool = schoolOfClass(l.class_id);
+          const p = scopePerms(state, lessonSchool);
+          return (
+            <LessonItem key={l.id} state={state} lesson={l} withStars={p.rewards} canEdit={p.teaches}
+                        open={open.includes(l.id)} runs={runs[`${l.class_id}|${l.date}`] || []}
+                        school={all ? schoolOf(state, lessonSchool)?.name || "" : ""} />
+          );
+        }) : (
           <div className="card empty"><Icon name="calendar" className="ic ic-xl" /><b>Уроков пока нет</b>
             {perms.rewards ? "Здесь появится каждый завершённый урок — кому сколько звёзд досталось и кого не было."
               : "Здесь появится каждый проведённый урок — с посещаемостью."}</div>

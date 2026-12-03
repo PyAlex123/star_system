@@ -17,7 +17,7 @@ import { issueOrder } from "../journal/actions";
 import { avatarUrl } from "../journal/logic";
 import { confirmAction } from "../shell/dialogs";
 import { schoolOf, useNav } from "../shell/nav";
-import { canEditPrize, isAdmin, permsOf, type Perms } from "../shell/roles";
+import { allSchools, canEditPrize, isAdmin, manageSchools, scopePerms, type Perms } from "../shell/roles";
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -30,10 +30,11 @@ export function scopedPrizes(all: Prize[], scope: Scope): Prize[] {
   return all.filter((p) => scope === "all" || (scope === "common" ? !p.school_id : Boolean(p.school_id)));
 }
 
-/** Пустая витрина: заголовок и подсказка. */
-export function emptyShowcase(all: Prize[], scope: Scope, canAdd: boolean): { title: string; hint: string } {
+/** Пустая витрина: заголовок и подсказка. many — «Все школы». */
+export function emptyShowcase(all: Prize[], scope: Scope, canAdd: boolean, many = false): { title: string; hint: string } {
   return {
-    title: all.length ? (scope === "school" ? "У этой школы своих призов пока нет" : "Общих призов пока нет") : "Призов пока нет",
+    title: all.length ? (scope === "school" ? (many ? "У школ своих призов пока нет" : "У этой школы своих призов пока нет")
+      : "Общих призов пока нет") : "Призов пока нет",
     hint: scope === "school" && canAdd ? "Добавьте приз — его увидят только дети этой школы." : "",
   };
 }
@@ -54,9 +55,11 @@ function cancelOrder(order: Order, state: PanelState) {
   }, "Отменить покупку");
 }
 
-function OrderRow({ state, order, open }: { state: PanelState; order: Order; open: boolean }) {
+function OrderRow({ state, order, open, many }: { state: PanelState; order: Order; open: boolean; many: boolean }) {
   const student = state.students.find((s) => s.id === order.student_id);
-  const cls = state.classes.find((c) => c.id === student?.class_id)?.name || "";
+  const klass = state.classes.find((c) => c.id === student?.class_id);
+  // Во «Всех школах» — и школа ученика
+  const cls = [klass?.name || "", many ? schoolOf(state, klass?.school_id ?? null)?.name || "" : ""].filter(Boolean).join(" · ");
   const name = student?.name || "Ученик";
   return (
     <div className="ord-line">
@@ -77,6 +80,7 @@ function OrderRow({ state, order, open }: { state: PanelState; order: Order; ope
 }
 
 function OrdersPanel({ state, school, perms }: { state: PanelState; school: number | null; perms: Perms }) {
+  const many = allSchools(state, school);
   const waiting = schoolOrders(state, school, "waiting");
   const closed = schoolOrders(state, school).filter((o) => o.status !== "waiting").slice(0, 20);
   const hidden = !perms.rewards || !perms.teaches || (!waiting.length && !closed.length);
@@ -85,11 +89,11 @@ function OrdersPanel({ state, school, perms }: { state: PanelState; school: numb
       {hidden ? null : <>
         <h2 className="caps ord-title" id="ordersPanelTitle">{`Ждут выдачи · ${waiting.length}`}</h2>
         <p className="page-sub">Ученики купили сами — звёзды уже списаны. Отдайте приз и нажмите «Выдан»; если приза нет — «Отменить», звёзды вернутся.</p>
-        {waiting.length ? <div className="card ord-list">{waiting.map((o) => <OrderRow key={o.id} state={state} order={o} open />)}</div>
+        {waiting.length ? <div className="card ord-list">{waiting.map((o) => <OrderRow key={o.id} state={state} order={o} open many={many} />)}</div>
           : <p className="muted ord-empty">Сейчас никто не ждёт приза.</p>}
         {closed.length ? (
           <details className="ord-done"><summary>{`Недавно выданы и отменены · ${closed.length}`}</summary>
-            <div className="card ord-list">{closed.map((o) => <OrderRow key={o.id} state={state} order={o} open={false} />)}</div></details>
+            <div className="card ord-list">{closed.map((o) => <OrderRow key={o.id} state={state} order={o} open={false} many={many} />)}</div></details>
         ) : null}
       </>}
     </section>
@@ -123,7 +127,7 @@ function removePrize(prize: Prize) {
     }, "Удалить");
 }
 
-function PrizeCard({ prize, perms }: { prize: Prize; perms: Perms }) {
+function PrizeCard({ state, prize, many }: { state: PanelState; prize: Prize; many: boolean }) {
   const hidden = prize.active === false;
   return (
     <article className={`prize-card ${hidden ? "off" : ""}`}>
@@ -132,8 +136,9 @@ function PrizeCard({ prize, perms }: { prize: Prize; perms: Perms }) {
         {prize.image ? <PrizePhoto key={prize.image} src={prize.image} /> : <span className="no-photo"><Icon name="gift" className="ic ic-xl" /></span>}
         <span className="price-badge"><Icon name="star" /><b>{prize.cost}</b></span>
         {hidden ? <span className="hidden-badge"><Icon name="eye-off" />Скрыт от детей</span> : null}
-        {prize.school_id ? <span className="from-badge"><Icon name="school" />от администрации школы</span> : null}
-        {canEditPrize(perms, prize) ? (
+        {prize.school_id ? <span className="from-badge"><Icon name="school" />{many
+          ? schoolOf(state, prize.school_id)?.name || "от администрации школы" : "от администрации школы"}</span> : null}
+        {canEditPrize(state.me, prize) ? (
           <div className="prize-acts">
             <button onClick={() => usePrizes.setState({ editing: { id: prize.id } })} aria-label={`Изменить: ${prize.name}`} title="Изменить"><Icon name="pencil" /></button>
             <button onClick={() => void togglePrize(prize)} aria-label={hidden ? "Показать детям" : "Скрыть от детей"}
@@ -168,20 +173,24 @@ function PrizeModal({ state, school }: { state: PanelState; school: number | nul
   const [desc, setDesc] = useState("");
   const [category, setCategory] = useState("small");
   const [photo, setPhoto] = useState<{ file: File | null; url: string; cleared: boolean }>({ file: null, url: "", cleared: false });
+  // Руководство нескольких школ во «Всех школах» выбирает школу нового приза
+  const managed = manageSchools(state, school).filter((s) => scopePerms(state, s.id).rewards);
+  const pick = admin || (!prize && allSchools(state, school) && managed.length >= 2);
   const name = useRef<HTMLInputElement>(null);
   const cost = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!editing) return;
     // По умолчанию — общий; из фильтра «Только этой школы» — приз выбранной школы
     const own = prize ? prize.school_id : scope === "school" ? school : null;
-    setOwner(own ? String(own) : "");
+    setOwner(admin ? (own ? String(own) : "") : String(managed[0]?.id ?? ""));
     setDesc((prize?.desc || "").slice(0, 60));
     setCategory(prize?.category || "small");
     setPhoto({ file: null, url: "", cleared: false });
   }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (photo.url) URL.revokeObjectURL(photo.url); }, [photo.url]);
   const close = () => usePrizes.setState({ editing: null });
-  const ownerId = admin ? Number(owner) || null : prize ? prize.school_id ?? null : school;
+  // Чей приз: в окне — выбранный; иначе приз — своей школы (во «Всех школах» — единственной, где руковожу)
+  const ownerId = pick ? Number(owner) || null : prize ? prize.school_id ?? null : school ?? managed[0]?.id ?? null;
   const ownerName = schoolOf(state, ownerId)?.name || "";
   const preview = photo.url || (photo.cleared ? "" : assetUrl(prize?.image || ""));
   const ratio = cssToken("--photo-ar").replace(/\s/g, "").replace("/", ":") || "4:3";
@@ -197,8 +206,8 @@ function PrizeModal({ state, school }: { state: PanelState; school: number | nul
   async function save() {
     const fields = { name: name.current!.value, cost: cost.current!.value, desc, category };
     if (!fields.name.trim()) { toast("Введите название приза", "error"); return; }
-    // Чей приз: администратор выбирает в окне; администрация школы — для школы, выбранной в меню
-    const own: Record<string, number | null> = admin ? { school_id: Number(owner) || null } : prize ? {} : { school_id: school };
+    // Чей приз: администратор выбирает в окне; администрация школы — для своей школы
+    const own: Record<string, number | null> = admin || !prize ? { school_id: ownerId } : {};
     try {
       let id = prize?.id ?? null;
       if (prize) {
@@ -230,13 +239,13 @@ function PrizeModal({ state, school }: { state: PanelState; school: number | nul
           ? `Приз школы «${ownerName}»: его увидят только дети этой школы, с пометкой «от администрации школы».`
           : "Общий приз: его видят дети всех школ."}</p>
       </div>
-      <div className="field admin-only">
+      <div className="field" id="prizeSchoolField" hidden={!pick}>
         <label htmlFor="prizeSchool">Для кого приз</label>
         <select id="prizeSchool" value={owner} onChange={(e) => setOwner(e.target.value)}>
           {admin ? <>
             <option value="">Все школы — общий приз</option>
             {state.schools.map((s) => <option key={s.id} value={String(s.id)}>{`${s.name}${s.rewards === false ? " (без системы наград)" : ""}`}</option>)}
-          </> : null}
+          </> : pick ? managed.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>) : null}
         </select>
       </div>
       <div className="prize-form-row">
@@ -325,13 +334,14 @@ export function PrizesPage({ active }: { active: boolean }) {
     );
   }
   const school = schoolOf(state, schoolId);
-  const perms = permsOf(state.me, school);
+  const perms = scopePerms(state, schoolId);
+  const many = allSchools(state, schoolId);
   const all = schoolPrizes(state, schoolId);
   const own = all.filter((p) => p.school_id).length;
   const scopes: Array<[Scope, string, number]> = [["all", "Все", all.length], ["common", "Общие", all.length - own],
-    ["school", school ? `Только «${school.name}»` : "Только этой школы", own]];
+    ["school", many ? "От школ" : school ? `Только «${school.name}»` : "Только этой школы", own]];
   const prizes = scopedPrizes(all, scope);
-  const empty = emptyShowcase(all, scope, perms.admin || perms.manages);
+  const empty = emptyShowcase(all, scope, perms.admin || perms.manages, many);
   return (
     <main className={className} id="page-prizes">
       {head}
@@ -343,7 +353,7 @@ export function PrizesPage({ active }: { active: boolean }) {
         ))}
       </div>
       <div className="prize-grid" id="prizeGrid">
-        {prizes.length ? prizes.map((p) => <PrizeCard key={p.id} prize={p} perms={perms} />) : (
+        {prizes.length ? prizes.map((p) => <PrizeCard key={p.id} state={state} prize={p} many={many} />) : (
           <div className="card empty" style={{ gridColumn: "1/-1" }}><Icon name="gift" className="ic ic-xl" /><b>{empty.title}</b>{empty.hint}</div>
         )}
       </div>

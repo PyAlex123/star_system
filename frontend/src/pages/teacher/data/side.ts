@@ -16,14 +16,15 @@ const CHECKIN_FRESH_MS = 5 * 60000;
 
 interface SideData {
   deskHome: { kind: "task" | "request"; tasks: DeskTask[] } | null;
-  plans: { school: number; plans: Plan[]; today: string; at: number } | null;
+  /** school — id школы или "all" («Все школы»: /api/plans без school_id). */
+  plans: { school: number | "all"; plans: Plan[]; today: string; at: number } | null;
   checkin: { month: string; at: number; data?: CabinetData; error?: boolean } | null;
 }
 
 export const useSide = create<SideData>(() => ({ deskHome: null, plans: null, checkin: null }));
 
 let deskHomeAt = 0;
-let plansLoading: number | null = null;
+let plansLoading: number | "all" | null = null;
 let checkinLoading = false;
 
 /** Открытые для «Главной»: учителю — его задачи, руководству центра — просьбы учителей. */
@@ -39,23 +40,28 @@ export async function loadDeskHome(force = false) {
   } catch { /* подождёт */ }
 }
 
-/** План занятий школы (свежий — не старше минуты). */
-export async function loadPlans(school: number | null, force = false) {
+/** Ключ планов: id выбранной школы или "all" — «Все школы» (plansKey). */
+export function plansKey(school: number | null, all: boolean): number | "all" | null {
+  return school ?? (all ? "all" : null);
+}
+
+/** План занятий школы или всех школ (свежий — не старше минуты). */
+export async function loadPlans(school: number | "all" | null, force = false) {
   if (!school) return;
   const now = useSide.getState().plans;
   const fresh = now && now.school === school && Date.now() - now.at < PLANS_FRESH_MS;
   if ((fresh && !force) || plansLoading === school) return;
   plansLoading = school;
   try {
-    const data = await api<{ plans: Plan[]; today: string }>(`/api/plans?school_id=${school}`);
+    const data = await api<{ plans: Plan[]; today: string }>(school === "all" ? "/api/plans" : `/api/plans?school_id=${school}`);
     useSide.setState({ plans: { school, plans: data.plans, today: data.today, at: Date.now() } });
   } catch { /* подождёт */ } finally {
     plansLoading = null;
   }
 }
 
-/** Планы выбранной школы, если уже загружены. */
-export function schoolPlans(school: number | null): Plan[] | null {
+/** Планы выбранной школы (во «Всех школах» — всех), если уже загружены. */
+export function schoolPlans(school: number | "all" | null): Plan[] | null {
   const plans = useSide.getState().plans;
   return plans && plans.school === school ? plans.plans : null;
 }

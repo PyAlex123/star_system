@@ -5,8 +5,12 @@ import type { PanelState, Staff } from "../data/types";
 import { badgeText, moreCount, waitingOrders } from "./badges";
 import {
   addLeaveGuard, applyRoute, leaveGuard, parseHash, resetNav, resolveSchool, routeHash, selectSchool, showPage, switchPage, useNav,
+  visitSchool,
 } from "./nav";
-import { allowedPage, allPosts, bodyClasses, canDesk, homePage, permsOf, postsLabel, stayOrLeave, type Perms } from "./roles";
+import {
+  allowedPage, allPosts, allSchools, bodyClasses, canDesk, homePage, manageSchools, permsOf, postsLabel, postsOf, scopePerms,
+  scopeSchools, stayOrLeave, teachSchools, type Perms,
+} from "./roles";
 
 const admin: Staff = { id: 1, name: "Админ", role: "superadmin" };
 const teacher: Staff = { id: 2, name: "Каримова Дилноза", role: "teacher", posts: { "1": ["teacher"], "2": ["teacher"] } };
@@ -57,9 +61,27 @@ describe("права по должностям в выбранной школе"
     expect(postsLabel(both, 1)).toBe("учитель · завуч нач.");
     expect(postsLabel(admin, 1)).toBe("администратор");
     expect(postsLabel(director, 2)).toBe("нет должности в этой школе");
+    expect(postsLabel(both, null), "«Все школы» — должности всех школ").toBe("учитель · завуч нач.");
+    expect(postsLabel({ ...teacher, posts: {} }, null)).toBe("без должности");
     expect(allPosts(both)).toBe("Завуч начальной школы · Учитель");
     expect(allPosts(admin)).toBe("администратор системы");
     expect(allPosts({ ...teacher, posts: {} })).toBe("Должностей пока нет");
+  });
+});
+
+describe("«Все школы»", () => {
+  it("должности, награды, школы показа", () => {
+    const s = state(both);
+    expect(postsOf(teacher, null)).toEqual(["teacher"]);
+    expect(postsOf({ ...both, posts: { 1: ["teacher"], 2: ["director", "teacher"] } }, null)).toEqual(["teacher", "director"]);
+    expect([allSchools(s, null), allSchools(s, 1), allSchools({ ...s, schools: [school1] }, null)]).toEqual([true, false, false]);
+    expect(scopePerms({ ...s, schools: [school2] }, null).rewards, "ни одной с наградами").toBe(false);
+    expect(scopePerms(s, null).rewards).toBe(true);
+    const garden = { id: 3, name: "Сад", kind: "kindergarten" };
+    expect(scopeSchools({ ...s, schools: [garden, school1, school2] }, null).map((x) => x.id), "сады — после школ").toEqual([1, 2, 3]);
+    expect(teachSchools(s, null).map((x) => x.id), "учит только в первой").toEqual([1]);
+    expect(manageSchools(s, null).map((x) => x.id)).toEqual([1]);
+    expect(manageSchools(state(admin), null).map((x) => x.id), "администратору — все").toEqual([1, 2]);
   });
 });
 
@@ -67,7 +89,7 @@ describe("адреса", () => {
   it("туда и обратно", () => {
     const cases: Array<[string, string, string]> = [
       ["me", "", "#me"], ["journal", "12+13", "#journal/12+13"], ["journal", "", "#journal"],
-      ["schedule", "plan", "#schedule/plan"], ["schedule", "x", "#schedule"], ["schools", "3", "#schools/3"],
+      ["schedule", "plan", "#schedule/plan"], ["schedule", "teachers", "#schedule/teachers"], ["schedule", "x", "#schedule"], ["schools", "3", "#schools/3"],
       ["users", "", "#users"], ["tasks", "12", "#tasks"],
     ];
     for (const [page, arg, hash] of cases) expect(routeHash(page, arg)).toBe(hash);
@@ -91,39 +113,62 @@ function state(me: Staff): PanelState {
 describe("навигация", () => {
   beforeEach(() => {
     resetNav();
+    sessionStorage.clear();
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
     history.replaceState(null, "", "/teacher-next");
   });
   afterEach(() => queryClient.clear());
 
-  it("школа: выбранная → запомненная → первая; раздел по правам", () => {
+  it("школа: новая вкладка — «Все школы», запомненная во вкладке — она, одна школа — выбрана; раздел по правам", () => {
     queryClient.setQueryData(STATE_KEY, state(director));
-    resolveSchool(state(director), 9);
-    expect(useNav.getState().school).toBe(1);
-    resolveSchool(state(director), 2);
-    expect(useNav.getState().school, "выбранная остаётся").toBe(1);
+    resolveSchool(state(director));
+    expect(useNav.getState().school, "«Все школы»").toBeNull();
     switchPage("journal");
     expect(useNav.getState().page).toBe("stats");
     expect(window.location.hash).toBe("#stats");
     showPage("me");
     expect(useNav.getState().mounted).toEqual(["home", "stats", "me"]);
     expect(useNav.getState().visits.me).toBe(1);
+    resolveSchool(state(director));
+    expect(useNav.getState().school, "новый снимок выбор не меняет").toBeNull();
+
+    resetNav();
+    sessionStorage.setItem("zv_scope", "2");
+    resolveSchool(state(director));
+    expect(useNav.getState().school, "F5 — выбор вкладки").toBe(2);
+    resolveSchool({ ...state(director), schools: [school1] });
+    expect(useNav.getState().school, "школа пропала, осталась одна — она").toBe(1);
+
+    resetNav();
+    sessionStorage.setItem("zv_scope", "9");
+    resolveSchool(state(director));
+    expect(useNav.getState().school, "запомненной школы нет — «Все школы»").toBeNull();
   });
 
-  it("адрес раздела со своим хвостом и смена школы по #schools/<id>", () => {
+  it("адрес класса и карточки школы — в школу на время; другой раздел — снова «Все школы»", () => {
     queryClient.setQueryData(STATE_KEY, state(admin));
-    resolveSchool(state(admin), null);
-    applyRoute("#journal/12+13");
-    expect(useNav.getState()).toMatchObject({ page: "journal", args: { journal: "12+13" } });
+    resolveSchool(state(admin));
+    applyRoute("#journal/1");
+    expect(useNav.getState()).toMatchObject({ page: "journal", school: 1, visitFrom: null, args: { journal: "1" } });
     applyRoute("#schools/2");
-    expect(useNav.getState()).toMatchObject({ page: "schools", school: 2, args: { schools: "2" } });
+    expect(useNav.getState()).toMatchObject({ page: "schools", school: 2, visitFrom: null, args: { schools: "2" } });
     applyRoute("#nowhere");
     expect(useNav.getState().page).toBe("schools");
+    applyRoute("#prizes");
+    expect(useNav.getState()).toMatchObject({ page: "prizes", school: null, visitFrom: undefined });
+    visitSchool(1);
+    switchPage("stats");
+    expect(useNav.getState()).toMatchObject({ page: "stats", school: null, visitFrom: undefined });
+    visitSchool(1);
+    selectSchool(1);
+    expect(useNav.getState(), "выбрали ту же школу в шапке — насовсем").toMatchObject({ school: 1, visitFrom: undefined });
+    expect(sessionStorage.getItem("zv_scope")).toBe("1");
   });
 
   it("черновик: смена школы спрашивает, отказ — остаёмся", async () => {
     queryClient.setQueryData(STATE_KEY, state(teacher));
-    resolveSchool(state(teacher), 1);
+    sessionStorage.setItem("zv_scope", "1");
+    resolveSchool(state(teacher));
     let answer = false;
     const ask = vi.fn(async () => answer);
     const off = addLeaveGuard({ dirty: () => true, ask });
@@ -146,6 +191,7 @@ describe("числа в меню", () => {
     expect(waitingOrders(state(teacher), 1, permsOf(teacher, school1))).toBe(1);
     expect(waitingOrders(state(director), 1, permsOf(director, school1))).toBe(0);
     expect(waitingOrders(state(teacher), 2, permsOf(teacher, school2)), "школа без наград").toBe(0);
+    expect(waitingOrders(state(teacher), null, scopePerms(state(teacher), null)), "«Все школы»").toBe(2);
   });
   it("«Ещё» — сумма видимых разделов", () => {
     const counts = { desk: 3, chats: 4, checkin: 2 };

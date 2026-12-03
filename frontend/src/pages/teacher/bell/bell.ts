@@ -3,6 +3,7 @@
    из static/js/bell.js (строки 18–52, 131–206). Часы — устройства. */
 import { plural } from "../../../shared/lib/words";
 import type { LessonTag, PanelState, ScheduleEntry, School } from "../data/types";
+import { allSchools, scopeClasses } from "../shell/roles";
 import {
   bellRows, clockMinutes, combinedName, daySeconds, entryShownOn, isoDate, isoWeekday, lessonRoom, overlaps, sortedClasses,
 } from "../lib/time";
@@ -50,6 +51,30 @@ export function leftWords(sec: number): string {
 const LESSON_TAGS_DEFAULT: LessonTag[] = [{ id: "t1", name: "Инф гос", short: "Гос" },
                                           { id: "t2", name: "Инф кружок", short: "Кружок" },
                                           { id: "t3", name: "Робототехника", short: "Робо" }];
+
+/** Школа звонка, когда школа не выбрана («Все школы»): где у меня урок сейчас, иначе следующий сегодня, иначе
+ *  последний сегодня. null — своих уроков сегодня нет (звонка нет). classes — классы (id → school_id). */
+export function bellSchoolAt(schedule: ScheduleEntry[] | undefined, classes: Array<{ id: number; school_id: number }>,
+                             userId: number | undefined, now: Date): number | null {
+  const day = isoDate(now);
+  const weekday = isoWeekday(day);
+  const schoolOf = new Map((classes || []).map((c) => [c.id, c.school_id]));
+  const mine = (schedule || []).filter((e) => e.user_id === userId && e.weekday === weekday
+    && schoolOf.has(e.class_id) && entryShownOn(e, day))
+    .sort((a, b) => clockMinutes(a.start) - clockMinutes(b.start));
+  if (!mine.length) return null;
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const pick = mine.find((e) => clockMinutes(e.start) <= minutes && minutes < clockMinutes(e.end))
+    || mine.find((e) => clockMinutes(e.start) > minutes) || mine[mine.length - 1];
+  return schoolOf.get(pick.class_id) ?? null;
+}
+
+/** Школа звонка: выбранная; во «Всех школах» — школа своего урока сегодня (bellSchoolAt). */
+export function bellSchool(state: PanelState, schoolId: number | null, now: Date): School | null {
+  if (!allSchools(state, schoolId)) return state.schools.find((s) => s.id === schoolId) || null;
+  const id = bellSchoolAt(state.schedule, scopeClasses(state, null), state.me?.id, now);
+  return state.schools.find((s) => s.id === id) || null;
+}
 
 /** Свои занятия на сегодня в этой школе. */
 export function myEntriesOn(state: PanelState, schoolId: number, day: string): ScheduleEntry[] {

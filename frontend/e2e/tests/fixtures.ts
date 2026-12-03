@@ -4,16 +4,19 @@
 import { test as base, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { QA } from "./qa";
 
-type Options = { theme: string; mode: string | null };
+/** scope — школа в шапке панели при открытии вкладки: "cookie" — из cookie zv_school (как выбирала панель до «Всех
+ *  школ»: сцены снимают одну школу), "all" — новая вкладка без выбора («Все школы» у кого школ больше одной). */
+type Options = { theme: string; mode: string | null; scope: "cookie" | "all" };
 type Fixtures = { errors: string[] };
 
 export const test = base.extend<Options & Fixtures>({
   theme: ["notebook", { option: true }],
   mode: [null, { option: true }],
+  scope: ["cookie", { option: true }],
 
   errors: async ({}, use) => { await use([]); },
 
-  page: async ({ page, theme, mode, errors, baseURL, playwright }, use) => {
+  page: async ({ page, theme, mode, scope, errors, baseURL, playwright }, use) => {
     const url = baseURL!;
     // «Сейчас» в браузере — как на сервере стенда: Date стоит, таймеры идут
     await page.clock.setFixedTime(new Date(QA.now));
@@ -26,6 +29,15 @@ export const test = base.extend<Options & Fixtures>({
       { name: "zv_school", value: "1", url },
       ...(mode ? [{ name: "zv_mode", value: mode, url }] : []),
     ]);
+    // Выбор школы панель помнит во вкладке (sessionStorage zv_scope); вкладка стенда начинает со школы из cookie
+    if (scope === "cookie") {
+      await page.addInitScript(() => {
+        try {
+          if (sessionStorage.getItem("zv_scope") !== null) return;
+          sessionStorage.setItem("zv_scope", /(?:^|; )zv_school=(\d+)/.exec(document.cookie)?.[1] || "all");
+        } catch { /* about:blank и чужие кадры */ }
+      });
+    }
     // Скрипт Telegram WebApp на стенде — пустой: как обычный браузер вне Telegram (и без выхода в интернет)
     await page.route(/telegram\.org\//, (route) => route.fulfill({ contentType: "application/javascript", body: "" }));
     page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));

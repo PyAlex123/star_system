@@ -5,7 +5,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { modalOpen } from "../../shared/ui/Modal";
 import { toast, ToastHost } from "../../shared/ui/Toast";
-import { getCookie } from "../../shared/lib/cookies";
 import { takeSwitchedLogin, useStateQuery } from "./data/api";
 import type { PanelState } from "./data/types";
 import { JournalPage } from "./journal/JournalPage";
@@ -23,10 +22,10 @@ import {
 } from "./shell/badges";
 import { Dialogs, showInfo } from "./shell/dialogs";
 import {
-  anyMenuOpen, applyRole, applyRoute, closeMenus, escapeSections, hasDraft, onHistoryMove, PAGES, resolveSchool, schoolOf, setRoute,
+  anyMenuOpen, applyRole, applyRoute, closeMenus, escapeSections, hasDraft, onHistoryMove, PAGES, resolveSchool, setRoute,
   showPage, syncSchoolTheme, useNav,
 } from "./shell/nav";
-import { bodyClasses, isAdmin, permsOf } from "./shell/roles";
+import { bodyClasses, isAdmin, scopePerms } from "./shell/roles";
 import { logout, ShellModals, Side } from "./shell/Shell";
 
 /** Перенесённые разделы. Остальные — пустая страница до своего этапа. */
@@ -77,7 +76,7 @@ function useAfterState(state: PanelState | undefined) {
   const first = useRef(true);
   useEffect(() => {
     if (!state) return;
-    resolveSchool(state, parseInt(getCookie("zv_school") || "") || null);
+    resolveSchool(state);
     syncSchoolTheme();
     applyRole();
     if (useNav.getState().page !== "checkin") void refreshCheckinBadge();
@@ -98,7 +97,7 @@ function useBodyClasses(state: PanelState | undefined) {
   const school = useNav((s) => s.school);
   useEffect(() => {
     if (!state) return;
-    for (const [name, on] of Object.entries(bodyClasses(permsOf(state.me, schoolOf(state, school))))) {
+    for (const [name, on] of Object.entries(bodyClasses(scopePerms(state, school)))) {
       document.body.classList.toggle(name, on);
     }
   }, [state, school]);

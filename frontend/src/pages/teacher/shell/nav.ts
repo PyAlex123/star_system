@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { applyTheme, currentTheme, setPrefCookie } from "../../../shared/theme/theme";
 import { stateNow } from "../data/api";
 import type { PanelState, School } from "../data/types";
-import { allowedPage, permsOf, stayOrLeave, type Perms } from "./roles";
+import { allowedPage, scopePerms, stayOrLeave, type Perms } from "./roles";
 
 /** Разделы панели в порядке разметки (static/teacher.html). */
 export const PAGES = ["overview", "home", "journal", "prizes", "lessons", "cards", "schedule", "monitor", "stats",
@@ -20,7 +20,7 @@ export interface Route { page: string; arg: string }
 /** Адрес раздела: #me, #schedule/plan, #journal/12+13, #schools/3, #users/7. */
 export function routeHash(page: string, arg = ""): string {
   if (page === "schools" || page === "users") return arg ? `#${page}/${arg}` : `#${page}`;
-  if (page === "schedule") return arg === "plan" ? "#schedule/plan" : "#schedule";
+  if (page === "schedule") return arg === "plan" || arg === "teachers" ? `#schedule/${arg}` : "#schedule";
   if (page === "journal") return arg ? `#journal/${arg}` : "#journal";
   return `#${page}`;
 }
@@ -41,14 +41,18 @@ export interface NavState {
   visits: Record<string, number>;
   /** Раздел монтируется при первом заходе и дальше только прячется. */
   mounted: string[];
+  /** Выбранная школа; null — «Все школы» (у кого их больше одной) или школ нет. */
   school: number | null;
+  /** Школа выбрана на время (открыли класс или карточку школы из «Всех школ»): куда вернуться — null или id;
+   *  undefined — не на время. */
+  visitFrom: number | null | undefined;
   /** Открытое меню .menu-wrap (id: schoolMenu, excelMenu…) или null. */
   openWrap: string | null;
   navMore: boolean;
 }
 
 export const useNav = create<NavState>(() => ({
-  page: "home", args: {}, visits: {}, mounted: ["home"], school: null, openWrap: null, navMore: false,
+  page: "home", args: {}, visits: {}, mounted: ["home"], school: null, visitFrom: undefined, openWrap: null, navMore: false,
 }));
 
 const set = useNav.setState;
@@ -58,10 +62,9 @@ export function schoolOf(state: PanelState | undefined, id: number | null): Scho
   return state?.schools.find((s) => s.id === id) || null;
 }
 
-/** Права в выбранной школе — из текущего снимка. */
+/** Права в выбранной школе (во «Всех школах» — по всем) — из текущего снимка. */
 export function currentPerms(): Perms {
-  const state = stateNow();
-  return permsOf(state?.me, schoolOf(state, get().school));
+  return scopePerms(stateNow(), get().school);
 }
 
 /* ── Меню ── */
@@ -162,16 +165,28 @@ export function showPage(name: string) {
 /** Раздел из меню: из меню «Школы» и «Сотрудники» — к списку. */
 export function switchPage(name: string) {
   if (name === get().page && reselect[name]?.()) { closeMenus(); return; }
-  if (name === "schools" || name === "users") set({ args: { ...get().args, [name]: "" } });
-  showPage(name);
-  setRoute();
+  const go = () => {
+    if (name === "schools" || name === "users") set({ args: { ...get().args, [name]: "" } });
+    showPage(name);
+    setRoute();
+  };
+  // Были в школе на время (открыли класс из «Всех школ») — другой раздел снова по всем школам
+  if (get().visitFrom !== undefined) {
+    void leaveGuard(() => { leaveVisit(); go(); });
+    return;
+  }
+  go();
 }
 
-/** «Карточка школы…» из меню школ: раздел «Школы» с карточкой этой школы. */
+/** «Карточка школы…» из меню школ: раздел «Школы» с карточкой этой школы (школа на время — выбранная). */
 export function openSchoolCard(id: number) {
-  set({ args: { ...get().args, schools: String(id) } });
-  showPage("schools");
-  setRoute();
+  const open = () => {
+    set({ args: { ...get().args, schools: String(id) } });
+    showPage("schools");
+    setRoute();
+  };
+  if (id === get().school) { open(); return; }
+  void leaveGuard(() => { visitSchool(id); open(); });
 }
 
 export function currentHash(): string {
@@ -203,14 +218,20 @@ export function setArg(page: string, arg: string) {
 export function applyRoute(hash = window.location.hash) {
   const route = parseHash(hash);
   if (!route) return;
+  const state = stateNow();
+  // Адрес школы или класса — в эту школу на время; другой адрес — назад во «Все школы»
+  const classOf = (id: number) => state?.classes.find((c) => c.id === id);
+  const journalIds = route.page === "journal" ? route.arg.split("+").map(Number).filter((id) => classOf(id)) : [];
+  const wantSchool = route.page === "schools" && route.arg && schoolOf(state, Number(route.arg)) ? Number(route.arg)
+    : journalIds.length ? classOf(journalIds[0])!.school_id : null;
+  if (wantSchool === null && get().visitFrom !== undefined) leaveVisit();
   if (route.page === "schools") {
-    const id = Number(route.arg);
-    const school = route.arg ? schoolOf(stateNow(), id) : null;
-    set({ args: { ...get().args, schools: school ? String(id) : "" } });
-    if (school && id !== get().school) chooseSchool(id);
+    set({ args: { ...get().args, schools: wantSchool ? String(wantSchool) : "" } });
+    if (wantSchool && wantSchool !== get().school) visitSchool(wantSchool);
   } else if (route.page === "schedule") {
-    set({ args: { ...get().args, schedule: route.arg === "plan" ? "plan" : "" } });
+    set({ args: { ...get().args, schedule: route.arg === "plan" || route.arg === "teachers" ? route.arg : "" } });
   } else if (route.page === "users" || route.page === "journal") {
+    if (route.page === "journal" && wantSchool !== null && wantSchool !== get().school) visitSchool(wantSchool);
     set({ args: { ...get().args, [route.page]: route.arg } });
   }
   routeListeners.forEach((fn) => fn(route));
@@ -231,18 +252,37 @@ export function onHistoryMove() {
 
 /* ── Школа ── */
 
-/** Тема панели — тема выбранной школы; выбор помнит cookie zv_school. */
+/** Тема панели — тема выбранной школы (у «Всех школ» тема остаётся прежней); cookie zv_school — тема страницы
+ *  при следующей загрузке. */
 export function syncSchoolTheme() {
   const school = schoolOf(stateNow(), get().school);
   if (school) setPrefCookie("zv_school", String(school.id));
   if (school?.theme && school.theme !== currentTheme()) applyTheme(school.theme);
 }
 
-/** После загрузки снимка: выбранная школа пропала — запомненная (cookie) или первая. */
-export function resolveSchool(state: PanelState, remembered: number | null) {
-  if (schoolOf(state, get().school)) return;
-  const id = schoolOf(state, remembered) ? remembered : state.schools[0]?.id ?? null;
-  set({ school: id });
+/** Выбор школы из шапки помнится во вкладке браузера (F5 его не сбрасывает), новая вкладка — «Все школы». */
+function rememberScope() {
+  const school = get().school;
+  try { sessionStorage.setItem("zv_scope", school === null ? "all" : String(school)); } catch { /* приватный режим */ }
+}
+function rememberedScope(state: PanelState): number | null {
+  let saved: string | null = null;
+  try { saved = sessionStorage.getItem("zv_scope"); } catch { /* приватный режим */ }
+  const id = Number(saved);
+  return saved && saved !== "all" && schoolOf(state, id) ? id : null;
+}
+
+let scopeReady = false;      // выбор по умолчанию сделан (первая загрузка)
+
+/** После загрузки снимка (loadState): первая — запомненный во вкладке выбор или «Все школы»; выбранная школа
+ *  пропала — «Все школы»; школа одна — она и выбрана. */
+export function resolveSchool(state: PanelState) {
+  let { school, visitFrom } = get();
+  if (!scopeReady) { school = rememberedScope(state); scopeReady = true; }
+  if (school !== null && !schoolOf(state, school)) { school = null; visitFrom = undefined; }
+  if (visitFrom !== undefined && visitFrom !== null && !schoolOf(state, visitFrom)) visitFrom = null;
+  if (state.schools.length <= 1) { school = state.schools[0]?.id ?? null; visitFrom = undefined; }
+  if (school !== get().school || visitFrom !== get().visitFrom) set({ school, visitFrom });
 }
 
 /** Права могли смениться (вход, школа): с недоступного раздела — на стартовый. */
@@ -252,18 +292,43 @@ export function applyRole() {
   if (next !== page) showPage(next);
 }
 
-/** Сделать школу выбранной: тема — её, раздел — если доступен. */
-export function chooseSchool(id: number) {
-  set({ school: id });
+/** Сделать школу выбранной (null — «Все школы»): тема — её, раздел — если доступен; журнал к плиткам (подписка
+ *  журнала). В разделе «Школы» открытая карточка тоже переходит на эту школу. */
+export function chooseSchool(id: number | null) {
+  const { args } = get();
+  set({ school: id, visitFrom: undefined, ...(args.schools ? { args: { ...args, schools: id ? String(id) : "" } } : {}) });
   syncSchoolTheme();
   applyRole();
 }
 
-export function selectSchool(id: number) {
+/** На время перейти в школу класса (открыли класс, урок или карточку школы из общего вида). */
+export function visitSchool(id: number | null | undefined) {
+  if (id === null || id === undefined || id === get().school || !schoolOf(stateNow(), id)) return;
+  const { visitFrom, school } = get();
+  const from = visitFrom === undefined ? school : visitFrom;
+  chooseSchool(id);
+  set({ visitFrom: from });
+}
+
+/** Вернуться туда, откуда пришли в школу на время. true — вернулись. */
+export function leaveVisit(): boolean {
+  const { visitFrom } = get();
+  if (visitFrom === undefined) return false;
+  chooseSchool(schoolOf(stateNow(), visitFrom) ? visitFrom : null);
+  return true;
+}
+
+/** Выбор в шапке: школа или null — «Все школы». Такой выбор не временный и помнится во вкладке. */
+export function selectSchool(id: number | null) {
   closeMenus();
-  if (id === get().school) return;
+  if (id === get().school) {
+    // Были в школе на время (открыли класс) — теперь она выбрана насовсем
+    if (get().visitFrom !== undefined) { set({ visitFrom: undefined }); rememberScope(); }
+    return;
+  }
   void leaveGuard(() => {
     chooseSchool(id);
+    rememberScope();
     setRoute();
   });
 }
@@ -271,6 +336,7 @@ export function selectSchool(id: number) {
 /** Сбросить (тесты). */
 export function resetNav() {
   set(useNav.getInitialState(), true);
+  scopeReady = false;
   guards.clear();
   menuLayers.clear();
   escapeLayers.length = 0;

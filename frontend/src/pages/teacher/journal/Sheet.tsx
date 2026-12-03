@@ -10,7 +10,7 @@ import { countMarks, marksText } from "../lib/attendance";
 import { entriesName, lessonHeld, schoolSchedule, todayLessons } from "../lib/schedule";
 import { dotted, entryShownOn, isoWeekday, lessonRoom } from "../lib/time";
 import { schoolOf, useNav } from "../shell/nav";
-import { isAdmin, permsOf } from "../shell/roles";
+import { isAdmin, scopePerms } from "../shell/roles";
 import { TagChip } from "./bits";
 import { addStudent, openCards } from "./actions";
 import { bankLeft, classGotOn, idleSet, kids, MAX_STUDENT_STARS, PANEL_THEMES, usedBank } from "./logic";
@@ -68,7 +68,7 @@ function Table({ state, rewards }: { state: PanelState; rewards: boolean }) {
   }
   if (!cls) {
     return <Empty><Icon name="users" className="ic ic-xl" /><b>{`В школе ${quoted(school.name)} пока нет классов`}</b>
-      <button className="btn btn-md" onClick={() => openModal({ kind: "classes" })}><Icon name="plus" className="ic ic-sm" />Добавить классы</button></Empty>;
+      <button className="btn btn-md" onClick={() => openModal({ kind: "classes", school: school.id })}><Icon name="plus" className="ic ic-sm" />Добавить классы</button></Empty>;
   }
   const list = journalStudents(state, j);
   if (!list.length) {
@@ -179,7 +179,7 @@ function LessonBar({ state, rewards }: { state: PanelState; rewards: boolean }) 
 export function JournalClass({ state, hidden }: { state: PanelState; hidden: boolean }) {
   const j = useJournal();
   const schoolId = useNav((s) => s.school);
-  const perms = permsOf(state.me, schoolOf(state, schoolId));
+  const perms = scopePerms(state, schoolId);
   const cls = state.classes.find((c) => c.id === j.classId);
   return (
     <div id="journalClass" hidden={hidden}>

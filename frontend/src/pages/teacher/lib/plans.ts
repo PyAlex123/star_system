@@ -9,6 +9,7 @@ export interface Plan {
   id: number;
   class_id?: number;
   class_name: string;
+  school_id?: number;
   teachers: number[];
   note?: string | null;
   date_from: string;

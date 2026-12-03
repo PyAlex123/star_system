@@ -14,6 +14,7 @@ import { api, reloadState } from "../data/api";
 import type { PanelState, SchoolClass } from "../data/types";
 import { dotted, sortedClasses } from "../lib/time";
 import { closeMenus, schoolOf, toggleMenu, useNav } from "../shell/nav";
+import { allSchools, multiSchool, teachSchools } from "../shell/roles";
 import { STAR_POINTS } from "./bits";
 import { classGotOn, kids, localToday, MAX_LESSON_BANK, MAX_STUDENT_STARS, usedBank } from "./logic";
 import {
@@ -46,8 +47,12 @@ function Title({ state }: { state: PanelState }) {
     const [y, m, d] = day.split("-").map(Number);
     const weekday = new Date(y, m - 1, d).toLocaleDateString("ru-RU", { weekday: "long" });
     const date = formatDay(day, { year: false });
-    const count = sortedClasses(state.classes, schoolId).length;
-    const sub = school ? `${school.name} · ${count} ${plural(count, "класс", "класса", "классов")}` : "Школ пока нет";
+    const all = allSchools(state, schoolId);
+    const schools = all ? teachSchools(state, null) : [];
+    const count = all ? schools.reduce((sum, x) => sum + sortedClasses(state.classes, x.id).length, 0)
+      : sortedClasses(state.classes, schoolId).length;
+    const where = all ? `Все школы · ${schools.length} ${plural(schools.length, "школа", "школы", "школ")}` : school ? school.name : "";
+    const sub = where ? `${where} · ${count} ${plural(count, "класс", "класса", "классов")}` : "Школ пока нет";
     return (
       <div className="j-title" id="journalTitle">
         <div className="j-title-text">
@@ -59,6 +64,7 @@ function Title({ state }: { state: PanelState }) {
     );
   }
   const cls = state.classes.find((c) => c.id === j.classId);
+  const school = schoolOf(state, schoolId);
   const count = journalStudents(state, j).length;
   const name = j.joint ? jointTitle(state, j.joint) : cls?.name || "";
   return (
@@ -67,7 +73,7 @@ function Title({ state }: { state: PanelState }) {
         <Icon name="arrow-left" className="ic ic-sm" /><span>Все классы</span></button>
       <div className="j-title-text">
         <h1 className="page-title j-class" title={name}>{j.joint ? <Icon name="users" /> : null}<span>{name}</span></h1>
-        <p className="page-sub">{`${j.joint ? "Общий урок · " : ""}${count} ${kids(count)}`}</p>
+        <p className="page-sub">{`${multiSchool(state) && school ? `${school.name} · ` : ""}${j.joint ? "Общий урок · " : ""}${count} ${kids(count)}`}</p>
         {j.joint ? null : <ClassInfo cls={cls} />}
       </div>
       {j.joint ? null : (
@@ -135,7 +141,7 @@ async function uploadExcel(event: ChangeEvent<HTMLInputElement>, state: PanelSta
   closeMenus();
   if (!file) return;
   const school = useNav.getState().school;
-  if (!school) { toast("Сначала выберите школу", "error"); return; }
+  if (!school) { toast("Выберите школу в шапке — ученики добавятся в неё", "error"); return; }
   if (!/\.xlsx$/i.test(file.name)) { toast("Нужен файл Excel .xlsx — скачайте шаблон и заполните его", "error"); return; }
   const form = new FormData();
   form.append("file", file);
@@ -162,11 +168,17 @@ function ExcelMenu({ state }: { state: PanelState }) {
   const open = useNav((s) => s.openWrap === "excelMenu");
   const exportExcel = () => {
     const school = useNav.getState().school;
+    // Во «Всех школах» — журнал всех школ, где я учитель (сервер без school_id так и делает)
+    if (allSchools(state, school)) { downloadFile("/api/excel/export"); return; }
     if (!school) { toast("Сначала выберите школу", "error"); return; }
     downloadFile(`/api/excel/export?school_id=${school}`);
   };
   const openPaste = () => {
-    if (!useNav.getState().school) { toast("Сначала добавьте школу", "error"); return; }
+    closeMenus();
+    if (!useNav.getState().school) {
+      toast(multiSchool(state) ? "Выберите школу в шапке — ученики добавятся в неё" : "Сначала добавьте школу", "error");
+      return;
+    }
     openModal({ kind: "paste" });
   };
   return (

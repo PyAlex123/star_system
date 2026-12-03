@@ -156,17 +156,24 @@ describe("каркас", () => {
     to.mockRestore();
   });
 
-  it("меню школ: смена школы — тема и права этой школы, адрес прежний", async () => {
+  it("меню школ: «Все школы» по умолчанию; школа — её тема и права, выбор помнится во вкладке", async () => {
+    sessionStorage.removeItem("zv_scope");
     vi.stubGlobal("fetch", server());
     mount();
-    await waitFor(() => expect(document.getElementById("schoolLabel")!.textContent).toBe("Школа № 1"));
+    await waitFor(() => expect(document.getElementById("schoolLabel")!.textContent).toBe("Все школы"));
     fireEvent.click(screen.getByRole("button", { name: "Школа" }));
     expect(document.getElementById("schoolMenu")!.className).toBe("menu-wrap side-school open");
+    expect(screen.getByRole("menuitemradio", { name: "Все школы" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Звёздочка" }));
     expect(document.getElementById("schoolLabel")!.textContent).toBe("Звёздочка");
     expect(document.getElementById("schoolMenu")!.className).toBe("menu-wrap side-school");
     await waitFor(() => expect(document.body.classList.contains("no-rewards")).toBe(true));
     expect(document.cookie).toContain("zv_school=2");
+    expect(sessionStorage.getItem("zv_scope")).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "Школа" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Все школы" }));
+    expect(document.getElementById("schoolLabel")!.textContent).toBe("Все школы");
+    expect(sessionStorage.getItem("zv_scope")).toBe("all");
     fireEvent.keyDown(document, { key: "Escape" });
   });
 });

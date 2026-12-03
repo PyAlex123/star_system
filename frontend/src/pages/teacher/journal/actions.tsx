@@ -193,13 +193,12 @@ export async function resetPassword(studentId: number) {
 
 /* ── Классы ── */
 
-export async function createClasses(names: string[]) {
+export async function createClasses(names: string[], school: number) {
   if (!names.length) return;
-  const school = useNav.getState().school;
   try {
     const result = await api<{ created: Array<{ id: number }> }>("/api/classes/bulk", { method: "POST", json: { school_id: school, names } });
     closeModal();
-    if (result.created.length) set({ classId: result.created[0].id, draft: {}, marks: {} });
+    if (result.created.length && school === useNav.getState().school) set({ classId: result.created[0].id, draft: {}, marks: {} });
     await reloadState();
     const made = result.created.length;
     toast(made ? `${plural(made, "Создан", "Создано", "Создано")} ${made} ${plural(made, "класс", "класса", "классов")}` : "Такие классы уже есть",

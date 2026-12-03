@@ -8,8 +8,8 @@ import { useStateQuery } from "../data/api";
 import type { PanelState, Student } from "../data/types";
 import { studentAttendance } from "../lib/attendance";
 import { isoDate } from "../lib/time";
-import { schoolOf, useNav } from "../shell/nav";
-import { permsOf } from "../shell/roles";
+import { useNav } from "../shell/nav";
+import { scopePerms } from "../shell/roles";
 import { openActivity, previewCabinet, removeStudent, resetAvatar, resetToken, toggleRating } from "./actions";
 import { avatarUrl, localToday, PANEL_THEMES } from "./logic";
 import { CredGrid, isLoggedIn } from "./Rows";
@@ -33,7 +33,7 @@ export function SidePanel() {
   const panelId = useJournal((s) => s.panelId);
   const current = useJournal((s) => (panelId ? s.draft[panelId] || 0 : 0));
   const student = state?.students.find((s) => s.id === panelId);
-  const open = Boolean(state && student && PANEL_THEMES.includes(theme) && page === "journal" && permsOf(state.me, schoolOf(state, school)).rewards);
+  const open = Boolean(state && student && PANEL_THEMES.includes(theme) && page === "journal" && scopePerms(state, school).rewards);
   if (!open || !state || !student) {
     return <aside className="side-panel" id="sidePanel" role="dialog" aria-label="Карточка ученика" hidden />;
   }

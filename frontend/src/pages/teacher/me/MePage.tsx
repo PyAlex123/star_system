@@ -15,9 +15,12 @@ import { api, reloadState, useStateQuery } from "../data/api";
 import type { PanelState, Staff } from "../data/types";
 import { Bell } from "../bell/Bell";
 import { ckHours, codeText, monthLabel, shiftMonth, thisMonth } from "../lib/checkin";
-import { dotted } from "../lib/time";
+import { dotted, isoDate } from "../lib/time";
+import { staffWeek, thisWeekDates } from "../lib/week";
+import { WeekColumns } from "../schedule/WeekColumns";
+import { openMyWeek } from "../schedule/store";
 import { schoolOf, useNav } from "../shell/nav";
-import { ADMIN_POSTS, allPosts, isAdmin, POSTS } from "../shell/roles";
+import { ADMIN_POSTS, allPosts, isAdmin, multiSchool, POSTS } from "../shell/roles";
 import { StaffAvatar } from "../shell/Shell";
 import { cabinetState, monthWork, rulesText, weeklyNote, type CabinetData, type CabinetLesson } from "./cabinet";
 
@@ -313,6 +316,27 @@ function Month({ state, month, cabinet, onShift }: {
   );
 }
 
+/* ── Моя неделя ── */
+
+/** «Моя неделя»: одно расписание по всем моим школам — эта неделя колонками (renderCabinetWeek). */
+function MyWeek({ state }: { state: PanelState }) {
+  const mine = (state.schedule || []).some((e) => e.user_id === state.me?.id);
+  const dates = thisWeekDates(0);
+  return (
+    <section className="me-section" id="meWeekBlock" hidden={!mine}>
+      <div className="me-month-head">
+        <h2 className="me-h2">Моя неделя</h2>
+        <button className="btn btn-ghost btn-sm" onClick={openMyWeek}><Icon name="clock" className="ic ic-sm" decorative={false} />Открыть в «Расписании»</button>
+      </div>
+      <div id="meWeek">
+        {mine ? <WeekColumns state={state} week={staffWeek(state.schedule, state.me.id, dates[0], state.classes, state.schools)}
+                             dates={dates} today={isoDate(new Date())} empty="На этой неделе у вас нет уроков по расписанию."
+                             withSchool={multiSchool(state)} schools={state.schools} /> : null}
+      </div>
+    </section>
+  );
+}
+
 /* ── Страница ── */
 
 interface CabinetState { month: string; data: CabinetData | null; error: string }
@@ -340,7 +364,7 @@ export function MePage({ active }: { active: boolean }) {
   return (
     <main className={`page${active ? " active" : ""}`} id="page-me">
       <Head me={me} />
-      <Bell id="meBell" state={state} school={schoolOf(state, school)} />
+      <Bell id="meBell" state={state} school={{ scope: school }} />
       <div className="me-grid">
         <section className="card sc-block" aria-labelledby="meSchoolsTitle">
           <h2 className="sc-title" id="meSchoolsTitle"><Icon name="school" className="ic ic-sm" decorative={false} />Мои школы</h2>
@@ -348,6 +372,7 @@ export function MePage({ active }: { active: boolean }) {
         </section>
         <Bot me={me} cabinet={cabinet} />
       </div>
+      <MyWeek state={state} />
       <section className="me-section" id="meTodayBlock" hidden={!today.length}>
         <h2 className="me-h2">Мои уроки сегодня</h2>
         <div className="card ck-list" id="meToday">

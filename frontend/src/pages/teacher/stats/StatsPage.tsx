@@ -12,19 +12,22 @@ import type { PanelState } from "../data/types";
 import { openActivity } from "../journal/actions";
 import { avatarUrl, IDLE_LESSONS } from "../journal/logic";
 import { schoolOf, useNav } from "../shell/nav";
-import { permsOf, staffById } from "../shell/roles";
+import { allSchools, scopePerms, staffById } from "../shell/roles";
 import { StaffAvatar } from "../shell/Shell";
 
 export interface StatsClass {
-  id: number; name: string; parallel: number | null; students: number; stars: number; avg: number; lessons: number;
+  id: number; name: string; parallel: number | null; school_id?: number; school?: string; students: number; stars: number; avg: number; lessons: number;
   attendance: number | null; missed: number; planned: number; held: number;
 }
 export interface StatsStudent {
-  id: number; name: string; class_id: number; class_name: string; parallel: number | null; earned: number; period: number;
+  id: number; name: string; class_id: number; class_name: string; parallel: number | null; school_id?: number | null;
+  earned: number; period: number;
   hidden: boolean; idle: boolean; idle_lessons: number; avatar?: { type?: string; value?: string } | null;
 }
 export interface StatsData {
-  school_id: number;
+  /** null — «Все школы»: несколько школ в одном счёте (schools). */
+  school_id: number | null;
+  schools?: Array<{ id: number; name: string }>;
   totals: { students: number; active: number; awarded: number; spent: number; prizes: number; lessons: number; seen: number;
             attendance: number | null; planned: number; held: number };
   weeks: Array<{ week: string; stars: number }>;
@@ -33,33 +36,51 @@ export interface StatsData {
   teachers: Array<{ user_id: number | null; name: string; lessons: number; stars: number }>;
 }
 
-type Scope = "school" | "parallel" | "class";
+/** Рейтинг: school — все ученики показа | one — школа («Все школы») | parallel | class. */
+type Scope = "school" | "one" | "parallel" | "class";
 
 interface StatsState {
   days: number | null;
   data: StatsData | null;
+  /** Чей счёт в data: id школы или "all". */
+  key: number | "all" | null;
   error: string;
   scope: Scope;
   value: number | null;
   rankBy: "earned" | "period";
 }
 
-export const useStats = create<StatsState>(() => ({ days: 30, data: null, error: "", scope: "school", value: null, rankBy: "earned" }));
+export const useStats = create<StatsState>(() => ({
+  days: 30, data: null, key: null, error: "", scope: "school", value: null, rankBy: "earned",
+}));
 
 let ticket = 0;
 
-export async function loadStats(school: number | null) {
-  if (!school) return;
+/** Пересчитать: школа или «Все школы» (key "all" — без school_id). */
+export async function loadStats(key: number | "all") {
   const mine = ++ticket;
-  const { days, data } = useStats.getState();
-  if (!data || data.school_id !== school) useStats.setState({ data: null, error: "" });
+  const { days, data, key: had } = useStats.getState();
+  if (!data || had !== key) useStats.setState({ data: null, key: null, error: "" });
   try {
-    const fresh = await api<StatsData>(`/api/stats?school_id=${school}${days ? `&days=${days}` : ""}`);
+    const params = [key !== "all" ? `school_id=${key}` : "", days ? `days=${days}` : ""].filter(Boolean).join("&");
+    const fresh = await api<StatsData>(`/api/stats${params ? `?${params}` : ""}`);
     if (mine !== ticket) return;            // пока считали, выбрали другой период или школу
-    useStats.setState({ data: fresh, error: "" });
+    // «Параллель» — только у одной школы, «Школа» — только у «Всех школ»
+    const { scope } = useStats.getState();
+    const reset = (!fresh.school_id && scope === "parallel") || (fresh.school_id && scope === "one");
+    useStats.setState({ data: fresh, key, error: "", ...(reset ? { scope: "school" as Scope, value: null } : {}) });
   } catch (error) {
     useStats.setState({ error: (error as Error).message });
   }
+}
+
+/** Во «Всех школах» — несколько школ в одном счёте. */
+export function statsMulti(d: StatsData): boolean { return !d.school_id; }
+
+/** «5-А» или во «Всех школах» — «5-А · Школа Бек». */
+export function statsClassLabel(s: StatsStudent, d: StatsData): string {
+  if (!statsMulti(d) || !s.school_id) return s.class_name;
+  return `${s.class_name} · ${(d.schools || []).find((x) => x.id === s.school_id)?.name || ""}`;
 }
 
 export function periodWord(days: number | null): string {
@@ -68,6 +89,11 @@ export function periodWord(days: number | null): string {
 
 /** Параллели и классы для выбора среза: значение — текущее, если оно есть, иначе первое. */
 export function scopeChoice(d: StatsData, scope: Scope, value: number | null) {
+  if (scope === "one") {
+    const schools = d.schools || [];
+    return { options: schools.map((s) => ({ value: s.id, label: s.name })),
+             value: schools.some((s) => s.id === value) ? value : schools[0]?.id ?? null };
+  }
   if (scope === "parallel") {
     const grades = [...new Set(d.classes.map((c) => c.parallel).filter((g): g is number => Boolean(g)))].sort((a, b) => a - b);
     return { options: grades.map((g) => ({ value: g, label: `${g} параллель` })), value: grades.includes(value!) ? value : grades[0] ?? null };
@@ -82,15 +108,17 @@ export function scopeChoice(d: StatsData, scope: Scope, value: number | null) {
 /** Рейтинг: без скрытых, по срезу, по заработанному за всё время или за период; при равенстве — по имени. */
 export function ranking(d: StatsData, scope: Scope, value: number | null, rankBy: "earned" | "period"): StatsStudent[] {
   let list = d.students.filter((s) => !s.hidden);
+  if (scope === "one") list = list.filter((s) => s.school_id === value);
   if (scope === "parallel") list = list.filter((s) => s.parallel === value);
   if (scope === "class") list = list.filter((s) => s.class_id === value);
   const key = rankBy === "period" ? "period" : "earned";
   return list.sort((a, b) => b[key] - a[key] || a.name.localeCompare(b.name, "ru"));
 }
 
-function ClassTable({ classes }: { classes: StatsClass[] }) {
+function ClassTable({ classes, multi }: { classes: StatsClass[]; multi: boolean }) {
   if (!classes.length) return <p className="muted">Классов пока нет.</p>;
   let lastParallel: number | null | undefined;
+  let lastSchool: number | undefined;
   return (
     <div className="st-table cls">
       <div className="st-row st-headrow"><span>Класс</span><span className="r">Учеников</span><span className="r">Звёзд</span>
@@ -98,10 +126,16 @@ function ClassTable({ classes }: { classes: StatsClass[] }) {
         <span className="r" title="Проведено уроков из запланированных по расписанию">План</span>
         <span className="r" title="Доля уроков, на которых ученики были (опоздавшие — были)">Посещ.</span></div>
       {classes.map((c) => {
+        // Во «Всех школах» — сначала школа, внутри — параллели
+        const schoolHead = multi && c.school_id !== lastSchool
+          ? <div className="st-group st-school" key={`s${c.school_id}`}>{c.school || ""}</div> : null;
+        if (schoolHead) lastParallel = undefined;
+        lastSchool = c.school_id;
         const head = c.parallel !== lastParallel
-          ? <div className="st-group">{c.parallel ? `${c.parallel} параллель` : "Без параллели"}</div> : null;
+          ? <div className="st-group" key={`p${c.id}`}>{c.parallel ? `${c.parallel} параллель` : "Без параллели"}</div> : null;
         lastParallel = c.parallel;
         return [
+          schoolHead,
           head,
           <div className="st-row" key={c.id}>
             <button className="link" onClick={() => useStats.setState({ scope: "class", value: c.id })}>{c.name}</button>
@@ -116,7 +150,7 @@ function ClassTable({ classes }: { classes: StatsClass[] }) {
   );
 }
 
-function IdleList({ students }: { students: StatsStudent[] }) {
+function IdleList({ students, d }: { students: StatsStudent[]; d: StatsData }) {
   const idle = students.filter((s) => s.idle).sort((a, b) => b.idle_lessons - a.idle_lessons);
   if (!idle.length) return <p className="muted">Все ученики получали звёзды на последних уроках.</p>;
   return <>
@@ -124,7 +158,7 @@ function IdleList({ students }: { students: StatsStudent[] }) {
     <div className="st-table">{idle.slice(0, 12).map((s) => (
       <div className="st-row" key={s.id}>
         <button className="link" onClick={() => void openActivity(s.id)}>{s.name}</button>
-        <span className="muted">{s.class_name}</span>
+        <span className="muted">{statsClassLabel(s, d)}</span>
         <span className="r">{`${s.idle_lessons} ${plural(s.idle_lessons, "урок", "урока", "уроков")}`}</span></div>
     ))}</div>
     {idle.length > 12 ? <p className="muted st-note">{`и ещё ${idle.length - 12}`}</p> : null}
@@ -143,7 +177,7 @@ function Ranking({ d, scope, value, rankBy, days }: { d: StatsData; scope: Scope
         <span className="num st-place">{i + 1}</span>
         <img src={avatarUrl(s as never)} alt="" loading="lazy" />
         <button className="link" onClick={() => void openActivity(s.id)}>{s.name}</button>
-        <span className="muted">{s.class_name}</span>
+        <span className="muted">{statsClassLabel(s, d)}</span>
         <span className="meter" aria-hidden="true"><i style={{ width: `${Math.round((s[key] / max) * 100)}%` }} /></span>
         <span className="r num">{`${fmt(s[key])} ★`}</span>
       </div>
@@ -155,11 +189,12 @@ function Ranking({ d, scope, value, rankBy, days }: { d: StatsData; scope: Scope
 function Report({ state, d }: { state: PanelState; d: StatsData }) {
   const st = useStats();
   const schoolId = useNav((s) => s.school);
-  const perms = permsOf(state.me, schoolOf(state, schoolId));
+  const perms = scopePerms(state, schoolId);
   const t = d.totals;
   const share = t.students ? Math.round((t.active / t.students) * 100) : 0;
   const pw = periodWord(st.days);
   const choice = scopeChoice(d, st.scope, st.value);
+  const multi = statsMulti(d);
   return (
     <div id="statsHost">
       <div className="tiles stat-tiles">
@@ -179,12 +214,12 @@ function Report({ state, d }: { state: PanelState; d: StatsData }) {
 
       <div className="stat-cols">
         <section className="card stat-card">
-          <h2 className="eyebrow">Классы</h2>
-          <ClassTable classes={d.classes} />
+          <h2 className="eyebrow">{multi ? "Классы по школам" : "Классы"}</h2>
+          <ClassTable classes={d.classes} multi={multi} />
         </section>
         <section className="card stat-card">
           <h2 className="eyebrow">Давно без звёзд</h2>
-          <IdleList students={d.students} />
+          <IdleList students={d.students} d={d} />
         </section>
       </div>
 
@@ -192,12 +227,21 @@ function Report({ state, d }: { state: PanelState; d: StatsData }) {
         <div className="stat-head">
           <h2 className="eyebrow">Рейтинг учеников</h2>
           <div className="seg" role="radiogroup" aria-label="Уровень">
-            {([["school", "Школа"], ["parallel", "Параллель"], ["class", "Класс"]] as const).map(([k, n]) => (
+            {(multi ? [["school", "Все школы"], ["one", "Школа"], ["class", "Класс"]] as const
+              : [["school", "Школа"], ["parallel", "Параллель"], ["class", "Класс"]] as const).map(([k, n]) => (
               <button key={k} role="radio" aria-checked={st.scope === k} onClick={() => useStats.setState({ scope: k, value: null })}>{n}</button>
             ))}
           </div>
-          {st.scope === "school" ? null : (
-            <select aria-label={st.scope === "parallel" ? "Параллель" : "Класс"} value={choice.value ?? ""}
+          {st.scope === "school" ? null : st.scope === "class" && multi ? (
+            <select aria-label="Класс" value={choice.value ?? ""} onChange={(e) => useStats.setState({ value: parseInt(e.target.value) })}>
+              {(d.schools || []).map((s) => (
+                <optgroup key={s.id} label={s.name}>
+                  {d.classes.filter((c) => c.school_id === s.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          ) : (
+            <select aria-label={st.scope === "one" ? "Школа" : st.scope === "parallel" ? "Параллель" : "Класс"} value={choice.value ?? ""}
                     onChange={(e) => useStats.setState({ value: parseInt(e.target.value) })}>
               {choice.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
@@ -233,16 +277,19 @@ export function StatsPage({ active }: { active: boolean }) {
   const visit = useNav((s) => s.visits.stats || 0);
   const st = useStats();
   // Каждый заход, смена школы или периода и новый снимок, пока раздел открыт, — пересчитать
-  useEffect(() => { if (active && state) void loadStats(schoolId); }, [active, visit, schoolId, st.days, state]);
+  const all = allSchools(state, schoolId);
+  const key: number | "all" | null = schoolId ?? (all ? "all" : null);     // «Все школы» — без school_id
+  useEffect(() => { if (active && state && key !== null) void loadStats(key); }, [active, visit, key, st.days, state]);
   const className = `page${active ? " active" : ""}`;
-  const school = schoolOf(state, schoolId);
+  const count = st.data?.schools?.length || 0;
   return (
     <main className={className} id="page-stats">
       <div className="page-head">
         <div>
           <h1 className="page-title">Статистика</h1>
-          <p className="page-sub" id="statsSub">{st.data && state
-            ? `${schoolOf(state, st.data.school_id)?.name || ""} · ${periodWord(st.days)}` : "Звёзды, уроки и активность учеников школы."}</p>
+          <p className="page-sub" id="statsSub">{st.data && state ? (statsMulti(st.data)
+            ? `Все школы · ${count} ${plural(count, "школа", "школы", "школ")} · ${periodWord(st.days)}`
+            : `${schoolOf(state, st.data.school_id)?.name || ""} · ${periodWord(st.days)}`) : "Звёзды, уроки и активность учеников школы."}</p>
         </div>
         <div className="seg" role="radiogroup" aria-label="Период" id="statsPeriod">
           {([[7, "7 дней"], [30, "30 дней"], [90, "90 дней"], [null, "Всё время"]] as const).map(([days, label]) => (
@@ -252,9 +299,9 @@ export function StatsPage({ active }: { active: boolean }) {
         </div>
       </div>
       {!state ? <div id="statsHost" />
-        : !school ? <div id="statsHost"><div className="card empty"><Icon name="school" className="ic ic-xl" /><b>Школ пока нет</b></div></div>
+        : key === null ? <div id="statsHost"><div className="card empty"><Icon name="school" className="ic ic-xl" /><b>Школ пока нет</b></div></div>
         : st.error ? <div id="statsHost"><div className="card empty">{st.error}</div></div>
-        : !st.data || st.data.school_id !== school.id ? <div id="statsHost"><div className="card empty">Считаем…</div></div>
+        : !st.data || st.key !== key ? <div id="statsHost"><div className="card empty">Считаем…</div></div>
         : <Report state={state} d={st.data} />}
     </main>
   );

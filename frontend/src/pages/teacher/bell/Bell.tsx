@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Icon } from "../../../shared/ui/Icon";
 import type { PanelState, School } from "../data/types";
-import { bellView, leftText, leftWords } from "./bell";
+import { bellSchool, bellView, leftText, leftWords } from "./bell";
 
 /** «Сейчас», обновляемое раз в interval мс, пока вкладка видна. */
 export function useNow(interval: number): Date {
@@ -15,9 +15,11 @@ export function useNow(interval: number): Date {
   return now;
 }
 
-export function Bell({ id, state, school }: { id: string; state: PanelState; school: School | null }) {
+/** school — школа звонка или «по выбору в шапке» ({ scope: id выбранной школы или null — «Все школы»}). */
+export function Bell({ id, state, school }: { id: string; state: PanelState; school: School | null | { scope: number | null } }) {
   const now = useNow(1000);
-  const view = bellView(state, school, now);
+  const where = school && "scope" in school ? bellSchool(state, school.scope, now) : school;
+  const view = bellView(state, where, now);
   return (
     <div className="bell-host" id={id} hidden={!view}>
       {view ? (

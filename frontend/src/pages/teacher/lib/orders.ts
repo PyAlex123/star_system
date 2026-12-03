@@ -2,22 +2,26 @@
    schoolOrders, orderAgo и CATEGORY_NAMES из static/js/teacher.js (строки 12, 2000–2038). */
 import { formatDay } from "../../../shared/lib/dates";
 import type { Order, PanelState, Prize } from "../data/types";
+import { scopeSchools } from "../shell/roles";
 import { isoDate } from "./time";
 
 export const CATEGORY_NAMES: Record<string, string> = { small: "Небольшой приз", medium: "Средний приз", large: "Большой приз" };
 
-/** Призы выбранной школы: общие и от её администрации. */
+/** Призы выбранной школы: общие и от её администрации; во «Всех школах» (school = null) — общие и всех школ. */
 export function schoolPrizes(state: PanelState | undefined, school: number | null): Prize[] {
-  return (state?.prizes || []).filter((p) => !p.school_id || p.school_id === school);
+  const schools = new Set(scopeSchools(state, school).map((s) => s.id));
+  return (state?.prizes || []).filter((p) => !p.school_id || schools.has(p.school_id));
 }
 
-/** Покупки учеников выбранной школы (сервер отдаёт их только тем, кто выдаёт). status — только такие. */
+/** Покупки учеников выбранной школы, во «Всех школах» — всех (сервер отдаёт их только тем, кто выдаёт).
+ *  status — только такие. */
 export function schoolOrders(state: PanelState | undefined, school: number | null, status: string | null = null): Order[] {
   if (!state) return [];
+  const schools = new Set(scopeSchools(state, school).map((s) => s.id));
   const schoolOfClass = new Map(state.classes.map((c) => [c.id, c.school_id]));
   const classOf = new Map(state.students.map((s) => [s.id, s.class_id]));
   return (state.orders || []).filter((o) => classOf.has(o.student_id)
-    && schoolOfClass.get(classOf.get(o.student_id)!) === school && (!status || o.status === status));
+    && schools.has(schoolOfClass.get(classOf.get(o.student_id)!)!) && (!status || o.status === status));
 }
 
 /** «сегодня, 08:20» или «24 ноября, 08:20». */

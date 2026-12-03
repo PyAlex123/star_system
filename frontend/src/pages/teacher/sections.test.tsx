@@ -13,7 +13,7 @@ import { lessonEntries, lessonMeta } from "./lessons/LessonsPage";
 import { emptyShowcase, prizePayload, scopedPrizes } from "./prizes/PrizesPage";
 import { resetBadges } from "./shell/badges";
 import { resetNav } from "./shell/nav";
-import { canEditPrize, permsOf } from "./shell/roles";
+import { canEditPrize } from "./shell/roles";
 import { periodWord, ranking, scopeChoice, type StatsData } from "./stats/StatsPage";
 import { TeacherApp } from "./TeacherApp";
 
@@ -95,10 +95,9 @@ describe("покупки и призы", () => {
     expect(emptyShowcase(all, "common", false).title).toBe("Общих призов пока нет");
   });
   it("кто правит приз: администратор — любой, руководство школы — только призы школы", () => {
-    const school = STATE.schools[0];
-    const head = permsOf({ ...STATE.me, posts: { 1: ["director"] } }, school);
-    const teacher = permsOf(STATE.me, school);
-    const admin = permsOf({ ...STATE.me, role: "superadmin", posts: {} }, school);
+    const head = { ...STATE.me, posts: { 1: ["director"] } };
+    const teacher = STATE.me;
+    const admin = { ...STATE.me, role: "superadmin", posts: {} };
     const [common, own] = [STATE.prizes![0], STATE.prizes![2]];
     expect([canEditPrize(admin, common), canEditPrize(head, common), canEditPrize(head, own), canEditPrize(teacher, own)])
       .toEqual([true, false, true, false]);
@@ -194,6 +193,7 @@ beforeEach(() => {
   window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   document.body.className = "teacher";
   document.cookie = "zv_school=; max-age=0; path=/";
+  sessionStorage.setItem("zv_scope", "1");       // школа выбрана в шапке («Все школы» — отдельные случаи)
 });
 afterEach(() => vi.unstubAllGlobals());
 

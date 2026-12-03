@@ -17,7 +17,7 @@ import { badgeText, moreCount, useBadges, waitingOrders } from "./badges";
 import {
   closeMenus, openSchoolCard, REST_PAGES, schoolOf, selectSchool, switchPage, toggleNavMore, toggleSchoolMenu, useNav,
 } from "./nav";
-import { isKindergarten, permsOf, postsLabel } from "./roles";
+import { allSchools, isKindergarten, multiSchool, postsLabel, scopeClasses, scopePerms } from "./roles";
 
 /** Аватар сотрудника: своё фото или кружок с инициалами (staffAvatar). */
 export function StaffAvatar({ user, className = "" }: { user: Staff; className?: string }) {
@@ -99,7 +99,8 @@ function SchoolMenu() {
   const open = useNav((s) => s.openWrap === "schoolMenu");
   const school = schoolOf(state, schoolId);
   const admin = state?.me.role === "superadmin";
-  const count = state ? sortedClasses(state.classes, schoolId).length : 0;
+  const all = allSchools(state, schoolId);
+  const count = !state ? 0 : all ? scopeClasses(state, null).length : sortedClasses(state.classes, schoolId).length;
   const item = (s: School) => {
     const on = s.id === schoolId;
     return (
@@ -116,20 +117,26 @@ function SchoolMenu() {
               aria-expanded={open} title="Школа" aria-label="Школа">
         <Icon name="school" className="ic ic-sm" decorative={false} />
         <span className="chip-text">
-          <span className="chip-main" id="schoolLabel">{state ? school?.name || "Нет школы" : "—"}</span>
-          <span className="chip-dim" id="schoolCount">{school ? `${count} ${plural(count, "класс", "класса", "классов")}` : ""}</span>
+          <span className="chip-main" id="schoolLabel">{state ? (all ? "Все школы" : school?.name || "Нет школы") : "—"}</span>
+          <span className="chip-dim" id="schoolCount">{school || all ? `${count} ${plural(count, "класс", "класса", "классов")}` : ""}</span>
         </span>
         <Icon name="chevron-down" className="ic ic-sm chev" decorative={false} />
       </button>
       <div className="menu" role="menu" id="schoolMenuList">
         {state ? <>
+          {/* «Все школы» — первым пунктом, у кого школ больше одной */}
+          {multiSchool(state) ? <>
+            <button role="menuitemradio" aria-checked={all} className={all ? "checked" : ""} onClick={() => selectSchool(null)}>
+              <span>Все школы</span>{all ? <Icon name="check" className="ic ic-sm" /> : null}</button>
+            <div className="menu-sep" />
+          </> : null}
           {schools.filter((s) => !isKindergarten(s)).map(item)}
           {gardens.length ? <><div className="menu-caption" role="presentation">Детские сады</div>{gardens.map(item)}</> : null}
-          {schools.length ? <div className="menu-sep" /> : null}
+          {schools.length && (school || admin) ? <div className="menu-sep" /> : null}
           {school ? <button role="menuitem" onClick={openTheme}><Icon name="palette" className="ic ic-sm" />Оформление школы…</button> : null}
           {admin ? <>
-            <button role="menuitem" onClick={() => { closeMenus(); if (school) openSchoolCard(school.id); else switchPage("schools"); }}><Icon name="school" className="ic ic-sm" />Карточка школы…</button>
-            <button role="menuitem" onClick={() => { closeMenus(); switchPage("schools"); }}><Icon name="grid" className="ic ic-sm" />Все школы</button>
+            {school ? <button role="menuitem" onClick={() => { closeMenus(); openSchoolCard(school.id); }}><Icon name="school" className="ic ic-sm" />Карточка школы…</button> : null}
+            <button role="menuitem" onClick={() => { closeMenus(); switchPage("schools"); }}><Icon name="grid" className="ic ic-sm" />Раздел «Школы»</button>
           </> : null}
         </> : null}
       </div>
@@ -179,7 +186,7 @@ export function Side() {
   const navMore = useNav((s) => s.navMore);
   const counts = useBadges();
   const me = state?.me;
-  const perms = permsOf(me, schoolOf(state, schoolId));
+  const perms = scopePerms(state, schoolId);
   const values: Record<string, number> = {
     prizesNavCount: waitingOrders(state, schoolId, perms), tasksNavCount: counts.desk,
     chatsNavCount: counts.chats, checkinNavCount: counts.checkin,

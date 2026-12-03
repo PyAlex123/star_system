@@ -4,7 +4,7 @@ import type { PanelState } from "../data/types";
 import { ckHours, codeText, ckStateLabel, monthLabel, shiftMonth, thisMonth } from "../lib/checkin";
 import { bellRows, combinedName, entryShownOn, isoWeekday } from "../lib/time";
 import { cabinetState, monthWork, rulesText, weeklyNote } from "../me/cabinet";
-import { bellMoment, bellView, leftText, leftWords } from "./bell";
+import { bellMoment, bellSchoolAt, bellView, leftText, leftWords } from "./bell";
 
 const slots = [{ start: "08:30", end: "09:15", n: 1 }, { start: "09:25", end: "10:10", n: 2 }];
 
@@ -74,4 +74,15 @@ describe("отметки в «Моём кабинете»", () => {
     ];
     expect(monthWork(lessons, 2, new Date(2026, 10, 1))).toEqual({ lessons: 2, stars: 13, classes: 2 });
   });
+});
+
+it("звонок во «Всех школах»: школа урока, который идёт; иначе следующего; иначе последнего сегодня", () => {
+  const E = (user: number, start: string, end: string, cls: number) => ({
+    id: 0, class_id: cls, weekday: 3, start, end, lesson: null, room: "", user_id: user, created_at: "2026-09-01", valid_from: null, valid_to: null,
+  });
+  const schedule = [E(2, "09:00", "09:45", 1), E(2, "13:00", "13:30", 3), E(3, "11:00", "11:45", 1)];
+  const classes = [{ id: 1, school_id: 1 }, { id: 3, school_id: 2 }];
+  const at = (h: number, m: number, user = 2) => bellSchoolAt(schedule, classes, user, new Date(2026, 11, 2, h, m));
+  expect([at(8, 0), at(9, 10), at(10, 0), at(13, 10), at(16, 0)]).toEqual([1, 1, 2, 2, 2]);
+  expect(at(9, 10, 5), "своих уроков сегодня нет — звонка нет").toBeNull();
 });

@@ -18,7 +18,7 @@ import { countMarks, MARKS } from "../lib/attendance";
 import { CATEGORY_NAMES, orderAgo } from "../lib/orders";
 import { combinedName, dotted, sortedClasses } from "../lib/time";
 import { closeMenus, schoolOf, useNav } from "../shell/nav";
-import { isKindergarten, permsOf } from "../shell/roles";
+import { isKindergarten, scopePerms } from "../shell/roles";
 import {
   addPasted, clearClass, createClasses, deductStars, giveFromShowcase, issueOrder, removeClass, resetPassword, resetToken,
   saveClass, saveLogin, submitLesson,
@@ -43,7 +43,7 @@ function FinishModal({ state }: { state: PanelState }) {
   const day = lessonDay();
   const cls = state.classes.find((c) => c.id === j.classId);
   const title = j.joint ? jointTitle(state, j.joint) : cls?.name || "";
-  const withStars = permsOf(state.me, schoolOf(state, school)).rewards;
+  const withStars = scopePerms(state, school).rewards;
   const counts = countMarks(j.marks, list.map((s) => s.id));
   const where = (s: Student) => (j.joint ? <span className="muted">{`· ${state.classes.find((c) => c.id === s.class_id)?.name || ""}`}</span> : null);
   const zero = list.length - given.length;
@@ -311,8 +311,11 @@ function ActivityModal() {
 /* ── Добавить классы ── */
 
 function ClassesModal({ state }: { state: PanelState }) {
-  const open = useJournal((s) => s.modal?.kind === "classes");
-  const schoolId = useNav((s) => s.school);
+  const modal = useJournal((s) => s.modal);
+  const open = modal?.kind === "classes";
+  const last = useRef<number | null>(null);          // школа окна — и пока оно закрывается
+  if (open) last.current = modal.school;
+  const schoolId = last.current;
   const school = schoolOf(state, schoolId);
   const garden = isKindergarten(school);
   const [picked, setPicked] = useState<string[]>([]);
@@ -349,7 +352,7 @@ function ClassesModal({ state }: { state: PanelState }) {
       </div>
       <div className="modal-actions">
         <button className="btn btn-ghost" onClick={closeModal}>Отмена</button>
-        <button className="btn" id="classGridSubmit" onClick={() => void createClasses(names)} disabled={!names.length}>{gridButtonText(names.length, garden)}</button>
+        <button className="btn" id="classGridSubmit" onClick={() => void createClasses(names, school!.id)} disabled={!names.length}>{gridButtonText(names.length, garden)}</button>
       </div>
     </Modal>
   );

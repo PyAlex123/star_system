@@ -11,7 +11,7 @@ import type { PanelState, Student } from "../data/types";
 import { isAway, toggleMark, type Mark } from "../lib/attendance";
 import { sortedClasses } from "../lib/time";
 import { confirmAsk } from "../shell/dialogs";
-import { closeMenus, setArg, setRoute, showPage, useNav } from "../shell/nav";
+import { closeMenus, leaveVisit, setArg, setRoute, showPage, useNav, visitSchool } from "../shell/nav";
 import {
   classGotOn, clampDraft, localToday, PANEL_THEMES, starWord, trimDraft, usedBank,
 } from "./logic";
@@ -19,7 +19,7 @@ import {
 export type RowPop = { kind: "code" | "more"; id: number } | null;
 
 export type JournalModal =
-  | { kind: "classes" } | { kind: "class" } | { kind: "joint" } | { kind: "finish" } | { kind: "paste" }
+  | { kind: "classes"; school: number } | { kind: "class" } | { kind: "joint" } | { kind: "finish" } | { kind: "paste" }
   | { kind: "give"; id: number } | { kind: "deduct"; id: number } | { kind: "qr"; id: number }
   | { kind: "activity"; data: ActivityData };
 
@@ -135,11 +135,18 @@ async function guarded(action: () => void) {
   if (await leaveDraft()) action();
 }
 
+/** Класс другой школы (из «Всех школ», задачи или «Моей недели») — в его школу на время. */
+function visitClassSchool(id: number) {
+  const school = stateNow()?.classes.find((c) => c.id === id)?.school_id;
+  if (school !== undefined && school !== useNav.getState().school) visitSchool(school);
+}
+
 /** Открыть журнал класса (из плитки или полоски уроков дня). */
 export function selectClass(id: number) {
   const j = get();
   if (j.view === "class" && !j.joint && j.classId === id) return;
   void guarded(() => {
+    visitClassSchool(id);
     set({ ...EMPTY, joint: null, classId: id, view: "class" });
     writeRoute();
     window.scrollTo(0, 0);
@@ -150,11 +157,14 @@ export function selectClass(id: number) {
 export function openJoint(ids: number[]) {
   const state = stateNow();
   if (!state) return;
-  const list = sortedClasses(state.classes, useNav.getState().school).map((c) => c.id).filter((id) => ids.includes(id));
+  // Общий урок — классы одной школы; из «Всех школ» — на время в неё
+  const school = state.classes.find((c) => c.id === ids[0])?.school_id ?? null;
+  const list = sortedClasses(state.classes, school).map((c) => c.id).filter((id) => ids.includes(id));
   if (list.length < 2) { if (list.length) selectClass(list[0]); return; }
   const j = get();
   if (j.view === "class" && j.joint?.join() === list.join()) return;
   void guarded(() => {
+    visitClassSchool(list[0]);
     set({ ...EMPTY, joint: list, classId: list[0], view: "class" });
     writeRoute();
     window.scrollTo(0, 0);
@@ -164,6 +174,7 @@ export function openJoint(ids: number[]) {
 /** Открыть журнал класса (или общий урок) на дату урока — с «Главной». */
 export function openJournalAt(date: string, ids: number[]) {
   void guarded(() => {
+    visitClassSchool(ids[0]);
     set({ ...EMPTY, joint: null, view: "home" });
     showPage("journal");
     setLessonDate(date);
@@ -177,6 +188,7 @@ export function goJournalHome() {
   if (get().view !== "class") return;
   void guarded(() => {
     set({ ...EMPTY, joint: null, view: "home" });
+    leaveVisit();
     writeRoute();
     window.scrollTo(0, 0);
   });

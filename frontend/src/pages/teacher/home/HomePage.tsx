@@ -7,9 +7,9 @@ import { formatDay } from "../../../shared/lib/dates";
 import { fmt, plural } from "../../../shared/lib/words";
 import { Icon } from "../../../shared/ui/Icon";
 import { Bell, useNow } from "../bell/Bell";
-import { bellView } from "../bell/bell";
+import { bellSchool, bellView } from "../bell/bell";
 import { useStateQuery } from "../data/api";
-import { loadCheckinMonth, loadDeskHome, loadPlans, useSide } from "../data/side";
+import { loadCheckinMonth, loadDeskHome, loadPlans, plansKey, useSide } from "../data/side";
 import type { PanelState, School } from "../data/types";
 import { averageAttendance } from "../lib/attendance";
 import { ckHours, monthLabel } from "../lib/checkin";
@@ -22,7 +22,7 @@ import { classStudents, openJournalAt } from "../journal/store";
 import { monthWork } from "../me/cabinet";
 import { links } from "../shell/links";
 import { schoolOf, switchPage, useNav } from "../shell/nav";
-import { canDesk, isAdmin, permsOf, postsLabel, staffName } from "../shell/roles";
+import { allSchools, canDesk, isAdmin, postsLabel, scopeClasses, scopePerms, staffName, teachSchools } from "../shell/roles";
 import {
   activityGrid, HOME_ACTIVITY_WEEKS, HOME_MONTHS_SHORT, HOME_TODO_MAX, homeOccurrences, missedLessons, markStreak,
   nextSchoolDay, weekProgress, type Occurrence,
@@ -34,7 +34,11 @@ const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth()
 
 interface Ctx {
   state: PanelState;
-  school: School;
+  /** Школы «Главной»: выбранная или (во «Всех школах») все, где я веду уроки. */
+  schools: School[];
+  all: boolean;
+  /** Ключ планов: id школы или "all". */
+  key: number | "all" | null;
   admin: boolean;
   teaches: boolean;
   today: string;
@@ -44,13 +48,27 @@ interface Ctx {
 
 /* ── Что считать: мои занятия и уроки (руководству центра — всей школы) ── */
 
-function homeEntries(c: Ctx) {
-  const all = schoolSchedule(c.state, c.school.id);
+/** Занятия «Главной» в школе: мои; руководству центра — всех учителей. */
+function homeEntries(c: Ctx, schoolId: number) {
+  const all = schoolSchedule(c.state, schoolId);
   return c.admin ? all : all.filter((e) => e.user_id === c.state.me?.id);
 }
 
+/** Уроки по расписанию с from по to во всех школах «Главной». Номера уроков у школ свои — уроки считаются
+ *  по школам, у каждого — school. */
+function homeItems(c: Ctx, from: string, to: string): Occurrence[] {
+  return c.schools
+    .flatMap((s) => homeOccurrences(homeEntries(c, s.id), c.state.lessons, from, to).map((o) => ({ ...o, school: s.id })))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+}
+
+/** Классы школ «Главной» — для записей журнала и итогов месяца. */
 function homeClassIds(c: Ctx): Set<number> {
-  return new Set(sortedClasses(c.state.classes, c.school.id).map((x) => x.id));
+  return new Set(c.schools.flatMap((s) => sortedClasses(c.state.classes, s.id)).map((x) => x.id));
+}
+
+function schoolName(c: Ctx, id: number | undefined): string {
+  return c.state.schools.find((s) => s.id === id)?.name || "";
 }
 
 function homeMarked(c: Ctx) {
@@ -60,26 +78,31 @@ function homeMarked(c: Ctx) {
 
 /** Классы урока по порядку списка классов: «5-А + 5-Б». */
 function homeClassNames(c: Ctx, item: Occurrence): string {
-  const order = new Map(sortedClasses(c.state.classes, c.school.id).map((x, i) => [x.id, i]));
+  const order = new Map(scopeClasses(c.state, c.all ? null : c.schools[0]?.id ?? null).map((x, i) => [x.id, i]));
   return entriesName(c.state, [...item.entries].sort((a, b) => (order.get(a.class_id) ?? 0) - (order.get(b.class_id) ?? 0)));
 }
 
-/** Подпись урока: метка, номер урока, кабинет, учитель (руководству центра). */
+/** Подпись урока: школа (во «Всех школах»), метка, номер урока, кабинет, учитель (руководству центра). */
 function homeLessonMeta(c: Ctx, item: Occurrence): string {
   const room = lessonRoom(item.entries, c.state.classes);
   const teachers = c.admin ? [...new Set(item.entries.map((e) => staffName(c.state, e.user_id)).filter(Boolean))] : [];
   const tag = tagById(c.state, item.entries[0]?.tag)?.name || "";
-  return [tag, item.lesson ? lessonLabel(c.school, item.lesson) : "", room ? `каб. ${room}` : "", ...teachers].filter(Boolean).join(" · ");
+  const school = c.all ? schoolName(c, item.school) : "";      // во «Всех школах» — чей урок
+  return [school, tag, item.lesson ? homeLessonLabel(c, item) : "", room ? `каб. ${room}` : "", ...teachers].filter(Boolean).join(" · ");
 }
 
+/** «2-й урок» (по звонкам школы урока) или время начала, если занятие не по звонкам. */
 function homeLessonLabel(c: Ctx, item: Occurrence): string {
-  return item.lesson ? lessonLabel(c.school, item.lesson) : item.start;
+  const school = c.state.schools.find((s) => s.id === item.school) || c.schools[0] || null;
+  return item.lesson ? lessonLabel(school, item.lesson) : item.start;
 }
 
-/** Мои планы: учителю — классы, где он ведёт занятия; руководству центра — все классы школы. */
+/** Мои планы: учителю — классы, где он ведёт занятия; руководству центра — все классы школы (во «Всех школах» —
+ *  школ, где я веду уроки). */
 function homePlans(c: Ctx, plans: Plan[] | null): Plan[] | null {
   if (!plans) return null;
-  return c.admin ? plans : plans.filter((p) => p.teachers.includes(c.state.me?.id));
+  const schools = new Set(c.schools.map((s) => s.id));
+  return plans.filter((p) => schools.has(p.school_id!) && (c.admin || p.teachers.includes(c.state.me?.id)));
 }
 
 /* ── Блоки ── */
@@ -147,7 +170,7 @@ function Counters({ c, occurrences, missed }: { c: Ctx; occurrences: Occurrence[
 
 function Todo({ c, missed, waiting }: { c: Ctx; missed: Occurrence[]; waiting: number }) {
   const deskHome = useSide((s) => s.deskHome);
-  const plansAll = useSide((s) => (s.plans && s.plans.school === c.school.id ? s.plans.plans : null));
+  const plansAll = useSide((s) => (s.plans && s.plans.school === c.key ? s.plans.plans : null));
   const rows: React.ReactNode[] = [];
   // Задачи на сегодня и просроченные (руководству — новые просьбы)
   if (deskHome && canDesk(c.state.me)) {
@@ -205,11 +228,12 @@ function Todo({ c, missed, waiting }: { c: Ctx; missed: Occurrence[]; waiting: n
     const [, m, d] = item.date.split("-");
     const ids = item.dueIds.length ? item.dueIds : item.classIds;
     const teacher = c.admin ? [...new Set(item.entries.map((e) => staffName(c.state, e.user_id)).filter(Boolean))].join(", ") : "";
+    const where = c.all ? schoolName(c, item.school) : "";      // во «Всех школах» — чей урок
     rows.push(
       <div className="home-todo" key={`m${item.date}${item.start}${ids.join("+")}`}>
         <span className="home-todo-ic"><Icon name="book" /></span>
         <span className="home-what"><b>{`${homeClassNames(c, item)} · ${d}.${m} · ${homeLessonLabel(c, item)}`}</b>
-          <small>{`${teacher ? `${teacher} · ` : ""}урок не отмечен в журнале`}</small></span>
+          <small>{`${[where, teacher].filter(Boolean).map((t) => `${t} · `).join("")}урок не отмечен в журнале`}</small></span>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => openJournalAt(item.date, ids)}>Открыть журнал</button>
       </div>,
     );
@@ -287,12 +311,12 @@ function Day({ c, id, items, open }: { c: Ctx; id: string; items: Occurrence[]; 
 }
 
 function Month({ c, rewards, offset, setOffset }: { c: Ctx; rewards: boolean; offset: number; setOffset: (n: number) => void }) {
-  const plansAll = useSide((s) => (s.plans && s.plans.school === c.school.id ? s.plans.plans : null));
+  const plansAll = useSide((s) => (s.plans && s.plans.school === c.key ? s.plans.plans : null));
   const month = new Date(c.now.getFullYear(), c.now.getMonth() + offset, 1);
   const work = monthWork(c.state.lessons, c.admin ? null : c.state.me?.id, month, homeClassIds(c));
   // Средняя посещаемость моих уроков за месяц (руководству — всех уроков школы)
   const key = monthKey(month);
-  const sizes = Object.fromEntries(sortedClasses(c.state.classes, c.school.id).map((x) => [x.id, classStudents(c.state, x.id).length]));
+  const sizes = Object.fromEntries([...homeClassIds(c)].map((id) => [id, classStudents(c.state, id).length]));
   const rate = averageAttendance(homeMarked(c).filter((l) => String(l.date).startsWith(key)), sizes);
   // План занятий — по действующим планам на сегодня (не зависит от выбранного месяца)
   const plans = homePlans(c, plansAll);
@@ -361,9 +385,9 @@ function Activity({ c }: { c: Ctx }) {
 }
 
 /** Перерисовка при смене урока или перемены (как tickBells для #homeBell). */
-function useBellKey(state: PanelState | undefined, school: School | null): string {
+function useBellKey(state: PanelState | undefined, schoolId: number | null): string {
   const now = useNow(1000);
-  return state ? bellView(state, school, now)?.key || "" : "";
+  return state ? bellView(state, bellSchool(state, schoolId, now), now)?.key || "" : "";
 }
 
 export function HomePage({ active }: { active: boolean }) {
@@ -372,16 +396,18 @@ export function HomePage({ active }: { active: boolean }) {
   const visit = useNav((s) => s.visits.home || 0);
   const [offset, setOffset] = useState(0);
   const school = schoolOf(state, schoolId);
+  const all = allSchools(state, schoolId);
+  const key = plansKey(schoolId, all);
   useNow(60000);
-  useBellKey(state, school);
+  useBellKey(state, schoolId);
   // Каждый заход: задачи, план занятий школы, отметки за месяц (у каждого — свой срок свежести). До первого
   // захода «Главная» только стоит в разметке: открыли панель на другом разделе — её данные не грузим
   useEffect(() => {
     if (!state || !active || !visit) return;
     void loadDeskHome();
-    void loadPlans(schoolId);
+    void loadPlans(key);
     void loadCheckinMonth(monthKey(new Date()));
-  }, [visit, active, schoolId, Boolean(state)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visit, active, key, Boolean(state)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const className = `page${active ? " active" : ""}`;
   if (!state) return <main className={className} id="page-home" />;
@@ -389,7 +415,8 @@ export function HomePage({ active }: { active: boolean }) {
   const now = new Date();
   const today = isoDate(now);
   const minutes = now.getHours() * 60 + now.getMinutes();
-  const perms = permsOf(me, school);
+  const perms = scopePerms(state, schoolId);
+  const schools = teachSchools(state, schoolId);
   const hello = (
     <section className="card home-hello" aria-labelledby="homeGreeting">
       <div className="home-hello-main">
@@ -397,16 +424,16 @@ export function HomePage({ active }: { active: boolean }) {
         <h1 className="page-title" id="homeGreeting">{me.name ? `Здравствуйте, ${me.name}` : "Здравствуйте"}</h1>
       </div>
       <div className="home-hello-side">
-        <b id="homeSchool">{school?.name || ""}</b>
-        <span id="homePosts">{school ? postsLabel(me, schoolId) : ""}</span>
+        <b id="homeSchool">{all ? `Все школы · ${schools.length} ${plural(schools.length, "школа", "школы", "школ")}` : school?.name || ""}</b>
+        <span id="homePosts">{schools.length ? postsLabel(me, schoolId) : ""}</span>
       </div>
     </section>
   );
-  if (!school) {
+  if (!schools.length) {
     return (
       <main className={className} id="page-home">
         {hello}
-        <Bell id="homeBell" state={state} school={null} />
+        <Bell id="homeBell" state={state} school={{ scope: schoolId }} />
         <nav className="home-quick" id="homeQuick" aria-label="Быстрый переход" />
         <div className="tiles stat-tiles home-counters" id="homeCounters">
           <div className="tile home-note">{isAdmin(me) ? "Школ пока нет — добавьте первую в меню «Школа»." : "Вам пока не открыта ни одна школа."}</div>
@@ -419,18 +446,19 @@ export function HomePage({ active }: { active: boolean }) {
       </main>
     );
   }
-  const c: Ctx = { state, school, admin: perms.admin, teaches: perms.teaches, today, minutes, now };
+  const c: Ctx = { state, schools, all, key, admin: perms.admin, teaches: perms.teaches, today, minutes, now };
   // Уроки отмечаются в любой школе (без наград — посещаемостью); звёзды и призы — только с наградами
   const rewards = perms.rewards;
-  const nextDay = nextSchoolDay(today, school.days);
+  // Следующий учебный день — по самой длинной неделе среди школ (у одной из них может быть суббота)
+  const nextDay = nextSchoolDay(today, Math.max(...schools.map((s) => s.days || 5)));
   const from = shiftDay(weekMonday(today), -7 * (HOME_ACTIVITY_WEEKS - 1));
-  const occurrences = homeOccurrences(homeEntries(c), state.lessons, from, nextDay);
+  const occurrences = homeItems(c, from, nextDay);
   const missed = missedLessons(occurrences, today, minutes);
-  const waiting = rewards ? schoolOrders(state, school.id, "waiting").length : 0;
+  const waiting = rewards ? schoolOrders(state, schoolId, "waiting").length : 0;
   return (
     <main className={className} id="page-home">
       {hello}
-      <Bell id="homeBell" state={state} school={school} />
+      <Bell id="homeBell" state={state} school={{ scope: schoolId }} />
       <Quick c={c} waiting={waiting} rewards={rewards} />
       <Counters c={c} occurrences={occurrences} missed={missed} />
 
