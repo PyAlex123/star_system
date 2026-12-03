@@ -12,6 +12,8 @@ import { JournalModals } from "./journal/Modals";
 import { SidePanel } from "./journal/SidePanel";
 import { wireJournal } from "./journal/wiring";
 import { MePage } from "./me/MePage";
+import { MonitorPage } from "./monitor/MonitorPage";
+import { openLiveFromAddress, wireMonitor } from "./monitor/store";
 import { CardsPage } from "./cards/CardsPage";
 import { HomePage } from "./home/HomePage";
 import { LessonsPage } from "./lessons/LessonsPage";
@@ -45,10 +47,12 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   schedule: SchedulePage,
   checkin: CheckinPage,
   me: MePage,
+  monitor: MonitorPage,
 };
 
 wireJournal();
 wireSchedule();
+wireMonitor();
 const NARROW = new Set(["lessons", "users"]);
 
 function Pages() {
@@ -99,6 +103,7 @@ function useAfterState(state: PanelState | undefined) {
     setRoute(true);
     reportSwitchedLogin();
     openCheckinFromHash();
+    openLiveFromAddress();
   }, [state]);
 }
 
