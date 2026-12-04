@@ -5,7 +5,7 @@
 import { groupByParallel } from "../../../shared/lib/classes";
 import { plural, quoted } from "../../../shared/lib/words";
 import { Icon } from "../../../shared/ui/Icon";
-import { Bell, useNow } from "../bell/Bell";
+import { Bell, useNow } from "../bell/BellWidget";
 import type { ReactElement, ReactNode } from "react";
 import type { PanelState, School } from "../data/types";
 import {

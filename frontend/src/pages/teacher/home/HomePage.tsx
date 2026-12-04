@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { formatDay } from "../../../shared/lib/dates";
 import { fmt, plural } from "../../../shared/lib/words";
 import { Icon } from "../../../shared/ui/Icon";
-import { Bell, useNow } from "../bell/Bell";
+import { Bell, useNow } from "../bell/BellWidget";
 import { bellSchool, bellView } from "../bell/bell";
 import { useStateQuery } from "../data/api";
 import { loadCheckinMonth, loadDeskHome, loadPlans, plansKey, useSide } from "../data/side";

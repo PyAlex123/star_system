@@ -13,7 +13,7 @@ import { PhoneLink } from "../../../shared/ui/PhoneLink";
 import { toast } from "../../../shared/ui/Toast";
 import { api, reloadState, useStateQuery } from "../data/api";
 import type { PanelState, Staff } from "../data/types";
-import { Bell } from "../bell/Bell";
+import { Bell } from "../bell/BellWidget";
 import { ckHours, codeText, monthLabel, shiftMonth, thisMonth } from "../lib/checkin";
 import { dotted, isoDate } from "../lib/time";
 import { staffWeek, thisWeekDates } from "../lib/week";
