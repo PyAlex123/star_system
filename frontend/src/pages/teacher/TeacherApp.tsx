@@ -28,7 +28,6 @@ import { ChatsPage } from "./chats/ChatsPage";
 import { DeskPage } from "./desk/DeskPage";
 import { DeskModals } from "./desk/Modals";
 import { wireDesk } from "./desk/store";
-import { OverviewPage } from "./overview/OverviewPage";
 import { OverviewModals } from "./overview/Modals";
 import { BellsModal } from "./schedule/Modals";
 import { SchoolsPage } from "./schools/SchoolsPage";
@@ -41,9 +40,9 @@ import {
 import { Dialogs, showInfo } from "./shell/dialogs";
 import {
   anyMenuOpen, applyRole, applyRoute, closeMenus, escapeSections, hasDraft, onHistoryMove, PAGES, resolveSchool, setRoute,
-  showPage, syncSchoolTheme, useNav,
+  syncSchoolTheme, useNav,
 } from "./shell/nav";
-import { bodyClasses, isAdmin, scopePerms } from "./shell/roles";
+import { bodyClasses, scopePerms } from "./shell/roles";
 import { logout, ShellModals, Side } from "./shell/Shell";
 
 /** Разделы панели (имена — PAGES в shell/nav.ts). */
@@ -60,7 +59,6 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   chats: ChatsPage,
   me: MePage,
   monitor: MonitorPage,
-  overview: OverviewPage,
   users: UsersPage,
   schools: SchoolsPage,
 };
@@ -112,8 +110,6 @@ function useAfterState(state: PanelState | undefined) {
     void refreshDeskBadge();
     if (!first.current) return;
     first.current = false;
-    // Администратор без адреса раздела начинает с «Обзора»
-    if (!window.location.hash.slice(1) && isAdmin(state.me)) showPage("overview");
     applyRoute();
     void refreshChatBadge();
     setRoute(true);
@@ -138,7 +134,7 @@ function useBodyClasses(state: PanelState | undefined) {
 function useGlobalHandlers() {
   useEffect(() => {
     // Путь события, а не target.closest(): нажатая кнопка к этому моменту может быть уже перерисована
-    const inside = ".menu-wrap, #classMenu, .cell-login, .cell-act, .row-float, .sg-cell, #cellPop, #navRest, #navMore";
+    const inside = ".menu-wrap, #classMenu, .cell-login, .cell-act, .row-float, .sg-cell, #cellPop, #navAll.open, #navMore";
     const onClick = (e: MouseEvent) => {
       if (!e.composedPath().some((el) => (el as Element).matches?.(inside))) closeMenus();
     };

@@ -45,7 +45,7 @@ export function codeText(code: string | null | undefined): string {
 
 /* ── Раздел «Отметки» ── */
 
-export const CK_TABS = ["today", "feed", "queue", "report", "calendar", "audit", "settings"] as const;
+export const CK_TABS = ["today", "queue", "feed", "sheet", "report", "calendar", "audit", "settings"] as const;
 export type CheckinTab = typeof CK_TABS[number];
 
 export const CK_KIND_NAMES: Record<string, string> = { holiday: "Праздник", cancel: "Отмена", substitute: "Замена" };

@@ -1,7 +1,8 @@
-/* «Обзор» — стартовая страница администратора: кто из учителей сейчас на занятии и табель за месяц.
-   Заменяет renderOverview, renderOverviewNow, overviewNow, ovWhere, ovHoursLine, ovMarkChip, tickOverview,
-   openOverviewQueue, ovCells, ovWeekCell, ovTotalCell, renderOverviewSheet, openSheetDay, openSheetLesson,
-   openOverviewDay, startOverviewClock из static/js/overview.js (строки 217–425, 527–530, 577–601). */
+/* Блоки бывшего «Обзора» администратора. «Обзор» слит с «Главной» (решение владельца 05.12.2026):
+   «Сейчас на занятии» (NowSection) стоит на «Главной», табель за месяц (SheetSection) — вкладка «Табель»
+   раздела «Отметки». Заменяет renderOverviewNow, overviewNow, ovWhere, ovHoursLine, ovMarkChip, tickOverview,
+   ovCells, ovWeekCell, ovTotalCell, renderOverviewSheet, openSheetDay, openSheetLesson, openOverviewDay,
+   startOverviewClock из static/js/overview.js (строки 217–425, 527–530, 577–601). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BASE } from "../../../shared/api/base";
 import { formatDay } from "../../../shared/lib/dates";
@@ -13,10 +14,8 @@ import { stateNow, useStateQuery } from "../data/api";
 import type { PanelState, Staff } from "../data/types";
 import { monthLabel } from "../lib/checkin";
 import { clockMinutes, daySeconds, dotted, isoDate } from "../lib/time";
-import { useBadges } from "../shell/badges";
 import { showInfo, useDialogs } from "../shell/dialogs";
 import { links } from "../shell/links";
-import { switchPage, useNav } from "../shell/nav";
 import { isKindergarten } from "../shell/roles";
 import { StaffAvatar } from "../shell/Shell";
 import { lessonWhere, presenceOf, usePresence, type Presence, type PresenceDay } from "../users/presence";
@@ -74,28 +73,6 @@ function Fold({ title, items, line }: { title: string; items: NowItem[]; line: (
   );
 }
 
-function Tiles({ state, groups, sheet }: { state: PanelState; groups: Groups; sheet: Timesheet }) {
-  const queue = useBadges((s) => s.checkin);
-  const g = groups;
-  const teachers = g.lesson.length + g.break.length + g.before.length + g.done.length + g.none.length;
-  const schoolsNow = new Set(g.lesson.map((item) => item.p.moment.lesson!.school)).size;
-  const waiting = (state.orders || []).filter((o) => o.status === "waiting").length;
-  const grand = sheet.grand;
-  return (
-    <div className="tiles stat-tiles" id="ovTiles">
-      <div className="tile"><span>Сейчас на уроках</span><b>{g.lesson.length}</b>
-        <small>{`из ${teachers} ${plural(teachers, "учителя", "учителей", "учителей")}${schoolsNow ? ` · ${schoolsNow} ${plural(schoolsNow, "школа", "школы", "школ")}` : ""}`}</small></div>
-      <button type="button" className={`tile tile-btn ${queue ? "warn" : ""}`} onClick={() => showCheckin("queue")}>
-        <span>Ждут решения</span><b>{queue}</b>
-        <small>{queue ? "нет отметки или спорные — открыть" : "очередь пуста"}</small></button>
-      <div className="tile"><span>Часов за месяц</span><b>{ovNum(grand.done)}</b>
-        <small>{grand.ahead || grand.bad ? `засчитано; впереди и без отметки — ещё ${ovNum(grand.ahead + grand.bad)}` : "засчитано"}</small></div>
-      <button type="button" className="tile tile-btn" onClick={() => switchPage("prizes")}><span>Призы ждут выдачи</span><b>{waiting}</b>
-        <small>{waiting ? "ученики купили сами" : "покупок нет"}</small></button>
-    </div>
-  );
-}
-
 function NowBlock({ groups, sec }: { groups: Groups; sec: number }) {
   const g = groups;
   const next = [...g.break, ...g.before][0];
@@ -112,7 +89,8 @@ function NowBlock({ groups, sec }: { groups: Groups; sec: number }) {
                 <small>{hoursLine(item.row)}</small></span>
               <span className="ov-where">{lessonWhere(lesson)}</span>
               <span className="ov-mark"><MarkChips item={item} /></span>
-              <span className="ov-end"><span>{`до ${lesson.end}`}</span><b className="ov-left" data-end={lesson.end}>{left > 0 ? leftText(left) : ""}</b></span>
+              <span className="ov-end"><span>{`урок до ${lesson.end}`}</span>
+                {left > 0 ? <span className="ov-left-line">{"осталось "}<b className="ov-left" data-end={lesson.end}>{leftText(left)}</b></span> : null}</span>
             </div>
           );
         })}</div>
@@ -239,7 +217,7 @@ function legendNote(state: PanelState, asHour: boolean, since: string): string {
   return `В клетке — часы за день: ${asHour ? "урок = час" : "по длительности уроков"}.`
     + " «В неделю» — часы в учебную неделю по действующему расписанию: по ним считается зарплата."
     + (since ? ` До ${dotted(since)} — по действующему расписанию, с этого дня — по отметкам в боте.` : "")
-    + " Кто в боте не отмечается — по расписанию. Нажмите на клетку — уроки этого дня."
+    + " Кто в боте не отмечается — по расписанию."
     + (onAdmin ? ` В расписании ${onAdmin} ${plural(onAdmin, "занятие записано", "занятия записаны", "занятий записано")}`
       + " на администратора — они не считаются: поставьте учителя в «Расписании»." : "");
 }
@@ -280,18 +258,20 @@ export function openSheetDay(userId: number, iso: string) {
   </>);
 }
 
-/* ── Страница ── */
+/* ── Блоки для «Главной» и «Отметок» ── */
 
-export function OverviewPage({ active }: { active: boolean }) {
+export type NowGroups = Groups;
+
+/** Кто где сейчас: данные грузятся при заходе и раз в две минуты, «осталось» тикает раз в секунду. Только администратору. */
+export function useOverviewNow(active: boolean, visit: number) {
   const { data: state } = useStateQuery();
-  const visit = useNav((s) => s.visits.overview || 0);
   const presence = usePresence((s) => s.day);
-  const { reports, asHour, since } = useOverview();
-  const monthPicked = useOverview((s) => s.month);
+  const { reports, asHour } = useOverview();
   const [now, setNow] = useState(() => new Date());
   const [sec, setSec] = useState(() => daySeconds(new Date()));
+  const admin = state?.me.role === "superadmin";
 
-  const ready = Boolean(state);
+  const ready = Boolean(state) && admin;
   useEffect(() => {
     if (!active || !ready) return;
     setNow(new Date());
@@ -299,20 +279,17 @@ export function OverviewPage({ active }: { active: boolean }) {
     void loadOverview();
   }, [active, visit, ready]);
 
-  const month = monthPicked || ovThisMonth();
   const current = ovThisMonth();
-  // Табели пересчитываются при новом снимке панели и новом отчёте (renderAll сбрасывает ovSheets)
-  const sheet = useMemo(() => (state ? buildSheet(state, reports, asHour, month) : null), [state, reports, asHour, month]);
-  const nowSheet = useMemo(() => (state ? buildSheet(state, reports, asHour, current) : null),
-                           [state, reports, asHour, current]);
-  const groups = useMemo(() => (state && nowSheet ? overviewNow(state, presence, nowSheet, now) : null),
-    [state, presence, nowSheet, now]);
+  // Табель пересчитывается при новом снимке панели и новом отчёте
+  const sheet = useMemo(() => (state && admin ? buildSheet(state, reports, asHour, current) : null),
+                        [state, admin, reports, asHour, current]);
+  const groups = useMemo(() => (state && sheet ? overviewNow(state, presence, sheet, now) : null), [state, presence, sheet, now]);
 
   // Раз в секунду — «осталось 12:40»; урок кончился или прошло полминуты — кто где заново; раз в две минуты — данные
   const ends = useRef<string[]>([]);
   ends.current = groups?.lesson.map((item) => item.p.moment.lesson!.end) || [];
   useEffect(() => {
-    if (!active) return;
+    if (!active || !ready) return;
     let ticks = 0;
     const timer = setInterval(() => {
       if (document.hidden || !stateNow()?.me) return;
@@ -325,51 +302,58 @@ export function OverviewPage({ active }: { active: boolean }) {
       else if (over || ticks % 30 === 0) setNow(at);
     }, 1000);
     return () => clearInterval(timer);
-  }, [active]);
+  }, [active, ready]);
 
+  return { groups, sec, sheet };
+}
+
+/** «Сейчас на занятии» — на «Главной» администратора. */
+export function NowSection({ groups, sec }: { groups: Groups | null; sec: number }) {
   return (
-    <main className={`page${active ? " active" : ""}`} id="page-overview">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">Обзор</h1>
-          <p className="page-sub" id="ovSub">{state ? `${formatDay(isoDate(now), { weekday: true })} · все школы` : ""}</p>
+    <section className="j-sec ov-sec" aria-labelledby="ovNowTitle">
+      <h2 className="caps j-sec-title" id="ovNowTitle">Сейчас на занятии</h2>
+      {groups ? <NowBlock groups={groups} sec={sec} /> : <div id="ovNow" />}
+    </section>
+  );
+}
+
+/** Табель за месяц — вкладка «Табель» раздела «Отметки». */
+export function SheetSection() {
+  const { data: state } = useStateQuery();
+  const { reports, asHour, since } = useOverview();
+  const monthPicked = useOverview((s) => s.month);
+  const month = monthPicked || ovThisMonth();
+  const sheet = useMemo(() => (state ? buildSheet(state, reports, asHour, month) : null), [state, reports, asHour, month]);
+  return (
+    <section className="ov-sec" aria-label="Табель">
+      <div className="ck-toolbar">
+        <div className="week-nav" role="group" aria-label="Месяц">
+          <button className="icon-btn boxed" onClick={() => void shiftOverviewMonth(-1)} title="Предыдущий месяц" aria-label="Предыдущий месяц">
+            <Icon name="chevron-left" className="ic ic-sm" decorative={false} /></button>
+          <button className="btn btn-ghost btn-sm" id="ovMonthLabel" onClick={() => void shiftOverviewMonth(0)} title="К текущему месяцу">
+            {state ? monthLabel(month) : "—"}</button>
+          <button className="icon-btn boxed" onClick={() => void shiftOverviewMonth(1)} title="Следующий месяц" aria-label="Следующий месяц">
+            <Icon name="chevron-right" className="ic ic-sm" decorative={false} /></button>
         </div>
+        <span className="grow" />
+        <button className="btn btn-ghost btn-sm" onClick={openSheetHoliday} title="Дни без уроков: каникулы, праздники — часы не считаются">
+          <Icon name="calendar" className="ic ic-sm" decorative={false} />Каникулы…</button>
+        <a className="btn btn-ghost btn-sm" id="ovExcel" href={state ? `${BASE}/api/checkin/report.xlsx?month=${month}` : "#"}
+           title="Отчёт по часам за месяц">
+          <Icon name="export" className="ic ic-sm" decorative={false} />Скачать Excel</a>
       </div>
-      {state && groups && nowSheet ? <Tiles state={state} groups={groups} sheet={nowSheet} /> : <div className="tiles stat-tiles" id="ovTiles" />}
-
-      <section className="ov-sec" aria-labelledby="ovNowTitle">
-        <h2 className="caps j-sec-title" id="ovNowTitle">Сейчас на занятии</h2>
-        {groups ? <NowBlock groups={groups} sec={sec} /> : <div id="ovNow" />}
-      </section>
-
-      <section className="ov-sec" aria-labelledby="ovSheetTitle">
-        <div className="ov-head">
-          <h2 className="caps j-sec-title" id="ovSheetTitle">Табель</h2>
-          <div className="week-nav" role="group" aria-label="Месяц">
-            <button className="icon-btn boxed" onClick={() => void shiftOverviewMonth(-1)} title="Предыдущий месяц" aria-label="Предыдущий месяц">
-              <Icon name="chevron-left" className="ic ic-sm" decorative={false} /></button>
-            <button className="btn btn-ghost btn-sm" id="ovMonthLabel" onClick={() => void shiftOverviewMonth(0)} title="К текущему месяцу">
-              {state ? monthLabel(month) : "—"}</button>
-            <button className="icon-btn boxed" onClick={() => void shiftOverviewMonth(1)} title="Следующий месяц" aria-label="Следующий месяц">
-              <Icon name="chevron-right" className="ic ic-sm" decorative={false} /></button>
-          </div>
-          <span className="grow" />
-          <button className="btn btn-ghost btn-sm" onClick={openSheetHoliday} title="Дни без уроков: каникулы, праздники — часы не считаются">
-            <Icon name="calendar" className="ic ic-sm" decorative={false} />Каникулы…</button>
-          <a className="btn btn-ghost btn-sm" id="ovExcel" href={state ? `${BASE}/api/checkin/report.xlsx?month=${month}` : "#"}
-             title="Отчёт по часам из раздела «Отметки»">
-            <Icon name="export" className="ic ic-sm" decorative={false} />Скачать Excel</a>
-        </div>
-        {sheet ? <Sheet month={month} sheet={sheet} /> : <div id="ovSheet" />}
-        <p className="ov-legend" aria-label="Обозначения">
-          <span><i className="lg done" />засчитано</span>
-          <span><i className="lg bad" />нет отметки или на проверке</span>
-          <span><i className="lg ahead" />впереди по плану</span>
-          <span><i className="lg hol" />каникулы — часы не считаются</span>
-          <span className="muted" id="ovLegendNote">{state ? legendNote(state, asHour, since)
-            : "В клетке — часы за день: урок = час. Нажмите на клетку — уроки этого дня."}</span>
-        </p>
-      </section>
-    </main>
+      {sheet ? <Sheet month={month} sheet={sheet} /> : <div id="ovSheet" />}
+      <p className="ov-legend" aria-label="Обозначения">
+        <span><i className="lg done" />засчитано</span>
+        <span><i className="lg bad" />нет отметки или на проверке</span>
+        <span><i className="lg ahead" />впереди по плану</span>
+        <span><i className="lg hol" />каникулы — часы не считаются</span>
+        <span className="muted">Нажмите на клетку — уроки этого дня.</span>
+      </p>
+      <details className="ov-fold ov-how">
+        <summary>Как считаются часы</summary>
+        <p className="ov-names" id="ovLegendNote">{state ? legendNote(state, asHour, since) : ""}</p>
+      </details>
+    </section>
   );
 }

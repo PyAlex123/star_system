@@ -1,7 +1,9 @@
-/* «Главная» (#home) — рабочий стол учителя: приветствие, звонок, быстрые переходы, счётчики, «Что осталось сделать»,
-   задачи (или просьбы учителей), уроки сегодня и в следующий учебный день, итоги месяца, активность за 16 недель.
-   Заменяет static/js/home.js (строки 165–439), homeDeskTodo и renderHomeTasks (desk.js 307–354), homePlans,
-   homePlanTile, homePlanTodo (plans.js 376–409) и разметку static/teacher.html (строки 142–198). */
+/* «Главная» (#home) — одна стартовая страница для всех, кто учит, и для администратора: приветствие, звонок,
+   «Требует внимания» (в каждой строке одно действие), «Сейчас на занятии» (администратору — блок бывшего «Обзора»),
+   уроки сегодня и в следующий учебный день, итоги месяца плитками-ссылками, активность учителя за 16 недель.
+   «Обзор» слит с «Главной», повторы меню и отдельный список задач убраны — решение владельца 05.12.2026
+   (docs/design/UX-AUDIT-2026-12-05.md). Основа — static/js/home.js (строки 165–439), homeDeskTodo (desk.js 307–354),
+   homePlans, homePlanTile, homePlanTodo (plans.js 376–409). */
 import { useEffect, useState } from "react";
 import { formatDay } from "../../../shared/lib/dates";
 import { fmt, plural } from "../../../shared/lib/words";
@@ -9,17 +11,21 @@ import { Icon } from "../../../shared/ui/Icon";
 import { Bell, useNow } from "../bell/BellWidget";
 import { bellSchool, bellView } from "../bell/bell";
 import { useStateQuery } from "../data/api";
-import { loadCheckinMonth, loadDeskHome, loadPlans, plansKey, useSide } from "../data/side";
+import { loadDeskHome, loadPlans, plansKey, useSide } from "../data/side";
 import type { PanelState, School } from "../data/types";
 import { averageAttendance } from "../lib/attendance";
-import { ckHours, monthLabel } from "../lib/checkin";
-import { DESK_HOME_MAX, DESK_STATUS_TAG, deskDueText, deskLinksText, deskStatusText, deskWho } from "../lib/desk";
+import { monthLabel } from "../lib/checkin";
+import { deskDueText, deskLinksText, deskWho } from "../lib/desk";
 import { schoolOrders } from "../lib/orders";
 import { planDates, planSummary, type Plan } from "../lib/plans";
 import { entriesName, lessonLabel, lessonTileState, schoolSchedule, tagById, type TileState } from "../lib/schedule";
 import { isoDate, lessonRoom, shiftDay, sortedClasses, weekMonday } from "../lib/time";
 import { classStudents, openJournalAt } from "../journal/store";
 import { monthWork } from "../me/cabinet";
+import { showCheckin } from "../checkin/store";
+import { NowSection, useOverviewNow } from "../overview/Blocks";
+import { ovNum } from "../overview/logic";
+import { useBadges } from "../shell/badges";
 import { links } from "../shell/links";
 import { schoolOf, switchPage, useNav } from "../shell/nav";
 import { allSchools, canDesk, isAdmin, postsLabel, scopeClasses, scopePerms, staffName, teachSchools } from "../shell/roles";
@@ -107,81 +113,53 @@ function homePlans(c: Ctx, plans: Plan[] | null): Plan[] | null {
 
 /* ── Блоки ── */
 
-function Quick({ c, waiting, rewards }: { c: Ctx; waiting: number; rewards: boolean }) {
-  const tiles = [
-    { page: "journal", icon: "book", title: "Журнал", hint: rewards ? "звёзды и ученики" : "посещаемость и ученики", alert: false },
-    { page: "schedule", icon: "clock", title: "Расписание", hint: "уроки по дням", alert: false },
-    { page: "monitor", icon: "activity", title: "Опросы", hint: "мониторинг на уроке", alert: false },
-  ];
-  if (rewards) {
-    tiles.push({ page: "prizes", icon: "gift", title: "Призы", alert: waiting > 0,
-                 hint: waiting ? `${waiting} ${plural(waiting, "ждёт", "ждут", "ждут")} выдачи` : "витрина школы" });
-  }
-  void c;
-  return (
-    <nav className="home-quick" id="homeQuick" aria-label="Быстрый переход">
-      {tiles.map((t) => (
-        <button key={t.page} type="button" className={`home-quick-btn ${t.alert ? "alert" : ""}`} onClick={() => switchPage(t.page)}>
-          <Icon name={t.icon} /><span><b>{t.title}</b><small>{t.hint}</small></span>
-        </button>
-      ))}
-    </nav>
-  );
-}
+/** Сколько просьб учителей показать строками; остальные — одной строкой «ещё N». */
+const HOME_REQUESTS_MAX = 3;
 
-function Counters({ c, occurrences, missed }: { c: Ctx; occurrences: Occurrence[]; missed: Occurrence[] }) {
-  const checkin = useSide((s) => s.checkin);
-  const week = weekProgress(occurrences, c.today, c.minutes);
-  const share = week.due ? Math.round((week.done / week.due) * 100) : 0;
-  const delta = week.delta > 0 ? `+${week.delta}` : week.delta < 0 ? `−${-week.delta}` : "0";
-  const streak = markStreak(occurrences, c.today);
-  // Часы за месяц — по отметкам в боте; кто не отмечается (или ответа нет) — уроки по журналу
-  const data = checkin && !checkin.error && checkin.month === monthKey(c.now) ? checkin.data : null;
-  const work = monthWork(c.state.lessons, c.admin ? null : c.state.me?.id, c.now, homeClassIds(c));
-  return (
-    <div className="tiles stat-tiles home-counters" id="homeCounters">
-      <div className="tile">
-        <span>Не отмечены</span><b>{missed.length}</b>
-        {missed.length ? <small>проведены, но не отмечены в журнале</small> : <small className="home-ok">всё отмечено</small>}
-      </div>
-      <div className="tile">
-        <span>На этой неделе</span><b>{`${week.done} `}<span className="home-of">{`из ${week.due}`}</span></b>
-        <span className="meter" role="img" aria-label={`Отмечено ${week.done} из ${week.due}`}><i style={{ width: `${share}%` }} /></span>
-        <small>{`к прошлой неделе ${delta}`}</small>
-      </div>
-      <div className="tile">
-        <span>Дней подряд</span><b>{streak}</b>
-        <small>{streak ? "учебные дни, когда отмечены все уроки" : "отметьте все уроки дня"}</small>
-      </div>
-      {data && data.tracked && data.summary ? (
-        <div className="tile">
-          <span>Часы за месяц</span><b>{`${ckHours(data.summary.hours)} ч`}</b>
-          <small>{`опозданий: ${data.summary.late || 0}`}</small>
-        </div>
-      ) : (
-        <div className="tile">
-          <span>Уроков за месяц</span><b>{work.lessons}</b>
-          <small>{work.classes ? `${work.classes} ${plural(work.classes, "класс", "класса", "классов")}` : "по журналу"}</small>
-        </div>
-      )}
-    </div>
-  );
+/** «Каримова Д. Р.» — в сводной строке про неотмеченные уроки. */
+function shortName(name: string): string {
+  const [last, ...rest] = name.trim().split(/\s+/);
+  return [last, ...rest.map((part) => `${part[0]}.`)].join(" ");
 }
 
 function Todo({ c, missed, waiting }: { c: Ctx; missed: Occurrence[]; waiting: number }) {
   const deskHome = useSide((s) => s.deskHome);
   const plansAll = useSide((s) => (s.plans && s.plans.school === c.key ? s.plans.plans : null));
+  const queue = useBadges((s) => s.checkin);
+  const [missedOpen, setMissedOpen] = useState(false);
   const rows: React.ReactNode[] = [];
-  // Задачи на сегодня и просроченные (руководству — новые просьбы)
+  // Администратору: уроки учителей, которые ждут его решения в «Отметках»
+  if (c.admin && queue) {
+    rows.push(
+      <div className="home-todo" key="queue">
+        <span className="home-todo-ic late"><Icon name="check-circle" /></span>
+        <span className="home-what"><b>{`${queue} ${plural(queue, "урок ждёт", "урока ждут", "уроков ждут")} вашего решения`}</b>
+          <small>учитель не отметился на уроке или отметка спорная — засчитать урок или нет</small></span>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => showCheckin("queue")}>Решить</button>
+      </div>,
+    );
+  }
+  // Задачи на сегодня и просроченные (руководству — новые просьбы учителей)
   if (deskHome && canDesk(c.state.me)) {
     if (deskHome.kind === "request") {
-      const fresh = deskHome.tasks.filter((t) => t.status === "new").length;
-      if (fresh) {
+      const fresh = deskHome.tasks.filter((t) => t.status === "new");
+      for (const task of fresh.slice(0, HOME_REQUESTS_MAX)) {
+        rows.push(
+          <div className="home-todo" key={`r${task.id}`}>
+            <span className="home-todo-ic"><Icon name="clipboard" /></span>
+            <span className="home-what"><b>{task.title}</b>
+              <small>{["просьба", deskWho(task, true), deskLinksText(task)].filter(Boolean).join(" · ")}</small></span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => links.openDeskTask(task.id)}>Ответить</button>
+          </div>,
+        );
+      }
+      const rest = fresh.length - HOME_REQUESTS_MAX;
+      if (rest > 0) {
         rows.push(
           <div className="home-todo" key="desk">
             <span className="home-todo-ic"><Icon name="clipboard" /></span>
-            <span className="home-what"><b>{`Новых просьб: ${fresh}`}</b><small>учителя ждут ответа</small></span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => links.openDeskList("request")}>Просьбы</button>
+            <span className="home-what"><b>{`Ещё ${rest} ${plural(rest, "просьба", "просьбы", "просьб")} учителей`}</b><small>ждут ответа</small></span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => links.openDeskList("request")}>Все просьбы</button>
           </div>,
         );
       }
@@ -203,13 +181,13 @@ function Todo({ c, missed, waiting }: { c: Ctx; missed: Occurrence[]; waiting: n
   const plans = homePlans(c, plansAll);
   if (plans) {
     for (const plan of planSummary(plans, c.today).behind) {
-      const s = plan.status;
+      const st = plan.status;
       rows.push(
         <div className="home-todo" key={`p${plan.id}`}>
           <span className="home-todo-ic late"><Icon name="calendar" /></span>
-          <span className="home-what"><b>{`${plan.class_name} — не успеваем по плану на ${s.behind} ${plural(s.behind, "урок", "урока", "уроков")}`}</b>
-            <small>{`${[plan.note, planDates(plan.date_from, plan.date_to)].filter(Boolean).join(" · ")} · проведено ${s.held} из ${s.planned}, впереди ${s.ahead}`}</small></span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => links.openPlans()}>План</button>
+          <span className="home-what"><b>{`${plan.class_name} — не успеваем по плану на ${st.behind} ${plural(st.behind, "урок", "урока", "уроков")}`}</b>
+            <small>{`${[plan.note, planDates(plan.date_from, plan.date_to)].filter(Boolean).join(" · ")} · проведено ${st.held} из ${st.planned}, впереди ${st.ahead}`}</small></span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => links.openPlans()}>Открыть план</button>
         </div>,
       );
     }
@@ -219,71 +197,55 @@ function Todo({ c, missed, waiting }: { c: Ctx; missed: Occurrence[]; waiting: n
       <div className="home-todo" key="prizes">
         <span className="home-todo-ic"><Icon name="gift" /></span>
         <span className="home-what"><b>{`${waiting} ${plural(waiting, "приз ждёт", "приза ждут", "призов ждут")} выдачи`}</b>
-          <small>ученики купили сами — отдайте и отметьте выдачу</small></span>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => switchPage("prizes")}>Призы</button>
+          <small>ученики купили сами — отдайте приз и отметьте выдачу</small></span>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => switchPage("prizes")}>Выдать</button>
       </div>,
     );
   }
-  for (const item of missed) {
+  const missedRow = (item: Occurrence, sub: boolean) => {
     const [, m, d] = item.date.split("-");
     const ids = item.dueIds.length ? item.dueIds : item.classIds;
     const teacher = c.admin ? [...new Set(item.entries.map((e) => staffName(c.state, e.user_id)).filter(Boolean))].join(", ") : "";
     const where = c.all ? schoolName(c, item.school) : "";      // во «Всех школах» — чей урок
-    rows.push(
-      <div className="home-todo" key={`m${item.date}${item.start}${ids.join("+")}`}>
+    return (
+      <div className={`home-todo${sub ? " sub" : ""}`} key={`m${item.date}${item.start}${ids.join("+")}`}>
         <span className="home-todo-ic"><Icon name="book" /></span>
         <span className="home-what"><b>{`${homeClassNames(c, item)} · ${d}.${m} · ${homeLessonLabel(c, item)}`}</b>
           <small>{`${[where, teacher].filter(Boolean).map((t) => `${t} · `).join("")}урок не отмечен в журнале`}</small></span>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openJournalAt(item.date, ids)}>Открыть журнал</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openJournalAt(item.date, ids)}>{c.admin ? "Открыть журнал" : "Отметить урок"}</button>
+      </div>
+    );
+  };
+  // Учителю его неотмеченные уроки — строками. Администратору это дело учителей: одна строка, список — по кнопке
+  let extra: React.ReactNode[] = [];
+  if (c.admin && missed.length) {
+    const byTeacher = new Map<string, number>();
+    for (const item of missed) {
+      for (const name of new Set(item.entries.map((e) => staffName(c.state, e.user_id)).filter(Boolean))) {
+        byTeacher.set(name, (byTeacher.get(name) || 0) + 1);
+      }
+    }
+    const who = [...byTeacher].map(([name, n]) => `${shortName(name)} — ${n}`).join(", ");
+    rows.push(
+      <div className="home-todo" key="missed">
+        <span className="home-todo-ic"><Icon name="book" /></span>
+        <span className="home-what"><b>{`${missed.length} ${plural(missed.length, "урок не отмечен", "урока не отмечены", "уроков не отмечены")} в журнале`}</b>
+          <small>{who ? `учителя провели урок, но не отметили его: ${who}` : "уроки прошли, а в журнале их нет"}</small></span>
+        <button type="button" className="btn btn-ghost btn-sm" aria-expanded={missedOpen} onClick={() => setMissedOpen(!missedOpen)}>
+          {missedOpen ? "Свернуть" : "Показать"}</button>
       </div>,
     );
+    if (missedOpen) extra = missed.map((item) => missedRow(item, true));
+  } else {
+    for (const item of missed) rows.push(missedRow(item, false));
   }
   const shown = rows.slice(0, HOME_TODO_MAX);
   const more = rows.length - shown.length;
   return (
     <div className="card home-list" id="homeTodo">
-      {shown.length ? <>{shown}{more ? <p className="home-more">{`ещё ${more}`}</p> : null}</>
-        : <p className="home-empty home-all-done"><Icon name="check-circle" />Всё сделано</p>}
+      {shown.length ? <>{shown}{extra}{more ? <p className="home-more">{`ещё ${more}`}</p> : null}</>
+        : <p className="home-empty home-all-done"><Icon name="check-circle" />Сейчас ничего не требует внимания</p>}
     </div>
-  );
-}
-
-function Tasks({ state }: { state: PanelState }) {
-  const deskHome = useSide((s) => s.deskHome);
-  const admin = isAdmin(state.me);
-  const hidden = !canDesk(state.me);
-  const now = new Date();
-  let body: React.ReactNode = null;
-  if (!hidden) {
-    if (!deskHome) body = <p className="home-empty">Загружаем…</p>;
-    else if (!deskHome.tasks.length) {
-      body = <p className="home-empty home-all-done"><Icon name="check-circle" />{admin ? "Новых просьб нет" : "Открытых задач нет — всё выполнено"}</p>;
-    } else {
-      const items = deskHome.tasks.slice(0, DESK_HOME_MAX);
-      const more = deskHome.tasks.length - items.length;
-      body = <>
-        {items.map((task) => {
-          const due = deskDueText(task.due, now);
-          const meta = [admin ? deskWho(task, true) : due.text, deskLinksText(task)].filter(Boolean).join(" · ");
-          return (
-            <button key={task.id} type="button" className="home-row desk-home-row" onClick={() => links.openDeskTask(task.id)}>
-              <span className="home-what"><b>{task.title}</b><small className={!admin && due.late ? "desk-late" : ""}>{meta}</small></span>
-              <span className={`tag ${DESK_STATUS_TAG[task.status] || ""}`}>{deskStatusText(task)}</span>
-            </button>
-          );
-        })}
-        {more ? <p className="home-more">{`ещё ${more}`}</p> : null}
-      </>;
-    }
-  }
-  return (
-    <section className="j-sec desk-only" id="homeTasksSec" aria-labelledby="homeTasksTitle" hidden={hidden}>
-      <div className="home-sec-head">
-        <h2 className="caps j-sec-title" id="homeTasksTitle">{admin ? "Просьбы учителей" : "Задачи"}</h2>
-        <button type="button" className="btn btn-link btn-sm" onClick={() => links.openDeskList()}>Все задачи<Icon name="chevron-right" className="ic ic-sm" decorative={false} /></button>
-      </div>
-      <div className="card home-list" id="homeTasks">{body}</div>
-    </section>
   );
 }
 
@@ -310,7 +272,19 @@ function Day({ c, id, items, open }: { c: Ctx; id: string; items: Occurrence[]; 
   );
 }
 
-function Month({ c, rewards, offset, setOffset }: { c: Ctx; rewards: boolean; offset: number; setOffset: (n: number) => void }) {
+/** Плитка-ссылка: цифра ведёт в раздел, из которого она посчитана (стрелка — знак, что нажимается). */
+function GoTile({ onClick, className = "", children }: { onClick: () => void; className?: string; children: React.ReactNode }) {
+  return (
+    <button type="button" className={`tile tile-btn ${className}`} onClick={onClick}>
+      {children}<Icon name="chevron-right" className="ic ic-sm tile-go" />
+    </button>
+  );
+}
+
+/** Итоги месяца: 3–5 цифр по роли. hours — часы месяца по табелю (администратору). */
+function Summary({ c, rewards, offset, setOffset, occurrences, hours }: {
+  c: Ctx; rewards: boolean; offset: number; setOffset: (n: number) => void; occurrences: Occurrence[]; hours: number | null;
+}) {
   const plansAll = useSide((s) => (s.plans && s.plans.school === c.key ? s.plans.plans : null));
   const month = new Date(c.now.getFullYear(), c.now.getMonth() + offset, 1);
   const work = monthWork(c.state.lessons, c.admin ? null : c.state.me?.id, month, homeClassIds(c));
@@ -322,6 +296,9 @@ function Month({ c, rewards, offset, setOffset }: { c: Ctx; rewards: boolean; of
   const plans = homePlans(c, plansAll);
   const sum = plans ? planSummary(plans, isoDate(new Date())) : null;
   const share = sum?.planned ? Math.round((sum.held / sum.planned) * 100) : 0;
+  const week = weekProgress(occurrences, c.today, c.minutes);
+  const weekShare = week.due ? Math.round((week.done / week.due) * 100) : 0;
+  const delta = week.delta > 0 ? `+${week.delta}` : week.delta < 0 ? `−${-week.delta}` : "0";
   return (
     <section className="j-sec" aria-labelledby="homeMonthTitle">
       <div className="home-sec-head">
@@ -332,25 +309,49 @@ function Month({ c, rewards, offset, setOffset }: { c: Ctx; rewards: boolean; of
         </div>
       </div>
       <div className="tiles home-month" id="homeMonth">
-        <div className="tile"><span>Проведено уроков</span><b>{work.lessons}</b><small>{monthLabel(key)}</small></div>
-        <div className="tile"><span>Классов</span><b>{work.classes}</b><small>с отмеченными уроками</small></div>
-        <div className="tile"><span>Посещаемость</span><b>{rate === null ? "—" : `${rate}%`}</b>
-          <small>{c.admin ? "на уроках школы" : "на моих уроках"}</small></div>
-        {rewards ? <div className="tile"><span>Выдано звёзд</span><b className="nw">{`${fmt(work.stars)} ★`}</b>
-          <small>за отмеченные уроки</small></div> : null}
+        {/* Учителю — его неделя: сколько уроков из положенных уже отмечено */}
+        {!c.admin && offset === 0 ? (
+          <GoTile onClick={() => switchPage("journal")}>
+            <span>Отмечено на этой неделе</span><b>{`${week.done} `}<span className="home-of">{`из ${week.due}`}</span></b>
+            <span className="meter" role="img" aria-label={`Отмечено ${week.done} из ${week.due}`}><i style={{ width: `${weekShare}%` }} /></span>
+            <small>{`к прошлой неделе ${delta}`}</small>
+          </GoTile>
+        ) : null}
+        <GoTile onClick={() => switchPage("lessons")}>
+          <span>Проведено уроков</span><b>{work.lessons}</b>
+          <small>{`${monthLabel(key)}${work.classes ? ` · ${work.classes} ${plural(work.classes, "класс", "класса", "классов")}` : ""}`}</small>
+        </GoTile>
+        {c.admin && offset === 0 && hours !== null ? (
+          <GoTile onClick={() => showCheckin("sheet")}>
+            <span>Часов учителей</span><b>{ovNum(hours)}</b><small>засчитано за месяц — табель</small>
+          </GoTile>
+        ) : null}
+        {rewards ? (
+          <GoTile onClick={() => switchPage("stats")}>
+            <span>Посещаемость</span><b>{rate === null ? "—" : `${rate}%`}</b><small>{c.admin ? "на уроках школы" : "на моих уроках"}</small>
+          </GoTile>
+        ) : (
+          <div className="tile"><span>Посещаемость</span><b>{rate === null ? "—" : `${rate}%`}</b>
+            <small>{c.admin ? "на уроках школы" : "на моих уроках"}</small></div>
+        )}
+        {rewards ? (
+          <GoTile onClick={() => switchPage("stats")}>
+            <span>Выдано звёзд</span><b className="nw">{`${fmt(work.stars)} ★`}</b><small>за отмеченные уроки</small>
+          </GoTile>
+        ) : null}
         {offset === 0 && sum && sum.count ? (
-          <button type="button" className="tile tile-btn home-plan-tile" onClick={() => links.openPlans()}>
+          <GoTile className="home-plan-tile" onClick={() => links.openPlans()}>
             <span>По плану проведено</span><b>{`${sum.held} `}<span className="home-of">{`из ${sum.planned}`}</span></b>
             <span className="meter" role="img" aria-label={`Проведено ${sum.held} из ${sum.planned}`}><i style={{ width: `${share}%` }} /></span>
             <small>{`${sum.count} ${plural(sum.count, "план", "плана", "планов")} · ${c.admin ? "все классы" : "мои классы"}`}</small>
-          </button>
+          </GoTile>
         ) : null}
       </div>
     </section>
   );
 }
 
-function Activity({ c }: { c: Ctx }) {
+function Activity({ c, streak }: { c: Ctx; streak: number }) {
   const grid = activityGrid(homeMarked(c), c.today, HOME_ACTIVITY_WEEKS);
   const dayNames = ["Пн", "", "Ср", "", "Пт", "", ""];
   const monthName = (ym: string) => HOME_MONTHS_SHORT[Number(ym.slice(5)) - 1];
@@ -358,7 +359,10 @@ function Activity({ c }: { c: Ctx }) {
   const phoneFirst = grid.columns.length - 8;
   return (
     <section className="j-sec" id="homeActivitySec" aria-labelledby="homeActivityTitle">
-      <div className="home-sec-head"><h2 className="caps j-sec-title" id="homeActivityTitle">Активность</h2></div>
+      <div className="home-sec-head">
+        <h2 className="caps j-sec-title" id="homeActivityTitle">Активность</h2>
+        {streak ? <span className="home-streak" id="homeStreak">{`${streak} ${plural(streak, "учебный день", "учебных дня", "учебных дней")} подряд отмечены все уроки`}</span> : null}
+      </div>
       <div className="card home-activity" id="homeActivity">
         <div className="home-act" role="img" aria-label={`Отмечено уроков за ${HOME_ACTIVITY_WEEKS} недель: ${grid.total}`}>
           <span className="home-act-days" aria-hidden="true"><span />{dayNames.map((n, i) => <span key={i}>{n}</span>)}</span>
@@ -400,13 +404,14 @@ export function HomePage({ active }: { active: boolean }) {
   const key = plansKey(schoolId, all);
   useNow(60000);
   useBellKey(state, schoolId);
-  // Каждый заход: задачи, план занятий школы, отметки за месяц (у каждого — свой срок свежести). До первого
-  // захода «Главная» только стоит в разметке: открыли панель на другом разделе — её данные не грузим
+  // Администратору — кто сейчас на занятии и часы месяца (данные бывшего «Обзора»)
+  const overview = useOverviewNow(active && visit > 0, visit);
+  // Каждый заход: задачи и план занятий школы (у каждого — свой срок свежести). До первого захода «Главная»
+  // только стоит в разметке: открыли панель на другом разделе — её данные не грузим
   useEffect(() => {
     if (!state || !active || !visit) return;
     void loadDeskHome();
     void loadPlans(key);
-    void loadCheckinMonth(monthKey(new Date()));
   }, [visit, active, key, Boolean(state)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const className = `page${active ? " active" : ""}`;
@@ -430,19 +435,21 @@ export function HomePage({ active }: { active: boolean }) {
     </section>
   );
   if (!schools.length) {
+    // Пустая панель: одно понятное первое действие
     return (
       <main className={className} id="page-home">
         {hello}
-        <Bell id="homeBell" state={state} school={{ scope: schoolId }} />
-        <nav className="home-quick" id="homeQuick" aria-label="Быстрый переход" />
-        <div className="tiles stat-tiles home-counters" id="homeCounters">
-          <div className="tile home-note">{isAdmin(me) ? "Школ пока нет — добавьте первую в меню «Школа»." : "Вам пока не открыта ни одна школа."}</div>
+        <div className="card empty home-first" id="homeFirst">
+          <Icon name="school" className="ic ic-xl" />
+          {isAdmin(me) ? <>
+            <b>Начните со школы</b>
+            Добавьте первую школу — потом в неё сотрудников, классы и расписание.
+            <button type="button" className="btn" onClick={() => switchPage("schools")}><Icon name="plus" className="ic ic-sm" />Добавить школу</button>
+          </> : <>
+            <b>Вам пока не открыта ни одна школа</b>
+            Попросите администратора добавить вас в школу учителем.
+          </>}
         </div>
-        <section className="j-sec" aria-labelledby="homeTodoTitle">
-          <h2 className="caps j-sec-title" id="homeTodoTitle">Что осталось сделать</h2>
-          <div className="card home-list" id="homeTodo" />
-        </section>
-        <Tasks state={state} />
       </main>
     );
   }
@@ -459,15 +466,13 @@ export function HomePage({ active }: { active: boolean }) {
     <main className={className} id="page-home">
       {hello}
       <Bell id="homeBell" state={state} school={{ scope: schoolId }} />
-      <Quick c={c} waiting={waiting} rewards={rewards} />
-      <Counters c={c} occurrences={occurrences} missed={missed} />
 
       <section className="j-sec" aria-labelledby="homeTodoTitle">
-        <h2 className="caps j-sec-title" id="homeTodoTitle">Что осталось сделать</h2>
+        <h2 className="caps j-sec-title" id="homeTodoTitle">Требует внимания</h2>
         <Todo c={c} missed={missed} waiting={waiting} />
       </section>
 
-      <Tasks state={state} />
+      {perms.admin ? <NowSection groups={overview.groups} sec={overview.sec} /> : null}
 
       <div className="home-grid">
         <section className="j-sec" aria-labelledby="homeTodayTitle">
@@ -481,10 +486,10 @@ export function HomePage({ active }: { active: boolean }) {
         </section>
       </div>
 
-      <div className="home-grid">
-        <Month c={c} rewards={rewards} offset={offset} setOffset={setOffset} />
-        <Activity c={c} />
-      </div>
+      <Summary c={c} rewards={rewards} offset={offset} setOffset={setOffset} occurrences={occurrences}
+               hours={overview.sheet ? overview.sheet.grand.done : null} />
+      {/* Личная сетка активности — учителю; администратору хватает итогов */}
+      {perms.admin ? null : <Activity c={c} streak={markStreak(occurrences, today)} />}
     </main>
   );
 }

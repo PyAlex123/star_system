@@ -61,25 +61,26 @@ export function permsOf(me: Staff | null | undefined, school: School | null | un
   };
 }
 
-/** Стартовый раздел: администратору — «Обзор»; тому, кто учит, — «Главная»; руководству без уроков —
+/** Стартовый раздел: администратору и тому, кто учит, — «Главная»; руководству без уроков —
  *  статистика или расписание. */
 export function homePage(p: Perms): string {
-  return p.admin ? "overview" : p.teaches ? "home" : p.rewards ? "stats" : "schedule";
+  return p.teaches ? "home" : p.rewards ? "stats" : "schedule";
 }
 
 /** Куда открыть раздел: того, которого у человека в этой школе нет, — на стартовый (showPage). */
 export function allowedPage(name: string, p: Perms): string {
+  if (name === "overview") name = "home";      // «Обзор» слит с «Главной»
   if (!p.rewards && REWARD_PAGES.includes(name)) name = homePage(p);
   if (!p.teaches && (name === "journal" || name === "home")) name = p.rewards ? "stats" : "schedule";
   if (!p.manages && name === "cards") name = homePage(p);
-  if (!p.admin && (name === "users" || name === "schools" || name === "overview")) name = homePage(p);
+  if (!p.admin && (name === "users" || name === "schools")) name = homePage(p);
   if (!p.desk && (name === "tasks" || name === "chats")) name = homePage(p);
   return name;
 }
 
 /** Открытый раздел после смены прав (вход, смена школы): applyRole. */
 export function stayOrLeave(current: string, p: Perms): string {
-  if (!p.admin && ["users", "schools", "overview"].includes(current)) return homePage(p);
+  if (!p.admin && ["users", "schools"].includes(current)) return homePage(p);
   if (!p.checkin && current === "checkin") return homePage(p);
   if (!p.teaches && ["journal", "home"].includes(current)) return homePage(p);
   if (!p.manages && current === "cards") return homePage(p);

@@ -1,5 +1,5 @@
-/* Раздел «Отметки преподавателей» (#checkin, только администратор): вкладки «Сегодня», «Лента», «Очередь», «Отчёт»,
-   «Календарь», «Журнал», «Настройки». Заменяет разметку static/teacher.html (строки 455–471) и отрисовку
+/* Раздел «Отметки преподавателей» (#checkin, только администратор): вкладки «Сегодня», «Очередь», «Лента», «Табель»
+   (бывший блок «Обзора»), «Отчёт»; в меню «Ещё» — «Календарь», «Журнал», «Настройки». Заменяет разметку static/teacher.html (строки 455–471) и отрисовку
    static/js/checkin-page.js: loadCheckin, readinessHtml, ckDayToolbar, renderCheckinToday, ckFeedWhere, ckFeedClosing,
    ckFeedItem, renderCheckinFeed, renderCheckinQueue, updateCheckinBulk, renderCheckinReport, renderCheckinCalendar,
    auditRow, auditHtml, renderCheckinSettings, saveCheckinSettings (строки 156–176, 310–393, 427–515, 516–548,
@@ -18,9 +18,10 @@ import {
 import { WEEKDAYS } from "../lib/week";
 import { badgeText, useBadges } from "../shell/badges";
 import { links } from "../shell/links";
-import { closeMenus, schoolOf, switchPage, useNav } from "../shell/nav";
+import { closeMenus, schoolOf, switchPage, toggleMenu, useNav } from "../shell/nav";
 import { isAdmin, POSTS_SHORT } from "../shell/roles";
 import { CheckinMapBox } from "../map/MapBox";
+import { SheetSection } from "../overview/Blocks";
 import { ClosingPhotos, GroupRow, LessonRow, NoteVideo } from "./bits";
 import {
   loadCheckin, moreCheckinAudit, openCheckinDecide, openCheckinException, openCheckinLesson, openCheckinOneOff,
@@ -29,9 +30,15 @@ import {
   type CheckinOverview, type DayData, type FeedData, type FeedItem, type Report, type SettingsView,
 } from "./store";
 
+/** Вкладки на виду — то, что нужно каждый день и раз в месяц. */
 const TABS: Array<[CheckinTab, string]> = [
-  ["today", "Сегодня"], ["feed", "Лента"], ["queue", "Очередь"], ["report", "Отчёт"], ["calendar", "Календарь"],
-  ["audit", "Журнал"], ["settings", "Настройки"],
+  ["today", "Сегодня"], ["queue", "Очередь"], ["feed", "Лента"], ["sheet", "Табель"], ["report", "Отчёт"],
+];
+/** Редкое — в меню «Ещё»: название и что внутри. */
+const MORE_TABS: Array<[CheckinTab, string, string, string]> = [
+  ["calendar", "Календарь", "каникулы, отмены и замены", "calendar"],
+  ["audit", "Журнал", "кто и что правил вручную", "history"],
+  ["settings", "Настройки", "правила отметок и Telegram", "settings"],
 ];
 
 /** Названия школ и должностей для журнала правок. */
@@ -425,6 +432,7 @@ function Host({ state }: { state: PanelState | undefined }) {
     case "today": return <TodayView data={view.data} overview={overview} state={state} />;
     case "feed": return <FeedView data={view.data} />;
     case "queue": return <QueueView />;
+    case "sheet": return <SheetSection />;
     case "report": return <ReportView report={view.report} />;
     case "calendar": return <CalendarView items={view.items} />;
     case "audit": return <AuditView state={state} />;
@@ -439,6 +447,8 @@ export function CheckinPage({ active }: { active: boolean }) {
   const school = useNav((s) => s.school);
   const tab = useCheckin((s) => s.tab);
   const queue = useBadges((s) => s.checkin);
+  const moreOpen = useNav((s) => s.openWrap === "ckMoreMenu");
+  const moreTab = MORE_TABS.find(([name]) => name === tab);
   // Раздел перечитывается при каждом заходе, при новом снимке панели и при смене школы, пока открыт (renderAll → loadCheckin)
   useEffect(() => { if (active && state) void loadCheckin(); }, [active, visit, state, school]);
   return (
@@ -446,14 +456,29 @@ export function CheckinPage({ active }: { active: boolean }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">Отметки преподавателей</h1>
-          <p className="page-sub">Кто приехал на урок и вовремя ли. Спорные уроки решаете вы, часы считаются по расписанию.</p>
+          <p className="page-sub">Кто приехал на урок и вовремя ли, часы за месяц.</p>
         </div>
-        <div className="seg ck-tabs" role="tablist" aria-label="Раздел отметок" id="checkinTabs">
-          {TABS.map(([name, label]) => (
-            <button key={name} role="tab" data-tab={name} aria-selected={tab === name} onClick={() => setCheckinTab(name)}>
-              {label}{name === "queue" ? <span className="nav-count" id="checkinQueueCount" hidden={!queue}>{queue ? badgeText(queue) : null}</span> : null}
-            </button>
-          ))}
+        <div className="ck-tabs-wrap">
+          <div className="seg ck-tabs" role="tablist" aria-label="Раздел отметок" id="checkinTabs">
+            {TABS.map(([name, label]) => (
+              <button key={name} role="tab" data-tab={name} aria-selected={tab === name} onClick={() => setCheckinTab(name)}>
+                {label}{name === "queue" ? <span className="nav-count" id="checkinQueueCount" hidden={!queue}>{queue ? badgeText(queue) : null}</span> : null}
+              </button>
+            ))}
+          </div>
+          <div className={`menu-wrap${moreOpen ? " open" : ""}`} id="ckMoreMenu">
+            <button type="button" className={`btn btn-ghost btn-sm ck-more${moreTab ? " on" : ""}`} aria-haspopup="menu" aria-expanded={moreOpen}
+                    onClick={(e) => { e.stopPropagation(); toggleMenu("ckMoreMenu"); }}>
+              {moreTab ? moreTab[1] : "Ещё"}<Icon name="chevron-down" className="ic ic-sm" /></button>
+            <div className="menu right wide" role="menu">
+              {MORE_TABS.map(([name, label, hint, icon]) => (
+                <button key={name} type="button" role="menuitem" data-tab={name} className={`rich${tab === name ? " checked" : ""}`}
+                        onClick={() => { closeMenus(); setCheckinTab(name); }}>
+                  <Icon name={icon} className="ic ic-sm" /><span><b>{label}</b><small>{hint}</small></span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
       <div id="checkinHost"><Host state={state} /></div>

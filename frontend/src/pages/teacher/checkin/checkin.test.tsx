@@ -233,7 +233,8 @@ const found = <T extends Element = HTMLElement>(selector: string) => waitFor(() 
 
 const mutations = () => calls.filter((c) => c.method !== "GET").map((c) => [c.method, c.path, c.body]);
 const lastToast = () => { const items = useToasts.getState().items; return items[items.length - 1]?.message; };
-const tab = (name: string) => document.querySelector<HTMLButtonElement>(`#checkinTabs [data-tab=${name}]`)!;
+// Вкладки на виду (#checkinTabs) и редкие — в меню «Ещё» (#ckMoreMenu)
+const tab = (name: string) => document.querySelector<HTMLButtonElement>(`.ck-tabs-wrap [data-tab=${name}]`)!;
 
 beforeEach(() => {
   calls.length = 0;

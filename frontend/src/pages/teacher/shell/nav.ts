@@ -10,10 +10,12 @@ import type { PanelState, School } from "../data/types";
 import { allowedPage, scopePerms, stayOrLeave, type Perms } from "./roles";
 
 /** Разделы панели в порядке разметки (static/teacher.html). */
-export const PAGES = ["overview", "home", "journal", "prizes", "lessons", "cards", "schedule", "monitor", "stats",
+export const PAGES = ["home", "journal", "prizes", "lessons", "cards", "schedule", "monitor", "stats",
                       "checkin", "tasks", "chats", "users", "me", "schools"] as const;
-/** Разделы листа «Ещё» на телефоне (#navRest). */
-export const REST_PAGES = ["tasks", "chats", "lessons", "monitor", "stats", "checkin", "schools", "users", "me"];
+/** Разделы нижней панели на телефоне (.tabbar); остальные — в листе «Ещё». */
+export const BAR_PAGES = ["home", "journal", "schedule", "prizes", "cards"];
+/** Старые адреса: «Обзор» слит с «Главной» (решение владельца 05.12.2026). */
+const PAGE_ALIASES: Record<string, string> = { overview: "home" };
 
 export interface Route { page: string; arg: string }
 
@@ -28,7 +30,8 @@ export function routeHash(page: string, arg = ""): string {
 export function parseHash(hash: string): Route | null {
   let text = hash.replace(/^#/, "");
   try { text = decodeURIComponent(text); } catch { /* как есть */ }
-  const [page, ...rest] = text.split("/");
+  const [first, ...rest] = text.split("/");
+  const page = PAGE_ALIASES[first] || first;
   if (!(PAGES as readonly string[]).includes(page)) return null;
   return { page, arg: rest.join("/") };
 }

@@ -59,16 +59,19 @@ body:not(.can-desk) .desk-only { display: none !important; }
 .side-school .chev { flex: none; }
 
 .nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; padding: 2px; margin: -2px; }
-.nav-rest { display: contents; }
 .nav-gap { flex: 1; min-height: 12px; }
-.nav .nav-more { display: none; }
-.nav button {
+.nav-foot { flex: none; display: flex; flex-direction: column; gap: 2px; }
+/* Подпись группы разделов: «Занятия», «Награды», «Команда» */
+.nav-cap { flex: none; margin: 12px 12px 2px; color: var(--muted); font: 700 11px/14px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+/* Нижняя панель — только на телефоне */
+.tabbar { display: none; }
+.nav button, .tabbar button {
   flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   padding: 0 12px;
   border: 0;
   border-radius: var(--r10);
@@ -79,11 +82,11 @@ body:not(.can-desk) .desk-only { display: none !important; }
   white-space: nowrap;
   cursor: pointer;
 }
-.nav button .ic { flex: none; width: 20px; height: 20px; color: var(--accent-text); }
-.nav button:hover { background: var(--surface-2); }
-.nav button:focus-visible { outline: 3px solid var(--star); outline-offset: -1px; }
+.nav button .ic, .tabbar button .ic { flex: none; width: 20px; height: 20px; color: var(--accent-text); }
+.nav button:hover, .tabbar button:hover { background: var(--surface-2); }
+.nav button:focus-visible, .tabbar button:focus-visible { outline: 3px solid var(--star); outline-offset: -1px; }
 .nav button[aria-current="page"] { background: var(--primary); color: var(--on-primary); }
-.nav button[aria-current="page"] .ic { color: inherit; }
+.nav button[aria-current="page"] .ic, .tabbar button[aria-current="page"] .ic, .nav-more.on .ic { color: inherit; }
 .nav .nav-act { min-height: 40px; font-size: 14px; font-weight: 500; color: var(--muted); }
 .nav .nav-act .ic { color: inherit; }
 
@@ -93,52 +96,59 @@ body:not(.can-desk) .desk-only { display: none !important; }
   .brand { justify-content: center; padding: 0; }
   .brand-text, .side-school .chip-text, .side-school .chev, .nav button span { display: none; }
   .side-school .chip-btn, .nav button { justify-content: center; padding: 0; }
+  /* В полосе значков подпись группы — тонкая черта */
+  .nav-cap { height: 1px; margin: 7px 10px 6px; font-size: 0; line-height: 0; background: var(--line); overflow: hidden; }
 }
 
 @media (max-width: 700px) {
   body.teacher { display: block; padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
   .shell-main { min-height: 0; }
   .side { height: auto; flex-direction: row; align-items: center; gap: 10px; padding: 8px 12px; border-right: 0; border-bottom: var(--bw) solid var(--line); }
-  .brand { flex: 1; padding: 0; }
-  .brand-sub, .side-school .chip-dim { display: none; }
-  .side-school { flex: 0 1 auto; min-width: 0; max-width: 56%; }
+  .brand { flex: none; padding: 0; }
+  /* На телефоне строка сверху — знак и школа: длинное название школы не наезжает на название панели */
+  .brand-text, .side-school .chip-dim { display: none; }
+  .side-school { flex: 1; min-width: 0; }
   .side-school .chip-btn { height: 40px; }
   #schoolMenu .menu { left: auto; right: 0; }
 
-  .nav {
+  .tabbar {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 36;
-    flex-direction: row;
+    display: flex;
     gap: 2px;
-    margin: 0;
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
-    overflow: visible;
     background: var(--surface);
     border-top: var(--bw) solid var(--line);
   }
-  .nav > button { flex: 1 1 0; min-width: 0; min-height: 54px; flex-direction: column; justify-content: center; gap: 4px; padding: 0 2px; font-size: 11px; }
-  .nav > button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .nav > button[aria-current="page"], .nav-more.on { background: var(--accent-soft); color: var(--accent-text); }
-  .nav .nav-more { display: flex; }
-  /* Лист «Ещё»: остальные разделы, пароль и выход */
-  .nav-rest {
+  .tabbar > button { position: relative; flex: 1 1 0; min-width: 0; min-height: 54px; flex-direction: column; justify-content: center; gap: 4px; padding: 0 2px; font-size: 11px; }
+  .tabbar > button > span:not(.nav-count) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .tabbar > button[aria-current="page"], .nav-more.on { background: var(--accent-soft); color: var(--accent-text); }
+  /* Число — у значка, а не под подписью */
+  .tabbar > button .nav-count { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; min-width: 18px; height: 18px;
+    padding: 0 5px; font-size: 10px; line-height: 18px; }
+  /* Лист «Ещё»: остальные разделы, кабинет и выход */
+  .nav {
     display: none;
-    position: absolute;
+    position: fixed;
     right: 8px;
-    bottom: calc(100% + 8px);
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    z-index: 37;
+    flex: none;
     width: min(264px, calc(100vw - 16px));
-    flex-direction: column;
-    gap: 2px;
+    max-height: calc(100vh - 150px);
+    margin: 0;
     padding: 6px;
     background: var(--surface);
     border: var(--bw) solid var(--line);
     border-radius: var(--r12);
     box-shadow: var(--shadow-pop);
   }
-  .nav-rest.open { display: flex; }
+  .nav.open { display: flex; }
+  .nav button { min-height: 44px; }
+  .nav .in-bar, .nav .nav-cap { display: none; }
   .nav-gap { flex: none; min-height: 0; height: 1px; margin: 4px 0; background: var(--line); }
   .lesson-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
 }
@@ -1509,6 +1519,11 @@ button.sch-card:hover { border-color: var(--line-strong); border-left-color: var
   background: var(--danger-bg); color: var(--danger); font: 700 11px/20px var(--font-ui); text-align: center; }
 .nav button .nav-count { margin-left: auto; }
 .ck-tabs { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+/* Вкладки на виду и меню «Ещё» с редкими */
+.ck-tabs-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.ck-tabs-wrap .seg { min-width: 0; }
+.ck-more { height: 38px; gap: 6px; white-space: nowrap; }
+.ck-more.on { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
 .ck-tabs::-webkit-scrollbar { display: none; }
 .ck-tabs > button { white-space: nowrap; }
 .ck-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
@@ -1824,6 +1839,7 @@ input[type="time"]:focus { outline: none; border-color: var(--accent-text); box-
 @media (min-width: 701px) and (max-width: 1279px) {
   .nav .me-btn { padding: 0; }
   .nav .me-btn .me-av { display: flex; }   /* подписи в узком меню скрыты, аватар — нет */
+  .nav .me-btn .av-ini { display: inline-flex; }   /* и кружок с инициалами тоже (он — span) */
   .me-text { display: none; }
 }
 
@@ -2118,39 +2134,13 @@ a.class-tile { text-decoration: none; }
 .home-hello-side span { font-size: 13px; line-height: 18px; color: var(--muted); }
 #page-home .bell-host { margin-bottom: 16px; }
 
-.home-quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.home-quick-btn {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  min-height: 64px;
-  padding: 12px 16px;
-  border: var(--bw) solid var(--line);
-  border-radius: var(--r14);
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.home-quick-btn:hover { border-color: var(--accent-text); }
-.home-quick-btn:focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
-.home-quick-btn > .ic { flex: none; width: 24px; height: 24px; color: var(--accent-text); }
-.home-quick-btn > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.home-quick-btn b { font: 600 15px/20px var(--font-ui); }
-.home-quick-btn small { font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-quick-btn.alert { border-color: var(--star-line); background: color-mix(in srgb, var(--star-bg) 60%, var(--surface)); }
-.home-quick-btn.alert small { color: var(--star-text); font-weight: 600; }
-
-.home-counters { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 28px; }
-.home-counters .tile { gap: 4px; }
 .home-of { font-size: 16px; color: var(--muted); }
-.home-counters .meter { margin: 2px 0; }
-.tile > small.home-ok { color: var(--success); font-weight: 600; }
-.home-note { grid-column: span 3; justify-content: center; }
-.home-note > small { font-size: 14px; line-height: 20px; color: var(--text); }
+/* Пустая панель: одно первое действие */
+.home-first .btn { margin-top: 14px; }
+/* «N дней подряд» — рядом с заголовком «Активность» */
+.home-streak { color: var(--muted); font-size: 13px; line-height: 18px; }
+/* Уроки под сводной строкой «N уроков не отмечены» */
+.home-todo.sub { padding-left: 28px; background: var(--surface-2); }
 
 .home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
 .home-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
@@ -2218,8 +2208,6 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 .home-act-legend .home-act-cell { width: 12px; height: 12px; }
 
 @media (max-width: 1100px) {
-  .home-counters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-note { grid-column: 1 / -1; }
 }
 @media (max-width: 900px) {
   .home-grid { grid-template-columns: minmax(0, 1fr); }
@@ -2227,9 +2215,6 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 @media (max-width: 700px) {
   .home-hello { padding: 16px; }
   .home-hello-side { align-items: flex-start; text-align: left; }
-  .home-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .home-quick-btn { flex-direction: column; align-items: flex-start; gap: 6px; min-height: 88px; padding: 12px 14px; }
-  .home-quick-btn small { white-space: normal; }
   .home-row { grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; padding: 10px 14px; }
   .home-time small { display: block; }
   .home-todo { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px; }
@@ -2244,8 +2229,13 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 /* ── «Обзор» (администратор): кто сейчас на занятии и табель ── */
 
 .ov-sec { margin-bottom: 28px; }
-.tile-btn { text-align: left; color: var(--text); cursor: pointer; font: inherit; }
+.tile-btn { position: relative; text-align: left; color: var(--text); cursor: pointer; font: inherit; }
 .tile-btn:hover { border-color: var(--accent); }
+.tile-btn:focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
+/* Стрелка — знак, что плитка нажимается и ведёт в раздел */
+.tile-go { position: absolute; top: 12px; right: 10px; color: var(--muted); }
+.tile-btn:hover .tile-go { color: var(--accent-text); }
+.tile-btn > span:first-child { padding-right: 20px; }
 .tile-btn.warn > b { color: var(--danger); }
 
 /* Сейчас на занятии: фото · кто и часы · где · отметка · до скольки и сколько осталось */
@@ -2261,6 +2251,10 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 .ov-mark { justify-self: end; }
 .ov-end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; color: var(--muted); font-size: 13px; }
 .ov-left { font: var(--nw) 22px/26px var(--font-num); font-variant-numeric: tabular-nums; color: var(--accent-text); }
+.ov-left-line { display: inline-flex; align-items: baseline; gap: 6px; }
+/* «Как считаются часы» — пояснение к табелю по нажатию */
+.ov-how { margin-top: 4px; }
+.ov-how .ov-names { max-width: 880px; }
 .ov-fold { margin-top: 8px; }
 .ov-fold summary { cursor: pointer; padding: 6px 2px; color: var(--muted); font-weight: 600; font-size: 14px; }
 .ov-mini { display: flex; flex-direction: column; gap: 2px; padding: 4px 2px 6px; }
@@ -2369,10 +2363,6 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
   .ov-day-acts .btn { min-height: 44px; }
 }
 @media (max-width: 700px) {
-  /* У администратора в нижней панели шесть разделов — подписи чуть мельче, чтобы не обрезались */
-  body.is-admin .nav > button { padding: 0; font-size: 10.5px; }
-}
-@media (max-width: 700px) {
   .me-phone .btn-link { min-height: 44px; }
 }
 @media (max-width: 370px) {
@@ -2458,9 +2448,6 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 .desk-del:hover { background: var(--danger-bg); color: var(--danger); }
 
 /* На телефоне «Ещё» показывает сумму чисел спрятанных в него разделов */
-.nav-more { position: relative; }
-.nav-more .nav-count { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; min-width: 18px; height: 18px;
-  padding: 0 5px; font-size: 10px; line-height: 18px; }
 .nav-more .nav-count[hidden] { display: none; }
 
 @media (max-width: 700px) {

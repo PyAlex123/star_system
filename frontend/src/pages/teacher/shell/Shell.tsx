@@ -1,5 +1,6 @@
-/* Меню панели сбоку (на телефоне — строка сверху и панель снизу): бренд, школа, разделы с числами, «Мой кабинет»,
-   «Выйти». Разметка — как static/teacher.html (строки 19–96); школы — renderSchoolMenu, профиль — renderMe
+/* Меню панели сбоку (на телефоне — строка сверху и панель снизу): бренд, школа, разделы по группам с числами,
+   «Мой кабинет», «Выйти». Группы разделов и отдельная нижняя панель телефона — решение владельца 05.12.2026
+   (docs/design/UX-AUDIT-2026-12-05.md); школы — renderSchoolMenu, профиль — renderMe
    из static/js/teacher.js (строки 314–335, 2481–2488). Окно «Оформление школы» — openTheme, renderThemeTiles,
    pickTheme (строки 869–915). */
 import { create } from "zustand";
@@ -15,9 +16,9 @@ import type { School, Staff } from "../data/types";
 import { sortedClasses } from "../lib/time";
 import { badgeText, moreCount, useBadges, waitingOrders } from "./badges";
 import {
-  closeMenus, openSchoolCard, REST_PAGES, schoolOf, selectSchool, switchPage, toggleNavMore, toggleSchoolMenu, useNav,
+  BAR_PAGES, closeMenus, openSchoolCard, schoolOf, selectSchool, switchPage, toggleNavMore, toggleSchoolMenu, useNav,
 } from "./nav";
-import { allSchools, isKindergarten, multiSchool, postsLabel, scopeClasses, scopePerms } from "./roles";
+import { allSchools, isKindergarten, multiSchool, postsLabel, scopeClasses, scopePerms, type Perms } from "./roles";
 
 /** Аватар сотрудника: своё фото или кружок с инициалами (staffAvatar). */
 export function StaffAvatar({ user, className = "" }: { user: Staff; className?: string }) {
@@ -146,26 +147,43 @@ function SchoolMenu() {
 
 /* ── Разделы ── */
 
-interface NavItem { page: string; icon: string; label: string; cls?: string; title?: string; count?: string }
+interface NavItem { page: string; icon: string; label: string; cls?: string; title?: string; count?: string; bar?: boolean }
+interface NavGroup { id: string; caption: string; items: NavItem[] }
 
-const MAIN: NavItem[] = [
-  { page: "overview", icon: "grid", label: "Обзор", cls: "admin-only" },
-  { page: "home", icon: "home", label: "Главная", cls: "editor-only" },
-  { page: "journal", icon: "book", label: "Журнал", cls: "editor-only" },
-  { page: "schedule", icon: "clock", label: "Расписание" },
-  { page: "prizes", icon: "gift", label: "Призы", cls: "rewards-only", count: "prizesNavCount" },
-  { page: "cards", icon: "printer", label: "Карточки", cls: "sadmin-only rewards-only", title: "Карточки учеников" },
+/** Меню по группам: что делаю каждый день → занятия → награды → команда. bar — раздел есть в нижней панели телефона. */
+export const NAV_GROUPS: NavGroup[] = [
+  { id: "top", caption: "", items: [
+    { page: "home", icon: "home", label: "Главная", cls: "editor-only", bar: true },
+  ] },
+  { id: "lessons", caption: "Занятия", items: [
+    { page: "journal", icon: "book", label: "Журнал", cls: "editor-only", bar: true },
+    { page: "schedule", icon: "clock", label: "Расписание", bar: true },
+    { page: "lessons", icon: "calendar", label: "Уроки", title: "Уроки: история проведённых" },
+    { page: "monitor", icon: "activity", label: "Мониторинг", cls: "editor-only", title: "Мониторинг: опросы на уроке" },
+  ] },
+  { id: "rewards", caption: "Награды", items: [
+    { page: "prizes", icon: "gift", label: "Призы", cls: "rewards-only", count: "prizesNavCount", bar: true },
+    { page: "cards", icon: "printer", label: "Карточки", cls: "sadmin-only rewards-only", title: "Карточки учеников", bar: true },
+    { page: "stats", icon: "chart", label: "Статистика", cls: "rewards-only" },
+  ] },
+  { id: "team", caption: "Команда", items: [
+    { page: "tasks", icon: "clipboard", label: "Задачи", cls: "desk-only", count: "tasksNavCount" },
+    { page: "chats", icon: "message", label: "Сообщения", cls: "desk-only", count: "chatsNavCount" },
+    { page: "checkin", icon: "check-circle", label: "Отметки", cls: "checkin-only", count: "checkinNavCount", title: "Отметки преподавателей и табель" },
+    { page: "users", icon: "users", label: "Сотрудники", cls: "admin-only" },
+    { page: "schools", icon: "school", label: "Школы", cls: "admin-only" },
+  ] },
 ];
-const REST: NavItem[] = [
-  { page: "tasks", icon: "clipboard", label: "Задачи", cls: "desk-only", count: "tasksNavCount" },
-  { page: "chats", icon: "message", label: "Сообщения", cls: "desk-only", count: "chatsNavCount" },
-  { page: "lessons", icon: "calendar", label: "Уроки" },
-  { page: "monitor", icon: "activity", label: "Мониторинг", cls: "editor-only" },
-  { page: "stats", icon: "chart", label: "Статистика", cls: "rewards-only" },
-  { page: "checkin", icon: "check-circle", label: "Отметки", cls: "checkin-only", count: "checkinNavCount" },
-  { page: "schools", icon: "school", label: "Школы", cls: "admin-only" },
-  { page: "users", icon: "users", label: "Сотрудники", cls: "admin-only" },
-];
+
+/** Виден ли пункт при этих правах — то же, что классы .admin-only, .editor-only… в CSS (по ним прячется сам пункт);
+ *  здесь — чтобы не показывать подпись группы, в которой никого не осталось. */
+export function navItemShown(item: NavItem, p: Perms): boolean {
+  const need: Record<string, boolean> = {
+    "admin-only": p.admin, "editor-only": p.teaches, "sadmin-only": p.manages, "rewards-only": p.rewards,
+    "desk-only": p.desk, "checkin-only": p.checkin,
+  };
+  return (item.cls || "").split(" ").filter(Boolean).every((cls) => need[cls] !== false);
+}
 
 function Count({ id, value }: { id: string; value: number }) {
   const extra = id === "tasksNavCount" ? { "data-desk-count": "" } : id === "chatsNavCount" ? { "data-chat-count": "" } : {};
@@ -192,13 +210,8 @@ export function Side() {
     chatsNavCount: counts.chats, checkinNavCount: counts.checkin,
   };
   const more = moreCount(counts, perms);
-  const button = (item: NavItem) => (
-    <button key={item.page} data-page={item.page} className={item.cls} aria-current={page === item.page ? "page" : undefined}
-            title={item.title || item.label} onClick={() => switchPage(item.page)}>
-      <Icon name={item.icon} decorative={false} /><span>{item.label}</span>
-      {item.count ? <Count id={item.count} value={values[item.count]} /> : null}
-    </button>
-  );
+  const current = (name: string) => (page === name ? "page" as const : undefined);
+  const bar = NAV_GROUPS.flatMap((g) => g.items).filter((item) => item.bar);
   return (
     <aside className="side" id="side">
       <div className="brand">
@@ -210,12 +223,24 @@ export function Side() {
 
       <SchoolMenu />
 
-      <nav className="nav" aria-label="Разделы">
-        {MAIN.map(button)}
-        <div className={`nav-rest${navMore ? " open" : ""}`} id="navRest">
-          {REST.map(button)}
-          <span className="nav-gap" />
-          <button className="nav-act me-btn" id="meBtn" data-page="me" aria-current={page === "me" ? "page" : undefined}
+      {/* Все разделы по группам; на телефоне этот список — лист «Ещё» (разделы нижней панели в нём скрыты) */}
+      <nav className={`nav${navMore ? " open" : ""}`} id="navAll" aria-label="Разделы">
+        {NAV_GROUPS.map((group) => {
+          const shown = group.items.some((item) => navItemShown(item, perms));
+          return [
+            group.caption && shown ? <span key={group.id} className="nav-cap" role="presentation">{group.caption}</span> : null,
+            ...group.items.map((item) => (
+              <button key={item.page} data-page={item.page} className={[item.cls, item.bar ? "in-bar" : ""].filter(Boolean).join(" ") || undefined}
+                      aria-current={current(item.page)} title={item.title || item.label} onClick={() => switchPage(item.page)}>
+                <Icon name={item.icon} decorative={false} /><span>{item.label}</span>
+                {item.count ? <Count id={item.count} value={values[item.count]} /> : null}
+              </button>
+            )),
+          ];
+        })}
+        <span className="nav-gap" />
+        <div className="nav-foot">
+          <button className="nav-act me-btn" id="meBtn" data-page="me" aria-current={current("me")}
                   title={me ? `${me.name} — мой кабинет` : "Мой кабинет"} onClick={() => { closeMenus(); switchPage("me"); }}>
             <span className="me-av" id="meAvatar">{me ? <StaffAvatar user={me} /> : null}</span>
             <span className="me-text"><b id="meName">{me?.name}</b><small id="meRole">{me ? postsLabel(me, schoolId) : null}</small></span>
@@ -224,8 +249,18 @@ export function Side() {
             <Icon name="logout" decorative={false} /><span>Выйти</span>
           </button>
         </div>
-        <button className={`nav-more${REST_PAGES.includes(page) ? " on" : ""}`} id="navMore"
-                onClick={(e) => { e.stopPropagation(); toggleNavMore(); }} aria-haspopup="menu" aria-expanded={navMore}>
+      </nav>
+
+      {/* Телефон: четыре главных раздела и «Ещё» */}
+      <nav className="tabbar" id="tabbar" aria-label="Главные разделы">
+        {bar.map((item) => (
+          <button key={item.page} data-page={item.page} className={item.cls} aria-current={current(item.page)} onClick={() => switchPage(item.page)}>
+            <Icon name={item.icon} decorative={false} /><span>{item.label}</span>
+            {item.count && values[item.count] ? <span className="nav-count">{badgeText(values[item.count])}</span> : null}
+          </button>
+        ))}
+        <button className={`nav-more${BAR_PAGES.includes(page) ? "" : " on"}`} id="navMore"
+                onClick={(e) => { e.stopPropagation(); toggleNavMore(); }} aria-haspopup="menu" aria-expanded={navMore} aria-controls="navAll">
           <Icon name="more" decorative={false} /><span>Ещё</span><span className="nav-count" id="navMoreCount" hidden={!more}>{more ? badgeText(more) : null}</span>
         </button>
       </nav>

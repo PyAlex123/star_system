@@ -4,9 +4,10 @@ import { queryClient, STATE_KEY } from "../data/api";
 import type { PanelState, Staff } from "../data/types";
 import { badgeText, moreCount, waitingOrders } from "./badges";
 import {
-  addLeaveGuard, applyRoute, leaveGuard, parseHash, resetNav, resolveSchool, routeHash, selectSchool, showPage, switchPage, useNav,
-  visitSchool,
+  addLeaveGuard, applyRoute, BAR_PAGES, leaveGuard, PAGES, parseHash, resetNav, resolveSchool, routeHash, selectSchool, showPage,
+  switchPage, useNav, visitSchool,
 } from "./nav";
+import { NAV_GROUPS, navItemShown } from "./Shell";
 import {
   allowedPage, allPosts, allSchools, bodyClasses, canDesk, homePage, manageSchools, permsOf, postsLabel, postsOf, scopePerms,
   scopeSchools, stayOrLeave, teachSchools, type Perms,
@@ -39,7 +40,9 @@ describe("права по должностям в выбранной школе"
 
   it("стартовый раздел и переадресации", () => {
     const p = (me: Staff, s = school1) => permsOf(me, s);
-    expect([admin, teacher, director].map((m) => homePage(p(m)))).toEqual(["overview", "home", "stats"]);
+    // «Обзор» слит с «Главной»: администратор начинает с неё же
+    expect([admin, teacher, director].map((m) => homePage(p(m)))).toEqual(["home", "home", "stats"]);
+    expect([admin, teacher, director].map((m) => allowedPage("overview", p(m)))).toEqual(["home", "home", "stats"]);
     expect(homePage(p(director, school2))).toBe("schedule");
     const table: Array<[Perms, string, string]> = [
       [p(teacher), "users", "home"], [p(teacher), "overview", "home"], [p(teacher), "cards", "home"],
@@ -96,6 +99,7 @@ describe("адреса", () => {
     expect(parseHash("#journal/12+13")).toEqual({ page: "journal", arg: "12+13" });
     expect(parseHash("#tasks/12")).toEqual({ page: "tasks", arg: "12" });
     expect(parseHash("#checkin-lesson-5")).toBeNull();
+    expect(parseHash("#overview")).toEqual({ page: "home", arg: "" });      // старый адрес «Обзора»
     expect(parseHash("")).toBeNull();
   });
 });
@@ -199,5 +203,31 @@ describe("числа в меню", () => {
     expect(moreCount(counts, permsOf(admin, school1))).toBe(9);
     expect(moreCount(counts, permsOf(director, school1))).toBe(0);
     expect(badgeText(150)).toBe("99+");
+  });
+});
+
+describe("меню по группам", () => {
+  const items = NAV_GROUPS.flatMap((group) => group.items);
+  it("каждый раздел — в одной группе; «Мой кабинет» — отдельной кнопкой внизу", () => {
+    const pages = items.map((item) => item.page);
+    expect(new Set(pages).size).toBe(pages.length);
+    expect([...pages, "me"].sort()).toEqual([...PAGES].sort());
+  });
+
+  it("подпись группы видна, пока в группе есть хоть один раздел", () => {
+    const captions = (me: Staff, school = school1) => NAV_GROUPS
+      .filter((group) => group.items.some((item) => navItemShown(item, permsOf(me, school)))).map((group) => group.caption);
+    expect(captions(admin)).toEqual(["", "Занятия", "Награды", "Команда"]);
+    expect(captions(teacher)).toEqual(["", "Занятия", "Награды", "Команда"]);
+    expect(captions(director)).toEqual(["Занятия", "Награды"]);              // без «Главной», задач и отметок
+    expect(captions(teacher, school2)).toEqual(["", "Занятия", "Команда"]);   // школа без наград
+  });
+
+  it("нижняя панель телефона — не больше четырёх разделов и «Ещё»", () => {
+    const bar = (me: Staff) => items.filter((item) => item.bar && navItemShown(item, permsOf(me, school1))).map((item) => item.page);
+    expect(bar(admin)).toEqual(["home", "journal", "schedule", "prizes"]);
+    expect(bar(teacher)).toEqual(["home", "journal", "schedule", "prizes"]);
+    expect(bar(director)).toEqual(["schedule", "prizes", "cards"]);
+    expect(items.filter((item) => item.bar).map((item) => item.page)).toEqual(BAR_PAGES);
   });
 });

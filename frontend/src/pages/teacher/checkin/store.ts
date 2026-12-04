@@ -14,6 +14,7 @@ import { shiftDay } from "../lib/time";
 import { useBadges } from "../shell/badges";
 import { currentPerms, schoolOf, selectSchool, switchPage, useNav } from "../shell/nav";
 import { openSchoolLocation } from "../map/LocationModal";
+import { loadOverview } from "../overview/store";
 
 /* ── Ответы сервера ── */
 
@@ -81,6 +82,7 @@ export type CheckinView =
   | { tab: "today"; seq: number; data: DayData }
   | { tab: "feed"; seq: number; data: FeedData }
   | { tab: "queue"; seq: number; lessons: CheckinLesson[] }
+  | { tab: "sheet"; seq: number }
   | { tab: "report"; seq: number; report: Report }
   | { tab: "calendar"; seq: number; items: CheckinException[] }
   | { tab: "audit"; seq: number }
@@ -157,6 +159,11 @@ const LOADERS: Record<CheckinTab, () => Promise<Omit<CheckinView, "seq">>> = {
     const ids = new Set(lessons.map((l) => l.id));
     set({ queue: lessons, picked: get().picked.filter((id) => ids.has(id)) });
     return { tab: "queue", lessons };
+  },
+  /** Табель за месяц: данные — у блоков бывшего «Обзора» (overview/store). */
+  async sheet() {
+    await loadOverview();
+    return { tab: "sheet" };
   },
   async report() {
     const { month } = get();
@@ -404,7 +411,8 @@ export function openCheckinFromHash() {
   if (match[1]) void openCheckinLesson(parseInt(match[1], 10));
 }
 
-/** Открыть раздел на вкладке — из «Обзора» (очередь, день табеля) и карточки школы (настройки). day — день «Сегодня». */
+/** Открыть раздел на вкладке — с «Главной» (очередь, табель), из окна дня табеля и карточки школы (настройки).
+ *  day — день «Сегодня». */
 export function showCheckin(tab: CheckinTab, day?: string) {
   set({ tab, ...(day ? { day } : {}) });
   if (useNav.getState().page !== "checkin") switchPage("checkin");
