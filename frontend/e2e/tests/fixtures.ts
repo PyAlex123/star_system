@@ -136,6 +136,9 @@ function domSkeleton(roots: string[] | null): string {
     }
     // Содержимое скрытого (hidden) не видно и на снимок не влияет: старая страница оставляет там устаревшую разметку
     if (el.hasAttribute("hidden")) return;
+    // Плитки подложки карты рисует Leaflet сам: на стенде они не грузятся (запросы обрываются, карта под маской), а сколько
+    // слоёв плиток он успеет создать за анимацию масштаба, зависит от времени — у старой и новой страницы наугад
+    if (el.classList.contains("leaflet-tile-pane")) return;
     for (const child of Array.from(el.children)) walk(child, wrapper ? depth : depth + 1);
   };
   if (roots) {
