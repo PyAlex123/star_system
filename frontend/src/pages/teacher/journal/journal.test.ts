@@ -115,7 +115,7 @@ describe("состояние журнала", () => {
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
     queryClient.setQueryData(STATE_KEY, snapshot());
     useNav.setState({ school: 1, page: "journal" });
-    history.replaceState(null, "", "/teacher-next#journal");
+    history.replaceState(null, "", "/teacher#journal");
   });
   afterEach(() => queryClient.clear());
 

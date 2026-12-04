@@ -138,7 +138,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("«Сообщения» на странице", () => {
   it("список, открыть чат — прочитано, отправить", async () => {
     vi.stubGlobal("fetch", server());
-    history.replaceState(null, "", "/teacher-next#chats");
+    history.replaceState(null, "", "/teacher#chats");
     render(<QueryClientProvider client={queryClient}><TeacherApp /></QueryClientProvider>);
     const item = await waitFor(() => {
       const el = document.querySelector<HTMLButtonElement>("#chatList .chat-item");

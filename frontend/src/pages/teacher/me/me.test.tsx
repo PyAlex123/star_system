@@ -49,7 +49,7 @@ function server(status: Record<string, number> = {}) {
 }
 
 function mount(hash = "#me") {
-  history.replaceState(null, "", `/teacher-next${hash}`);
+  history.replaceState(null, "", `/teacher${hash}`);
   return render(<QueryClientProvider client={queryClient}><TeacherApp /></QueryClientProvider>);
 }
 

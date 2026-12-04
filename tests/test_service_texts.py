@@ -24,7 +24,6 @@ def test_public_pages_clean(client, url):
 
 def test_teacher_pages_clean(teacher):
     assert not SERVICE.search(visible_text(teacher.get("/teacher").text))
-    assert not SERVICE.search(visible_text(teacher.get("/teacher-next").text))
     assert not SERVICE.search(visible_text(teacher.get("/cards/1").text))
 
 
@@ -43,7 +42,11 @@ def test_telegram_errors_are_human(client, monkeypatch):
 
 
 def test_teacher_script_has_no_bot_status():
-    """Шапка журнала больше не пишет «бот не настроен — заполните BOT_TOKEN в .env»."""
+    """Шапка журнала больше не пишет «бот не настроен — заполните BOT_TOKEN в .env» (панель — frontend/src)."""
     from pathlib import Path
-    js = (Path(__file__).resolve().parent.parent / "static" / "js" / "teacher.js").read_text(encoding="utf-8")
-    assert "BOT_TOKEN" not in js and ".env" not in js
+    src = Path(__file__).resolve().parent.parent / "frontend" / "src"
+    for path in src.rglob("*.ts*"):
+        if ".test." in path.name:
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert "BOT_TOKEN" not in text and ".env" not in text, path

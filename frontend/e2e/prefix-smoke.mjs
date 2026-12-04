@@ -49,11 +49,18 @@ try {
   const staff = await page.request.post(`${PREFIX}/api/auth/teacher`,
     { data: { login: "admin", password: QA.passwords.admin } });
   if (!staff.ok()) problems.push(`вход администратора: ${staff.status()}`);
-  await visit("/teacher");
-  await visit("/teacher-next#me", () => page.locator("#page-me.active #profileName").waitFor());
-  await visit("/teacher-next#journal/1", () => page.locator("#page-journal.active #tableHost .jt-row").first().waitFor());
-  await visit("/teacher-next#home", () => page.locator("#page-home.active #homeQuick .home-quick-btn").first().waitFor());
-  await visit("/teacher-next#prizes", () => page.locator("#page-prizes.active .prize-card").first().waitFor());
+  await visit("/teacher#me", () => page.locator("#page-me.active #profileName").waitFor());
+  await visit("/teacher#journal/1", () => page.locator("#page-journal.active #tableHost .jt-row").first().waitFor());
+  await visit("/teacher#home", () => page.locator("#page-home.active #homeQuick .home-quick-btn").first().waitFor());
+  await visit("/teacher#prizes", () => page.locator("#page-prizes.active .prize-card").first().waitFor());
+  for (const section of ["schedule", "checkin", "monitor", "overview", "schools", "users", "tasks", "chats"]) {
+    await visit(`/teacher#${section}`, () => page.locator(`#page-${section}.active > *`).first().waitFor());
+  }
+  // Временный адрес переноса ведёт на панель с тем же подпутём и тем же адресом после #
+  await visit("/teacher-next#journal/1", async () => {
+    await page.locator("#page-journal.active #tableHost .jt-row").first().waitFor();
+    if (new URL(page.url()).pathname !== `${PREFIX}/teacher`) problems.push(`/teacher-next → ${page.url()}`);
+  });
   await visit("/_ui", () => page.locator("#root .page-title").waitFor());   // витрина на React отрисовалась
   const link = await (await page.request.get(`${PREFIX}/api/monitoring/link?school_id=1`)).json();
   await context.clearCookies();

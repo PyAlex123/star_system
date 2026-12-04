@@ -115,7 +115,7 @@ describe("навигация", () => {
     resetNav();
     sessionStorage.clear();
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
-    history.replaceState(null, "", "/teacher-next");
+    history.replaceState(null, "", "/teacher");
   });
   afterEach(() => queryClient.clear());
 

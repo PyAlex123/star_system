@@ -92,7 +92,6 @@ def test_theme_needs_login(client):
 def test_teacher_page_in_school_theme(teacher):
     set_theme(1, "sticker")
     assert html_theme(teacher.get("/teacher").text) == "sticker"
-    assert html_theme(teacher.get("/teacher-next").text) == "sticker", "панель на React — так же"
 
 
 def test_teacher_page_remembers_selected_school(teacher):
@@ -143,7 +142,7 @@ def test_pages_use_device_theme_cookie(client):
 
 def test_no_placeholders_left(teacher, client):
     for c, url in ((client, "/"), (client, "/login"), (client, "/enter"), (client, "/app"),
-                   (teacher, "/teacher"), (teacher, "/teacher-next"), (teacher, "/_ui")):
+                   (teacher, "/teacher"), (teacher, "/_ui")):
         html = c.get(url).text
         assert "{{" not in html, url
 

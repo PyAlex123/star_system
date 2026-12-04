@@ -109,8 +109,9 @@ def test_default_prize_photos_have_no_white_bars():
 
 def test_assets_are_versioned(teacher):
     html = teacher.get("/teacher").text
-    for asset in ("css/theme.css", "css/teacher.css", "js/common.js", "js/teacher.js"):
+    for asset in ("css/theme.css", "css/teacher.css", "css/monitoring.css"):
         assert re.search(rf'/static/{re.escape(asset)}\?v=\w+"', html), asset
+    assert re.search(r'src="/static/dist/assets/teacher-[\w-]+\.js"', html), "скрипт — из сборки, имя с отпечатком"
 
 
 def test_versioned_assets_cached_forever(client):
@@ -144,7 +145,7 @@ def test_version_follows_content(tmp_path, monkeypatch):
 # ── Сжатие ───────────────────────────────────────────────────────────────────
 
 def test_text_compressed(client, teacher):
-    for c, path in ((client, "/static/js/teacher.js"), (client, "/static/css/app.css"),
+    for c, path in ((client, "/static/css/teacher.css"), (client, "/static/css/app.css"),
                     (client, "/app"), (teacher, "/teacher")):
         r = c.get(path, headers={"Accept-Encoding": "gzip"})
         assert r.headers.get("content-encoding") == "gzip", path
@@ -170,12 +171,11 @@ def test_headers_survive_compression(client):
 def test_prize_images_lazy():
     """Фото призов грузятся, только когда видны. Журнал учителя раньше тянул все
     восемь фото (~480 КБ) сразу, хотя вкладка «Призы» даже не открыта."""
-    js = config.STATIC_DIR / "js"
-    for name in ("teacher.js",):
-        source = (js / name).read_text(encoding="utf-8")
-        tags = re.findall(r'<img src="\$\{escapeHtml\(assetUrl\(prize\.image\)\)\}"[^>]*>', source)
-        assert tags, f"{name}: не нашёл тег фото приза — проверка устарела"
-        assert all('loading="lazy"' in t for t in tags), f"{name}: {tags}"
+    # Панель учителя на React: фото приза в витрине «Призов»
+    prizes = (ROOT / "frontend" / "src" / "pages" / "teacher" / "prizes" / "PrizesPage.tsx").read_text(encoding="utf-8")
+    tags = re.findall(r"<img [^>]*src=\{assetUrl\(src\)\}[^>]*>", prizes)
+    assert tags, f"PrizesPage.tsx: не нашёл фото приза — проверка устарела: {tags}"
+    assert all('loading="lazy"' in t for t in tags), tags
     # Кабинет ученика на React: фото призов рисуют Img и CardPhoto (атрибут проверяет и Vitest)
     bits = (ROOT / "frontend" / "src" / "pages" / "app" / "parts" / "bits.tsx").read_text(encoding="utf-8")
     tags = re.findall(r"<img [^>]*src=\{assetUrl\(src\)\}[^>]*>", bits)

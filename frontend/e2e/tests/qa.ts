@@ -8,14 +8,11 @@ export const QA = JSON.parse(readFileSync(new URL("../qa.json", import.meta.url)
 /** old — старый интерфейс (эталон), new — новый (сравнение). */
 export const TARGET: "old" | "new" = process.env.PW_TARGET === "old" ? "old" : "new";
 
-/** Адрес панели учителя. Пока перенос идёт, новая панель живёт на /teacher-next, и на новой стороне туда ведут только
- *  перенесённые разделы; остальные сравниваются на /teacher (их сцены не ломаются). После переключения — /teacher. */
-export const PANEL_NEW = "/teacher-next";
-export const PORTED = new Set(["me", "journal", "home", "lessons", "prizes", "cards", "stats", "schedule", "checkin", "monitor", "tasks", "chats"]);
-
-/** Адрес панели для раздела: на новой стороне перенесённые — /teacher-next. */
+/** Адрес панели учителя: и старая (эталон), и новая панель живут на /teacher. Во время переноса новая была на
+ *  /teacher-next; сцены зовут panelFor(раздел), чтобы адрес был в одном месте. */
 export function panelFor(section: string): string {
-  return TARGET === "new" && PORTED.has(section) ? PANEL_NEW : "/teacher";
+  void section;
+  return "/teacher";
 }
 
 /** Ученик для кабинета: Иванов Артём, 5-А (есть в базе с первого запуска). */

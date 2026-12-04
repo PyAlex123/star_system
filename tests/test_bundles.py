@@ -92,7 +92,7 @@ def test_unknown_entry(dist):
 def test_cache_rules_for_build():
     assert main._cache_control("/static/dist/assets/ui-AAAA.js", "") == "public, max-age=31536000, immutable"
     assert main._cache_control("/static/dist/.vite/manifest.json", "") == "no-cache"
-    assert main._cache_control("/static/js/app.js", "") == "no-cache", "старые скрипты — как раньше"
+    assert main._cache_control("/static/css/app.css", "") == "no-cache", "наши стили — проверка при каждом заходе"
 
 
 def test_files_stamp_survives_without_js_folder(monkeypatch, tmp_path):
@@ -100,7 +100,7 @@ def test_files_stamp_survives_without_js_folder(monkeypatch, tmp_path):
     (tmp_path / "css" / "a.css").write_text("a{}")
     monkeypatch.setattr(config, "STATIC_DIR", tmp_path)
     monkeypatch.setattr(config, "DIST_DIR", tmp_path / "dist")
-    assert assets.files_stamp() > 0, "после переноса static/js не будет — страница не должна падать"
+    assert assets.files_stamp() > 0, "static/js нет с переноса на React — отметка версии считается без него"
 
 
 def test_ui_is_admin_only(dist, client, school_teacher):

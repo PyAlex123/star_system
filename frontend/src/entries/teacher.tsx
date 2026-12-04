@@ -1,4 +1,4 @@
-/* Панель учителя на React — временный адрес «/teacher-next» (оболочка static/teacher-next.html). */
+/* Панель учителя на React — «/teacher» (оболочка static/teacher.html). */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";

@@ -32,15 +32,23 @@ def test_teacher_page_redirects_to_login(client):
     assert r.headers["location"].startswith("/login?next=")
 
 
-def test_react_panel_like_teacher_page(client, teacher):
-    """Панель на React (временный адрес на время переноса): вход — как у /teacher, страница — оболочка сборки."""
-    r = client.get("/teacher-next", follow_redirects=False)
-    assert r.status_code == 307
-    assert r.headers["location"] == "/login?next=/teacher-next"
-    html = teacher.get("/teacher-next").text
+def test_teacher_page_is_react_shell(teacher):
+    """Панель учителя — оболочка сборки React: корень, скрипт из static/dist, стили и иконки; старых скриптов нет."""
+    html = teacher.get("/teacher").text
+    assert '<div id="root"></div>' in html
     assert 'src="/static/dist/assets/teacher-' in html
     assert '<body class="teacher">' in html and 'href="/static/css/teacher.css?v=' in html
     assert html.count('<symbol id="i-') > 30, "иконки вшиты в страницу"
+    assert "/static/js/" not in html
+
+
+def test_old_react_address_leads_to_panel(client, teacher):
+    """/teacher-next — временный адрес переноса: старые закладки ведут на /teacher (и без входа — тоже туда,
+    а уже /teacher отправит на форму входа)."""
+    for c in (client, teacher):
+        r = c.get("/teacher-next", follow_redirects=False)
+        assert r.status_code == 308
+        assert r.headers["location"] == "/teacher"
 
 
 def test_cards_page_redirects_to_login(client):
@@ -114,7 +122,6 @@ def test_pages_not_cached(client):
 
 @pytest.mark.parametrize("asset", [
     "/static/css/theme.css", "/static/css/app.css", "/static/css/teacher.css",
-    "/static/js/app.js", "/static/js/teacher.js",
     "/static/fonts/golos-cyrillic.woff2", "/static/fonts/literata-cyrillic.woff2",
     "/static/img/avatars/fox.svg", "/static/img/prizes/znatok-999.webp",
     "/static/img/icons.svg",
@@ -124,7 +131,7 @@ def test_static_served(client, asset):
 
 
 def test_css_js_revalidated_images_cached(client):
-    assert client.get("/static/js/app.js").headers["cache-control"] == "no-cache"
+    assert client.get("/static/css/teacher.css").headers["cache-control"] == "no-cache"
     assert "max-age=604800" in client.get("/static/img/avatars/fox.svg").headers["cache-control"]
 
 
