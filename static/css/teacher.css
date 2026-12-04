@@ -1675,6 +1675,7 @@ input[type="time"]:focus { outline: none; border-color: var(--accent-text); box-
 .st-group { padding: 10px 6px 4px; font: 600 12px/16px var(--font-ui); color: var(--accent-text); }
 .st-row .r { text-align: right; white-space: nowrap; }
 .st-table.idle .st-row { grid-template-columns: minmax(0, 1fr) auto; }
+.st-more { margin: 6px 0 0 -8px; }
 .st-idle-who { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
 .st-idle-who .link { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .st-row small { color: var(--muted); font-size: 12px; }
@@ -2405,8 +2406,12 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 .desk-kinds::-webkit-scrollbar { display: none; }
 .desk-kinds .nav-count { margin-left: 6px; }
 .desk-kinds > button[aria-checked="true"] .nav-count { background: var(--on-primary); }
-.desk-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; }
-.desk-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Счётчики по срокам — узкой строкой: это отбор, а не главное на экране */
+.desk-tiles, .desk-tiles.three { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.desk-tile { flex: none; flex-direction: row; align-items: baseline; gap: 8px; min-height: 40px; padding: 8px 14px; }
+.desk-tile > span { font-size: 14px; line-height: 20px; }
+.desk-tile > b { font-size: 16px; line-height: 20px; }
+.desk-filters select[hidden] { display: none; }
 .desk-tile[aria-pressed="true"] { border-color: var(--primary); background: var(--accent-soft); }
 .desk-tile[aria-pressed="true"] > span { color: var(--accent-text); font-weight: 600; }
 .desk-tile:focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
@@ -2478,8 +2483,7 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 .nav-more .nav-count[hidden] { display: none; }
 
 @media (max-width: 700px) {
-  .desk-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .desk-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .desk-tile { flex: 1 1 auto; min-height: 44px; }
   .desk-filters input[type="search"] { flex-basis: 100%; height: 44px; }
   .desk-filters .seg > button { height: 38px; }
   .desk-filters select { flex: 1 1 140px; max-width: none; height: 44px; }

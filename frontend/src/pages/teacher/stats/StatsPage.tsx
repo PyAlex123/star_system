@@ -2,7 +2,7 @@
    (школа · параллель · класс), учителя. Видна всем ролям панели, каждому — по его школам. Заменяет static/js/stats.js
    и разметку static/teacher.html (строки 433–448). Строки таблиц — те же ячейки по порядку: от них зависят правила
    CSS nth-child на узком экране. */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { fmt, plural } from "../../../shared/lib/words";
 import { Icon } from "../../../shared/ui/Icon";
@@ -166,14 +166,21 @@ function IdleList({ students, d }: { students: StatsStudent[]; d: StatsData }) {
   </>;
 }
 
+/** Рейтинг: сколько строк сразу и сколько — по «Показать ещё». */
+const RANK_TOP = 10;
+const RANK_ALL = 30;
+
 function Ranking({ d, scope, value, rankBy, days }: { d: StatsData; scope: Scope; value: number | null; rankBy: "earned" | "period"; days: number | null }) {
   const list = ranking(d, scope, value, rankBy);
+  // Сначала первая десятка: страница не растягивается на пять экранов; остальные — по кнопке
+  const [all, setAll] = useState(false);
   if (!list.length) return <p className="muted">Здесь пока никого нет.</p>;
+  const limit = all ? RANK_ALL : RANK_TOP;
   const key = rankBy === "period" ? "period" : "earned";
   const max = Math.max(1, list[0][key]);
   const note = rankBy === "earned" ? "Заработано за всё время: потраченные на призы звёзды тоже считаются." : `Заработано ${periodWord(days)}.`;
   return <>
-    <div className="st-table rank">{list.slice(0, 30).map((s, i) => (
+    <div className="st-table rank">{list.slice(0, limit).map((s, i) => (
       <div className="st-row" key={s.id}>
         <span className="num st-place">{i + 1}</span>
         <img src={avatarUrl(s as never)} alt="" loading="lazy" />
@@ -183,7 +190,11 @@ function Ranking({ d, scope, value, rankBy, days }: { d: StatsData; scope: Scope
         <span className="r num">{`${fmt(s[key])} ★`}</span>
       </div>
     ))}</div>
-    <p className="muted st-note">{list.length > 30 ? `${note} Показаны первые 30 из ${list.length}.` : note}</p>
+    {list.length > RANK_TOP ? (
+      <button type="button" className="btn btn-link btn-sm st-more" aria-expanded={all} onClick={() => setAll(!all)}>
+        {all ? "Только первые 10" : `Показать ещё ${Math.min(list.length, RANK_ALL) - RANK_TOP}`}</button>
+    ) : null}
+    <p className="muted st-note">{all && list.length > RANK_ALL ? `${note} Показаны первые ${RANK_ALL} из ${list.length}.` : note}</p>
   </>;
 }
 

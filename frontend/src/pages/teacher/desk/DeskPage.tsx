@@ -36,6 +36,9 @@ function DeskRow({ task, now, admin }: { task: DeskTask; now: Date; admin: boole
 }
 
 /** Поиск: ввод ждёт 250 мс, потом список заново. */
+/** С какого числа строк показывать поиск и отборы: для пяти задач они только мешают. */
+const DESK_FILTERS_FROM = 8;
+
 function DeskSearch({ admin }: { admin: boolean }) {
   const query = useDesk((d) => d.query);
   const [value, setValue] = useState(query);
@@ -74,6 +77,9 @@ export function DeskPage({ active }: { active: boolean }) {
   }
   const boxes = requests ? DESK_REQUEST_BOXES : DESK_BOXES;
   const now = new Date();
+  // Поиск и отбор по школе и человеку нужны, когда список длинный или отбор уже включён
+  const filtering = Boolean(d.query.trim() || d.school || d.person);
+  const many = filtering || (d.data?.tasks.length || 0) >= DESK_FILTERS_FROM;
 
   let list;
   if (d.error) {
@@ -119,18 +125,18 @@ export function DeskPage({ active }: { active: boolean }) {
         })}
       </div>
       <div className="desk-filters">
-        <DeskSearch admin={admin} />
+        {many ? <DeskSearch admin={admin} /> : null}
         <div className="seg" id="deskStateSeg" role="radiogroup" aria-label="Открытые или выполненные">
           <button type="button" role="radio" data-state="open" aria-checked={d.status === "open"} onClick={() => setDeskState("open")}>Открытые</button>
           <button type="button" role="radio" data-state="closed" aria-checked={d.status === "closed"} onClick={() => setDeskState("closed")}>
             {requests ? "Закрытые" : "Выполненные"}</button>
         </div>
-        <select id="deskSchoolFilter" className="admin-only input-sm" aria-label="Школа" value={d.school}
+        <select id="deskSchoolFilter" className="admin-only input-sm" aria-label="Школа" value={d.school} hidden={!many}
                 onChange={(e) => setDeskFilter(e.target.value, d.person)}>
           <option value="">Все школы</option>
           {state.schools.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
         </select>
-        <select id="deskPersonFilter" className="admin-only input-sm" aria-label={d.kind === "task" ? "Исполнитель" : "Учитель"} value={d.person}
+        <select id="deskPersonFilter" className="admin-only input-sm" aria-label={d.kind === "task" ? "Исполнитель" : "Учитель"} value={d.person} hidden={!many}
                 onChange={(e) => setDeskFilter(d.school, e.target.value)}>
           <option value="">{d.kind === "task" ? "Все исполнители" : "Все учителя"}</option>
           {deskTeachers(state.users).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
