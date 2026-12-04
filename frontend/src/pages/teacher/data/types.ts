@@ -153,3 +153,16 @@ export interface Staff {
   tg_blocked_at?: string | null;
   bot_code?: string | null;
 }
+
+/* ── «Школы», «Сотрудники», «Обзор» (этап 8): пароль и заметка сотрудника, покупка призов учениками ── */
+
+export interface Staff {
+  /** Пароль виден, пока сотрудник не сменит его сам. */
+  password_shown?: string | null;
+  /** Заметка администратора. */
+  note?: string | null;
+}
+
+export interface School {
+  self_buy?: boolean;
+}

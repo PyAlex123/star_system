@@ -185,7 +185,7 @@ function FeedClosing({ item }: { item: FeedItem }) {
   );
 }
 
-function FeedEntry({ item }: { item: FeedItem }) {
+export function FeedEntry({ item }: { item: FeedItem }) {
   if (item.kind === "closing") return <FeedClosing item={item} />;
   const hasPoint = item.lat !== null && item.lat !== undefined;
   const group = tgMessageLink(item.report_chat_id, item.report_message_id);

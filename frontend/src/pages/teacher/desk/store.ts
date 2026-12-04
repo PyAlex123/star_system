@@ -94,6 +94,12 @@ export function openDeskList(kind: DeskKind | null = null) {
   switchPage("tasks");
 }
 
+/** «Задачи» со страницы сотрудника: задачи с фильтром по исполнителю (setDeskKind сбросил бы фильтр). */
+export function openDeskPerson(id: number) {
+  set({ kind: "task", box: "all", status: "open", person: String(id) });
+  switchPage("tasks");
+}
+
 export function setDeskKind(kind: DeskKind) {
   if (kind === get().kind) return;
   set({ kind, box: "all", status: "open", person: "" });

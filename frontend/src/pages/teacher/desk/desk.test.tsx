@@ -14,7 +14,7 @@ import { resetBadges } from "../shell/badges";
 import { resetNav } from "../shell/nav";
 import { canDesk } from "../shell/roles";
 import { TeacherApp } from "../TeacherApp";
-import { resetDesk, wireDesk } from "./store";
+import { openDeskPerson, resetDesk, useDesk, wireDesk } from "./store";
 
 describe("срок задачи словами", () => {
   it.each([
@@ -151,6 +151,17 @@ beforeEach(() => {
   sessionStorage.setItem("zv_scope", "1");
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("«Задачи» со страницы сотрудника", () => {
+  it("открывают его задачи: все открытые, фильтр по исполнителю", () => {
+    resetNav();
+    resetDesk();
+    useDesk.setState({ kind: "request", box: "late", status: "closed" });
+    openDeskPerson(7);
+    // Сам переход в раздел (по правам из снимка) снимает стенд: users.spec → «Задачи» со страницы учителя
+    expect(useDesk.getState()).toMatchObject({ kind: "task", box: "all", status: "open", person: "7" });
+  });
+});
 
 describe("«Задачи» на странице", () => {
   it("список учителя: плитки, строка, значок у «Мне поручили»", async () => {

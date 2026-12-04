@@ -28,6 +28,13 @@ import { ChatsPage } from "./chats/ChatsPage";
 import { DeskPage } from "./desk/DeskPage";
 import { DeskModals } from "./desk/Modals";
 import { wireDesk } from "./desk/store";
+import { OverviewPage } from "./overview/OverviewPage";
+import { OverviewModals } from "./overview/Modals";
+import { BellsModal } from "./schedule/Modals";
+import { SchoolsPage } from "./schools/SchoolsPage";
+import { SchoolsModals } from "./schools/Modals";
+import { UsersPage } from "./users/UsersPage";
+import { UserModal } from "./users/UserModal";
 import {
   chatTickSlow, pollOrders, refreshChatBadge, refreshCheckinBadge, refreshDeskBadge,
 } from "./shell/badges";
@@ -39,7 +46,7 @@ import {
 import { bodyClasses, isAdmin, scopePerms } from "./shell/roles";
 import { logout, ShellModals, Side } from "./shell/Shell";
 
-/** Перенесённые разделы. Остальные — пустая страница до своего этапа. */
+/** Разделы панели (имена — PAGES в shell/nav.ts). */
 const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   home: HomePage,
   journal: JournalPage,
@@ -53,6 +60,9 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   chats: ChatsPage,
   me: MePage,
   monitor: MonitorPage,
+  overview: OverviewPage,
+  users: UsersPage,
+  schools: SchoolsPage,
 };
 
 wireJournal();
@@ -183,6 +193,11 @@ export function TeacherApp() {
     <CheckinModals />
     <LocationModal />
     <DeskModals />
+    {/* «Время уроков» открывают «Расписание» и карточка школы */}
+    {state ? <BellsModal state={state} /> : null}
+    <OverviewModals />
+    <UserModal />
+    <SchoolsModals />
     <Dialogs />
     <ToastHost duration={3400} />
   </>;

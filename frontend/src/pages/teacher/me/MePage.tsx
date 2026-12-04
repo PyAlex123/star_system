@@ -181,7 +181,7 @@ function Schools({ state }: { state: PanelState }) {
 }
 
 /** QR и код для бота — как на карточке сотрудника. */
-function StaffCodeBlock({ code, src, name }: { code: string; src: string; name: string }) {
+export function StaffCodeBlock({ code, src, name }: { code: string; src: string; name: string }) {
   return (
     <div className="tg-card">
       <img className="tg-qr" src={src} alt={`QR-код для бота: ${name}`} width="120" height="120" />
