@@ -1,11 +1,17 @@
-/* «Задачи»: срок, состояние, связи, кто — словами. Заменяет DESK_STATUS, DESK_STATUS_TAG, deskIso, deskDays, deskDueText,
-   deskStatusText, deskLinksText, deskWho из static/js/desk.js (строки 7–8, 42–88). */
+/* «Задачи»: срок, состояние, связи, кто — словами; учителя для окна задачи, срок из полей формы. Заменяет DESK_STATUS,
+   DESK_STATUS_TAG, DESK_BOXES, DESK_REQUEST_BOXES, deskIso, deskDays, deskDueText, deskStatusText, deskLinksText, deskWho,
+   deskStamp, deskTeachers, deskDueValue из static/js/desk.js (строки 7–11, 42–101, 576–580). */
 import { plural } from "../../../shared/lib/words";
+import type { Staff } from "../data/types";
 
 export const DESK_STATUS: Record<string, string> = { open: "в работе", done: "выполнена", new: "новая", in_work: "в работе", declined: "отклонена" };
 export const DESK_STATUS_TAG: Record<string, string> = { open: "tag-accent", done: "tag-ok", new: "tag-star", in_work: "tag-accent", declined: "" };
 /** «Главная»: три ближайшие открытые. */
 export const DESK_HOME_MAX = 3;
+/** Плитки задач — корзины по сроку (считает сервер). */
+export const DESK_BOXES = [["all", "Все"], ["overdue", "Просрочены"], ["today", "Сегодня"], ["later", "Позже"]] as const;
+/** У просьб срока нет — плитки по состоянию (считаются из открытых). */
+export const DESK_REQUEST_BOXES = [["all", "Все"], ["new", "Новые"], ["in_work", "В работе"]] as const;
 
 export interface DeskTask {
   id: number;
@@ -19,6 +25,29 @@ export interface DeskTask {
   student_name?: string | null;
   author_name?: string | null;
   assignee_name?: string | null;
+  open?: boolean;
+  unseen?: boolean;
+  /** Сколько комментариев. */
+  comments?: number;
+  body?: string | null;
+  reply?: string | null;
+  created_at?: number | null;
+  closed_at?: number | null;
+  closed_by_name?: string | null;
+  author_id?: number | null;
+  assignee_id?: number | null;
+  school_id?: number | null;
+  class_id?: number | null;
+  student_id?: number | null;
+}
+
+export interface DeskComment { id: number; author_id: number; author_name?: string | null; body: string; created_at: number }
+
+/** Задача целиком (окно): комментарии и что можно сделать. */
+export interface DeskView {
+  task: DeskTask;
+  comments: DeskComment[];
+  can: { answer?: boolean; comment?: boolean; finish?: boolean; delete?: boolean; edit?: boolean; reopen?: boolean };
 }
 
 function deskIso(date: Date): string {
@@ -63,4 +92,30 @@ export function deskLinksText(task: DeskTask): string {
 export function deskWho(task: DeskTask, admin: boolean): string {
   if (task.kind === "task") return admin ? `исполнитель: ${task.assignee_name || "—"}` : `от ${task.author_name || "руководства"}`;
   return admin ? `от ${task.author_name || "—"}` : "руководству центра";
+}
+
+/** Момент (секунды UTC) по местным часам: «28.11 15:04». */
+export function deskStamp(ts: number | null | undefined): string {
+  if (!ts) return "";
+  const date = new Date(ts * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Учителя для окна задачи: не администратор и учитель хотя бы в одной школе; по имени. */
+export function deskTeachers(users: Staff[] | null | undefined): Staff[] {
+  return (users || [])
+    .filter((u) => u.role !== "superadmin" && Object.values(u.posts || {}).some((p) => (p || []).includes("teacher")))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "ru"));
+}
+
+/** Срок из полей формы: «ГГГГ-ММ-ДДTЧЧ:ММ», только дата — до конца дня, пусто — без срока. */
+export function deskDueValue(day: string, time: string): string | null {
+  if (!day) return null;
+  return time ? `${day}T${time}` : day;
+}
+
+/** Срок в окне задачи: «30.11.2026, 15:00», до конца дня — без времени. */
+export function deskDueWhen(due: string | null | undefined): string {
+  return due ? due.replace(/^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)$/, "$3.$2.$1, $4").replace(", 23:59", "") : "без срока";
 }

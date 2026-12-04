@@ -17,6 +17,10 @@ import { HomePage } from "./home/HomePage";
 import { LessonsPage } from "./lessons/LessonsPage";
 import { PrizesPage } from "./prizes/PrizesPage";
 import { StatsPage } from "./stats/StatsPage";
+import { ChatsPage } from "./chats/ChatsPage";
+import { DeskPage } from "./desk/DeskPage";
+import { DeskModals } from "./desk/Modals";
+import { wireDesk } from "./desk/store";
 import {
   chatTickSlow, pollOrders, refreshChatBadge, refreshCheckinBadge, refreshDeskBadge,
 } from "./shell/badges";
@@ -36,10 +40,13 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   lessons: LessonsPage,
   cards: CardsPage,
   stats: StatsPage,
+  tasks: DeskPage,
+  chats: ChatsPage,
   me: MePage,
 };
 
 wireJournal();
+wireDesk();
 const NARROW = new Set(["lessons", "users"]);
 
 function Pages() {
@@ -156,6 +163,7 @@ export function TeacherApp() {
     <SidePanel />
     <ShellModals />
     <JournalModals />
+    <DeskModals />
     <Dialogs />
     <ToastHost duration={3400} />
   </>;
