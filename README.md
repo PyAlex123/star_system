@@ -357,10 +357,13 @@ backend/
     bot.py              запуск/остановка бота, polling и webhook
     handlers.py         /start с кодом, привязка, кнопка кабинета
   checkin/              отметки преподавателей: правила, база отметок, бот, группа, планировщик
+frontend/                интерфейс на React + TypeScript (Vite), см. frontend/README.md
+  src/pages/             login enter m app ui teacher — по странице; src/shared/ — общее
+  e2e/                   стенд паритета (Playwright)
 static/
-  teacher.html app.html login.html enter.html
+  teacher.html app.html login.html enter.html m.html   оболочки страниц: тема, иконки, <div id="root">
   css/ theme.css app.css teacher.css cards.css auth.css
-  js/  common.js teacher.js schedule.js stats.js monitoring.js m-builder.js checkin.js checkin-page.js app.js m.js m-render.js
+  dist/                  сборка frontend/ (npm run build; в образе собирает Docker), в git не хранится
   img/prizes/  img/avatars/  fonts/
 deploy/
   nginx-root.conf                     то, что стоит на finlo.uz

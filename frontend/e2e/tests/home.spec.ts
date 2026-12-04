@@ -1,5 +1,5 @@
 /* «Главная» (#home): учитель в школе с наградами и без, администратор, второй учитель; «Прошлый» месяц.
-   Старая панель — /teacher, новая — /teacher-next (qa.ts → panelFor). */
+   Старая (эталон) и новая панель — /teacher (qa.ts → panelFor). */
 import type { Page } from "@playwright/test";
 import { expect, loginStaff, PANEL_ROOTS, scene, test, toTop } from "./fixtures";
 import { panelFor } from "./qa";

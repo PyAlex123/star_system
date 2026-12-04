@@ -1,5 +1,5 @@
 /* «Сообщения» (#chats): общая группа, группы школ, личные чаты; на телефоне — список и переписка по очереди.
-   Старая панель — /teacher, новая — /teacher-next (qa.ts → panelFor). Открытый чат опрашивается раз в 4 с: время стоит,
+   Старая (эталон) и новая панель — /teacher (qa.ts → panelFor). Открытый чат опрашивается раз в 4 с: время стоит,
    новых сообщений не появляется, опрос снимков не меняет. Отправка — со своим текстом у каждого проекта. */
 import type { Page } from "@playwright/test";
 import { expect, loginStaff, PANEL_ROOTS, recordMutations, scene, test } from "./fixtures";

@@ -1,6 +1,6 @@
 /* Журнал (#journal): «Сегодня», журнал класса, черновик урока (звёзды, Н · О · У), окошки строк, меню класса,
    панель ученика (sky, clear, sticker), окна (итог урока, приз, списание, вход, активность, классы, общий урок,
-   вставка), школа без наград. Старая панель — /teacher, новая — /teacher-next (qa.ts → panelFor).
+   вставка), школа без наград. Старая (эталон) и новая панель — /teacher (qa.ts → panelFor).
    Изменяющие сценарии — у своего класса и своей даты на каждый проект. */
 import type { Page } from "@playwright/test";
 import { expect, loginStaff, PANEL_ROOTS, recordMutations, scene, test } from "./fixtures";

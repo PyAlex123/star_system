@@ -1,5 +1,5 @@
 /* «Задачи» (#tasks): учитель — что поручили и свои просьбы, руководство центра — задачи учителям и просьбы учителей.
-   Старая панель — /teacher, новая — /teacher-next (qa.ts → panelFor). Изменяющие сценарии готовят свои данные через API
+   Старая (эталон) и новая панель — /teacher (qa.ts → panelFor). Изменяющие сценарии готовят свои данные через API
    в начале теста (у каждого проекта — свои названия) и сверяют журнал запросов. */
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, loginStaff, PANEL_ROOTS, recordMutations, scene, test, toTop } from "./fixtures";

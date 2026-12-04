@@ -1,5 +1,5 @@
 /* Каркас панели учителя и «Мой кабинет» (#me): меню по ролям и школам, меню школ, «Оформление школы», окна телефона
-   и пароля, «Ещё» на телефоне, выход. Старая панель — /teacher, новая — /teacher-next (qa.ts → panelFor).
+   и пароля, «Ещё» на телефоне, выход. Старая (эталон) и новая панель — /teacher (qa.ts → panelFor).
    Разметка сравнивается по частям каркаса (PANEL_ROOTS): у старой панели скрытые разделы всегда в разметке. */
 import type { Page } from "@playwright/test";
 import { expect, loginStaff, PANEL_ROOTS, recordMutations, scene, test } from "./fixtures";

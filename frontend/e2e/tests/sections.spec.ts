@@ -1,5 +1,5 @@
-/* Разделы панели: «Уроки», «Призы» и покупки учеников, «Карточки», «Статистика». Старая панель — /teacher,
-   новая — /teacher-next (qa.ts → panelFor). Изменяющие сценарии — со своими данными на каждый проект:
+/* Разделы панели: «Уроки», «Призы» и покупки учеников, «Карточки», «Статистика». Старая (эталон) и новая панель —
+   /teacher (qa.ts → panelFor). Изменяющие сценарии — со своими данными на каждый проект:
    урок и покупки создаются через API в начале теста. */
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, loginStaff, PANEL_ROOTS, recordMutations, scene, test, toTop } from "./fixtures";
