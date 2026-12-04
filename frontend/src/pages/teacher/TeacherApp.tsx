@@ -23,6 +23,13 @@ import { CheckinPage } from "./checkin/CheckinPage";
 import { CheckinModals } from "./checkin/Modals";
 import { openCheckinFromHash } from "./checkin/store";
 import { LocationModal } from "./map/LocationModal";
+import { OverviewPage } from "./overview/OverviewPage";
+import { OverviewModals } from "./overview/Modals";
+import { BellsModal } from "./schedule/Modals";
+import { SchoolsPage } from "./schools/SchoolsPage";
+import { SchoolsModals } from "./schools/Modals";
+import { UsersPage } from "./users/UsersPage";
+import { UserModal } from "./users/UserModal";
 import {
   chatTickSlow, pollOrders, refreshChatBadge, refreshCheckinBadge, refreshDeskBadge,
 } from "./shell/badges";
@@ -45,6 +52,9 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   schedule: SchedulePage,
   checkin: CheckinPage,
   me: MePage,
+  overview: OverviewPage,
+  users: UsersPage,
+  schools: SchoolsPage,
 };
 
 wireJournal();
@@ -171,6 +181,11 @@ export function TeacherApp() {
     <JournalModals />
     <CheckinModals />
     <LocationModal />
+    {/* «Время уроков» открывают «Расписание» и карточка школы */}
+    {state ? <BellsModal state={state} /> : null}
+    <OverviewModals />
+    <UserModal />
+    <SchoolsModals />
     <Dialogs />
     <ToastHost duration={3400} />
   </>;

@@ -26,7 +26,7 @@ import {
   bellOf, cellTeacherIds, currentView, entryAuthor, entryBoundsLabel, entryState, lessonTeachers, onAdmin, sameIds,
   scheduleTeacherIds, scheduleViews, schoolTeachers, visibleDays, weekSchedule,
 } from "./logic";
-import { BellsModal, LessonTagsModal, ScheduleEntryModal, ScheduleLogModal } from "./Modals";
+import { LessonTagsModal, ScheduleEntryModal, ScheduleLogModal } from "./Modals";
 import { PlanModal, PlansView } from "./Plans";
 import {
   closeCellPop, currentPlansKey, markRendered, openLessonTags, openScheduleLog, pickClass, pickTag, pickTeacher,
@@ -430,7 +430,6 @@ export function SchedulePage({ active }: { active: boolean }) {
       </section>
       <CellPop state={state} cell={cell} />
       <ScheduleEntryModal state={state} />
-      <BellsModal state={state} />
       <LessonTagsModal state={state} />
       <ScheduleLogModal state={state} />
       <PlanModal state={state} />
