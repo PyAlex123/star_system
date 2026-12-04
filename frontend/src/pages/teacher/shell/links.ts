@@ -1,14 +1,15 @@
-/* Переходы между разделами, которые переносились в разное время. «Задачи» (этап 11) пока просто открывают раздел;
-   «План занятий» — вид «План» страницы «Расписание» (этап 7), итоги опроса — «Мониторинг» (этап 10). */
+/* Переходы между разделами без прямых импортов страниц друг в друга: задача — окно «Задач», «План занятий» — вид
+   «План» страницы «Расписание», страница сотрудника — «Сотрудники», итоги опроса — «Мониторинг». */
+import { openDeskList, openDeskTask } from "../desk/store";
 import { openResults } from "../monitor/store";
 import { openPlans as openPlanView } from "../schedule/store";
 import { closeMenus, setArg, setRoute, showPage, switchPage } from "./nav";
 
 export const links = {
-  /** Открыть задачу (на «Главной» — строки задач и просьб). */
-  openDeskTask(id: number) { void id; switchPage("tasks"); },
+  /** Открыть задачу (на «Главной» — строки задач и просьб): окно поверх раздела. */
+  openDeskTask(id: number) { void openDeskTask(id); },
   /** «Все задачи» / «Просьбы». */
-  openDeskList(kind: "task" | "request" | null = null) { void kind; switchPage("tasks"); },
+  openDeskList(kind: "task" | "request" | null = null) { openDeskList(kind); },
   /** «Расписание» → «План занятий». */
   openPlans() { openPlanView(); },
   /** Страница сотрудника (#users/5) — из «Расписания» → «Учителя». */

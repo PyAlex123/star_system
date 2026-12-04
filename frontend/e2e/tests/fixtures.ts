@@ -162,7 +162,10 @@ export function recordMutations(page: Page) {
     let body: unknown = req.postData();
     try {
       body = body ? JSON.parse(body as string, (k, v) => (k === "token" && typeof v === "string" ? "<участие>" : v)) : null;
-    } catch { /* форма или файл — как есть */ }
+    } catch {
+      // Форма или файл — как есть; граница частей формы у браузера случайная
+      if (typeof body === "string") body = body.replace(/-{4}WebKitFormBoundary[0-9A-Za-z]+/g, "<граница>");
+    }
     const path = (url.pathname + url.search).replace(/^\/api\/m\/[^/]+\//, "/api/m/<ссылка>/");
     const entry = { method: req.method(), path, body };
     pending.push(req.response().then((r) => (r ? entry : null), () => null));

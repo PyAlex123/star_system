@@ -25,6 +25,10 @@ import { CheckinPage } from "./checkin/CheckinPage";
 import { CheckinModals } from "./checkin/Modals";
 import { openCheckinFromHash } from "./checkin/store";
 import { LocationModal } from "./map/LocationModal";
+import { ChatsPage } from "./chats/ChatsPage";
+import { DeskPage } from "./desk/DeskPage";
+import { DeskModals } from "./desk/Modals";
+import { wireDesk } from "./desk/store";
 import {
   chatTickSlow, pollOrders, refreshChatBadge, refreshCheckinBadge, refreshDeskBadge,
 } from "./shell/badges";
@@ -46,6 +50,8 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
   stats: StatsPage,
   schedule: SchedulePage,
   checkin: CheckinPage,
+  tasks: DeskPage,
+  chats: ChatsPage,
   me: MePage,
   monitor: MonitorPage,
 };
@@ -53,6 +59,7 @@ const SECTIONS: Record<string, (props: { active: boolean }) => ReactNode> = {
 wireJournal();
 wireSchedule();
 wireMonitor();
+wireDesk();
 const NARROW = new Set(["lessons", "users"]);
 
 function Pages() {
@@ -176,6 +183,7 @@ export function TeacherApp() {
     <JournalModals />
     <CheckinModals />
     <LocationModal />
+    <DeskModals />
     <Dialogs />
     <ToastHost duration={3400} />
   </>;
