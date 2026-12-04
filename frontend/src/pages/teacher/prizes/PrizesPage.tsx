@@ -88,7 +88,7 @@ function OrdersPanel({ state, school, perms }: { state: PanelState; school: numb
     <section className="orders-panel editor-only" id="ordersPanel" aria-labelledby="ordersPanelTitle" hidden={hidden}>
       {hidden ? null : <>
         <h2 className="caps ord-title" id="ordersPanelTitle">{`Ждут выдачи · ${waiting.length}`}</h2>
-        <p className="page-sub">Ученики купили сами — звёзды уже списаны. Отдайте приз и нажмите «Выдан»; если приза нет — «Отменить», звёзды вернутся.</p>
+        <p className="page-sub">Ученики купили сами, звёзды уже списаны. Отдали приз — «Выдан»; приза нет — «Отменить», звёзды вернутся.</p>
         {waiting.length ? <div className="card ord-list">{waiting.map((o) => <OrderRow key={o.id} state={state} order={o} open many={many} />)}</div>
           : <p className="muted ord-empty">Сейчас никто не ждёт приза.</p>}
         {closed.length ? (
@@ -312,11 +312,9 @@ export function PrizesPage({ active }: { active: boolean }) {
     <div className="page-head">
       <div>
         <h1 className="page-title">Витрина призов</h1>
-        <p className="page-sub admin-only">Эти призы видят дети в своём кабинете. Скрытые — видите только вы.
-          Призы с пометкой «от администрации школы» добавила администрация и видят только дети этой школы.</p>
-        <p className="page-sub teacher-only">Эти призы видят дети. Выдать приз — кнопка с подарком в строке ученика.</p>
-        <p className="page-sub sadmin-only">Добавляйте призы от своей школы — дети увидят их с пометкой «от администрации школы».
-          Общие призы меняет администратор системы.</p>
+        <p className="page-sub admin-only">Эти призы дети видят в своём кабинете. Призы «от школ» видят только дети этой школы.</p>
+        <p className="page-sub teacher-only">Эти призы видят дети. Выдать приз — в журнале: «⋯» в строке ученика.</p>
+        <p className="page-sub sadmin-only">Добавляйте призы от своей школы. Общие призы меняет администратор системы.</p>
       </div>
       <button className="btn prize-editor" onClick={() => usePrizes.setState({ editing: { id: null } })}>
         <Icon name="plus" decorative={false} />Добавить приз

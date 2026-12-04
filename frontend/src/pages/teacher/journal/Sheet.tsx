@@ -1,4 +1,7 @@
 /* Журнал класса или общего урока: полоска уроков дня по расписанию, лист учеников, «Добавить ученика», «Итог урока».
+   Лист — в двух режимах (решение владельца 05.12.2026, docs/design/UX-AUDIT-2026-12-05.md): «Урок» — посещение, звёзды
+   и баланс; «Ученики и входы» — коды входа, QR, выдача призов. Разметка строки одна, лишнее прячет CSS (.mode-lesson,
+   .mode-roster); на телефоне режим один — урок.
    Заменяет renderTable, renderLessonBar, renderTodayStrip (static/js/teacher.js 1050–1127, 1368–1383;
    static/js/schedule.js 271–295) и разметку static/teacher.html (строки 263–310). */
 import { useRef, type ReactNode } from "react";
@@ -17,7 +20,7 @@ import { bankLeft, classGotOn, idleSet, kids, MAX_STUDENT_STARS, PANEL_THEMES, u
 import { RosterRow, StudentRow } from "./Rows";
 import {
   classStudents, journalClassIds, journalStudents, jointTitle, lessonDay, openJoint, openModal, resetLesson, selectClass,
-  togglePasswords, useJournal,
+  setJournalMode, togglePasswords, useJournal,
 } from "./store";
 
 function TodayStrip({ state, canEdit }: { state: PanelState; canEdit: boolean }) {
@@ -115,13 +118,13 @@ function Table({ state, rewards }: { state: PanelState; rewards: boolean }) {
   }
   return (
     <div id="tableHost">
-      <div className={`jt ${PANEL_THEMES.includes(theme) ? "has-panel" : ""}`} role="table" aria-label={`Журнал ${title}`}>
+      <div className={`jt mode-${j.mode} ${PANEL_THEMES.includes(theme) ? "has-panel" : ""}`} role="table" aria-label={`Журнал ${title}`}>
         <div className="jt-head" role="row">
           <span role="columnheader">№</span><span role="columnheader">Ученик</span>
-          <span role="columnheader" title="Н — не был, О — опоздал, У — уважительная причина. По умолчанию ученик был">Посещение</span>
-          <span role="columnheader" title="Бледные звёзды уже начислены за эту дату">{`Звёзды за урок · до ${MAX_STUDENT_STARS}`}</span>
-          <span role="columnheader">Баланс</span><span role="columnheader" className="not-clear">Вход</span>
-          <span role="columnheader" className="right">Действия</span>
+          <span role="columnheader" className="col-lesson" title="Н — не был, О — опоздал, У — уважительная причина. По умолчанию ученик был">Посещение</span>
+          <span role="columnheader" className="col-lesson" title="Бледные звёзды уже начислены за эту дату">{`Звёзды за урок · до ${MAX_STUDENT_STARS}`}</span>
+          <span role="columnheader">Баланс</span><span role="columnheader" className="not-clear col-login">Вход</span>
+          <span role="columnheader" className="right col-act">Действия</span>
         </div>
         {rows}
       </div>
@@ -185,19 +188,28 @@ export function JournalClass({ state, hidden }: { state: PanelState; hidden: boo
     <div id="journalClass" hidden={hidden}>
       <TodayStrip state={state} canEdit={perms.teaches} />
 
-      <section className="sheet" id="journalSheet">
+      <section className={`sheet mode-${j.mode}`} id="journalSheet">
         <div className="sheet-head">
           <h2 className="caps sheet-title" id="studentsTitle">{`Ученики · ${cls ? journalStudents(state, j).length : 0}`}</h2>
+          {/* На уроке нужны посещение и звёзды; коды входа, QR и призы — в соседнем режиме (на телефоне режим один — урок) */}
+          <div className="seg jt-mode rewards-only" id="journalMode" role="radiogroup" aria-label="Что показать в журнале">
+            <button type="button" role="radio" aria-checked={j.mode === "lesson"} onClick={() => setJournalMode("lesson")}>Урок</button>
+            <button type="button" role="radio" aria-checked={j.mode === "roster"} onClick={() => setJournalMode("roster")}
+                    title="Коды и пароли для входа, QR-карточки, выдача призов">Ученики и входы</button>
+          </div>
           <span className="sheet-rule" />
-          <span className="kbd-hints rewards-only">
+          <span className="att-legend lesson-only" aria-hidden="true">
+            <b>Н</b>{"не был "}<b>О</b>{"опоздал "}<b>У</b>уважительная причина
+          </span>
+          <span className="kbd-hints rewards-only lesson-only">
             <kbd>0–5</kbd>{"звёзды "}<kbd>↑↓</kbd>{"соседний ученик "}
             <span className="only-clear-flex kbd-more"><kbd>Enter</kbd>{"дальше "}<kbd>Space</kbd>{"карточка "}<kbd>Ctrl+Enter</kbd>завершить</span>
           </span>
-          <button className="btn btn-ghost btn-sm not-clear-flex rewards-only" id="passwordsToggle" onClick={togglePasswords}
+          <button className="btn btn-ghost btn-sm not-clear-flex rewards-only roster-only" id="passwordsToggle" onClick={togglePasswords}
                   title="Пароли скрыты, чтобы их не увидел класс, если экран выведен на доску">
             <Icon name={j.showPasswords ? "eye-off" : "eye"} className="ic ic-sm" decorative={false} /><span>{j.showPasswords ? "Скрыть пароли" : "Показать пароли"}</span>
           </button>
-          <button className="btn btn-ghost btn-sm rewards-only" id="cardsBtn" onClick={openCards} hidden={Boolean(j.joint)}>
+          <button className="btn btn-ghost btn-sm rewards-only roster-only" id="cardsBtn" onClick={openCards} hidden={Boolean(j.joint)}>
             <Icon name="printer" className="ic ic-sm" decorative={false} />Карточки класса
           </button>
         </div>

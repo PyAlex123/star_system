@@ -67,10 +67,10 @@ function Readiness({ overview, state }: { overview: CheckinOverview | null; stat
   const ready = overview.readiness;
   const items: ReactNode[] = [];
   if (!overview.bot.enabled) {
-    items.push(<li key="bot"><span>Telegram-бот не подключён — преподаватели пока не могут отмечаться. Подключает тот, кто обслуживает сервер.</span></li>);
+    items.push(<li key="bot"><span>Telegram-бот не подключён — преподаватели пока не могут отмечаться. Обратитесь к тому, кто настраивал сайт.</span></li>);
   }
   if (!overview.chat_connected) {
-    items.push(<li key="chat"><span>{"Группа «Отметки» не подключена: добавьте бота в закрытую группу и отправьте там "}<b>/setchat</b>{"."}</span>
+    items.push(<li key="chat"><span>Группа «Отметки» в Telegram не подключена — копии отметок никуда не приходят.</span>
       <button className="btn btn-ghost btn-sm" onClick={() => setCheckinTab("settings")}>Как подключить</button></li>);
   }
   for (const school of ready.schools_without_coords) {
@@ -96,7 +96,14 @@ function Readiness({ overview, state }: { overview: CheckinOverview | null; stat
       <button className="btn btn-ghost btn-sm" onClick={() => switchPage("schedule")}>Расписание</button></li>);
   }
   if (!items.length) return null;
-  return <section className="card ck-ready"><h2 className="eyebrow"><Icon name="warning" className="ic ic-sm" />Что мешает отметкам</h2><ul>{items}</ul></section>;
+  // Свёрнуто: на виду — день, а не настройка; число замечаний видно сразу
+  return (
+    <details className="card ck-ready">
+      <summary><Icon name="warning" className="ic ic-sm" /><b>Что мешает отметкам</b>
+        <span className="muted">{`${items.length} ${plural(items.length, "замечание", "замечания", "замечаний")}`}</span></summary>
+      <ul>{items}</ul>
+    </details>
+  );
 }
 
 /* ── День и школа над списком — «Сегодня» и «Лента» ── */

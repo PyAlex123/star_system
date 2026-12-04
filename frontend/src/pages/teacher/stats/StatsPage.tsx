@@ -155,10 +155,11 @@ function IdleList({ students, d }: { students: StatsStudent[]; d: StatsData }) {
   if (!idle.length) return <p className="muted">Все ученики получали звёзды на последних уроках.</p>;
   return <>
     <p className="muted st-note">{`${IDLE_LESSONS} и больше уроков подряд без звёзд. Повод поговорить с учеником — ребёнку эта метка не показывается.`}</p>
-    <div className="st-table">{idle.slice(0, 12).map((s) => (
+    {/* Класс и школа — под именем: длинное название школы не сжимает фамилию */}
+    <div className="st-table idle">{idle.slice(0, 12).map((s) => (
       <div className="st-row" key={s.id}>
-        <button className="link" onClick={() => void openActivity(s.id)}>{s.name}</button>
-        <span className="muted">{statsClassLabel(s, d)}</span>
+        <span className="st-idle-who"><button className="link" onClick={() => void openActivity(s.id)}>{s.name}</button>
+          <small>{statsClassLabel(s, d)}</small></span>
         <span className="r">{`${s.idle_lessons} ${plural(s.idle_lessons, "урок", "урока", "уроков")}`}</span></div>
     ))}</div>
     {idle.length > 12 ? <p className="muted st-note">{`и ещё ${idle.length - 12}`}</p> : null}

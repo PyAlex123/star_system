@@ -373,8 +373,7 @@ export function MonitorPage({ active }: { active: boolean }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">Мониторинг</h1>
-          <p className="page-sub">Опрос на 1–2 минуты урока: настроение, понимание темы, оценка урока.
-            Ученики отвечают по ссылке школы — без входа и пароля.</p>
+          <p className="page-sub">Опросы на 1–2 минуты урока: настроение, понимание темы, оценка урока. Ученики отвечают по ссылке.</p>
         </div>
         <MonLink shown={one} school={school} />
       </div>

@@ -76,8 +76,8 @@ export function LoginPage() {
       <div className="auth-head">
         <span className="stamp"><span><Icon name="star" decorative={false} /></span></span>
         <div>
-          <div className="auth-title">Панель учителя</div>
-          <div className="auth-sub">Журнал звёзд и карточки классов</div>
+          <div className="auth-title">Вход для сотрудников</div>
+          <div className="auth-sub">Учителя, завучи, директора и администратор</div>
         </div>
       </div>
 

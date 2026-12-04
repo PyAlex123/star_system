@@ -1008,7 +1008,7 @@ body:not(.can-desk) .desk-only { display: none !important; }
 /* ── Учителя ───────────────────────────────────────────────── */
 
 .users { overflow: hidden; }
-.users-head, .user-row { display: grid; grid-template-columns: minmax(180px, 1.2fr) 170px 160px 150px minmax(140px, 1.3fr) 132px; align-items: center; gap: 12px; padding: 0 20px; }
+.users-head, .user-row { display: grid; grid-template-columns: minmax(260px, 1.6fr) 124px 140px 132px minmax(160px, 1.1fr) 132px; align-items: center; gap: 12px; padding: 0 20px; }
 .user-row .n { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .login-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .user-phone { font-size: 13px; line-height: 18px; }
@@ -1022,7 +1022,9 @@ body:not(.can-desk) .desk-only { display: none !important; }
 .user-photo-drop { margin-top: 8px; }
 .user-photo-drop .av-staff { width: 24px; height: 24px; font-size: 10px; }
 .users-head { height: 40px; background: var(--surface-3); font: 600 11px/14px var(--font-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.user-row { min-height: 56px; border-top: 1px solid var(--line-soft); }
+.user-row { min-height: 56px; padding-top: 8px; padding-bottom: 8px; border-top: 1px solid var(--line-soft); }
+/* Длинное имя переносится, а не наезжает на логин */
+.user-row .user-open { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .user-row .n { font-weight: 600; }
 .user-row .acts { display: flex; justify-content: flex-end; gap: 6px; }
 .tag-row { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
@@ -1206,6 +1208,25 @@ code { font: 500 12px var(--font-mono); background: var(--surface-2); border: va
 .tt-name { padding: 10px 14px 12px; background: var(--surface); border-top: var(--bw) solid var(--line); font: 600 14px/18px var(--font-ui); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tt-name .ic { color: var(--accent-text); }
 .theme-mode { flex-direction: column; gap: 8px; }
+
+/* Режимы журнала класса. «Урок» — № · ученик · посещение · звёзды · баланс · «⋯»; «Ученики и входы» —
+   № · ученик · баланс · вход · действия. Строка одна, лишние клетки спрятаны. На телефоне режим один. */
+.jt-mode > button { height: 30px; padding: 0 12px; font-size: 13px; }
+.att-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.att-legend b { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 6px; border: 1px solid var(--line);
+  border-radius: var(--r8); background: var(--surface); color: var(--text); font: 600 11px/1 var(--font-ui); }
+@media (min-width: 701px) {
+  .jt.mode-lesson { --cols: 40px minmax(220px, 1fr) 112px 214px 130px 56px; }
+  [data-theme="clear"] .jt.mode-lesson { --cols: 40px minmax(220px, 1fr) 112px 270px 150px 56px; }
+  .jt.mode-lesson .cell-login, .jt.mode-lesson .col-login, .jt.mode-lesson .cell-act .act-btn:not(.more) { display: none !important; }
+  .jt.mode-lesson .col-act { font-size: 0; }      /* над «⋯» подпись «Действия» не нужна */
+  .jt.mode-roster { --cols: 40px minmax(220px, 1fr) 130px 170px 250px; }
+  [data-theme="clear"] .jt.mode-roster { --cols: 40px minmax(220px, 1fr) 150px 250px; }
+  .jt.mode-roster .cell-att, .jt.mode-roster .cell-stars, .jt.mode-roster .col-lesson { display: none !important; }
+  .sheet.mode-lesson .roster-only, .sheet.mode-roster .lesson-only { display: none !important; }
+}
+@media (max-width: 1339px) { .att-legend { display: none; } }
+@media (max-width: 700px) { .jt-mode, #passwordsToggle { display: none !important; } }
 
 /* ── Узкие экраны (планшет) ────────────────────────────────── */
 
@@ -1571,8 +1592,10 @@ button.ck-row:hover { background: var(--surface-2); }
 .ck-tile.missing b { color: var(--danger); }
 .ck-tile.review b { color: var(--accent-text); }
 
-.ck-ready { margin-bottom: 16px; padding: 16px 20px; border-color: color-mix(in srgb, var(--star) 45%, var(--line)); }
-.ck-ready .eyebrow { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ck-ready { margin-bottom: 16px; padding: 12px 20px; border-color: color-mix(in srgb, var(--star) 45%, var(--line)); }
+.ck-ready > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; cursor: pointer; font-size: 14px; line-height: 20px; }
+.ck-ready > summary .ic { flex: none; color: var(--star-text); }
+.ck-ready[open] > summary { margin-bottom: 10px; }
 .ck-ready ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .ck-ready li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; line-height: 20px; }
 .ck-ready li > span { flex: 1 1 300px; }
@@ -1651,6 +1674,9 @@ input[type="time"]:focus { outline: none; border-color: var(--accent-text); box-
 .st-headrow { min-height: 32px; font: 600 11px/14px var(--font-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .st-group { padding: 10px 6px 4px; font: 600 12px/16px var(--font-ui); color: var(--accent-text); }
 .st-row .r { text-align: right; white-space: nowrap; }
+.st-table.idle .st-row { grid-template-columns: minmax(0, 1fr) auto; }
+.st-idle-who { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+.st-idle-who .link { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .st-row small { color: var(--muted); font-size: 12px; }
 .st-row img { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
 .st-place { color: var(--muted); text-align: center; }
@@ -1788,7 +1814,8 @@ input[type="time"]:focus { outline: none; border-color: var(--accent-text); box-
   /* Н · О · У — во второй строке рядом со звёздами; кнопки высотой 44 px */
   .att { gap: 2px; }
   .att-btn { width: 34px; height: 44px; }
-  .jt-row .act-btn:first-child { display: none; }
+  /* На телефоне в строке — только «⋯» (QR и «Выдать приз» — в его меню): месту — имя ученика */
+  .jt-row .act-btn:not(.more) { display: none; }
   /* Список учеников школы без наград: одна строка, кнопка «Удалить» видна */
   .jt.roster .jt-row { grid-template-columns: 24px minmax(0, 1fr) auto; grid-template-areas: "num name act" "num att att"; }
   .jt.roster .jt-row .cell-att { justify-self: start; }
@@ -2480,6 +2507,12 @@ button.home-row:focus-visible { outline: 3px solid var(--star); outline-offset: 
 #page-schedule:not([data-view="mine"]) .sched-mine-only { display: none !important; }
 #page-schedule:not([data-view="teachers"]) .sched-teachers-only { display: none !important; }
 .sched-views > button { white-space: nowrap; }
+/* Шапка «Расписания»: заголовок с пояснением в одну строку, справа вид и неделя; фильтры таблицы — строкой ниже */
+#page-schedule .page-head { align-items: center; }
+#page-schedule .page-head > div:first-child { flex: 1 1 360px; }
+.sched-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 14px; }
+.sched-bar .seg > button { height: 32px; font-size: 13px; }
+.sched-bar .class-seg > button { font-size: 14px; }
 .plan-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 18px; }
 .plan-filters select { max-width: 200px; }
 .plan-filters input[type="search"] { flex: 1 1 220px; min-width: 0; height: 38px; font-size: 14px; }

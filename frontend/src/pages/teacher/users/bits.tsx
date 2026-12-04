@@ -2,7 +2,7 @@
    staffPasswordBox, copyStaffPassword, postTags, schoolTags, showCredentials, resetUserPassword, removeUser,
    dropUserPhoto из static/js/teacher.js (строки 2736–2802, 2946–2990), checkinBadges, renderUserTelegram, newStaffCode,
    unbindTelegram, copyText из static/js/checkin.js (строки 283–397), presenceHtml из static/js/bell.js (325–339). */
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { BASE } from "../../../shared/api/base";
 import { fmt } from "../../../shared/lib/words";
 import { Icon } from "../../../shared/ui/Icon";
@@ -72,8 +72,9 @@ export async function copyStaffPassword(id: number) {
   }
 }
 
-/** Пароль в списке сотрудников. */
+/** Пароль в списке сотрудников: скрыт точками, пока не нажмут «глаз» (список часто открыт при посторонних). */
 export function StaffPassword({ user }: { user: Staff }) {
+  const [shown, setShown] = useState(false);
   if (user.role === "superadmin") return <span className="muted">—</span>;
   if (!user.password_shown) {
     return (
@@ -82,7 +83,10 @@ export function StaffPassword({ user }: { user: Staff }) {
     );
   }
   return (
-    <span className="pw-cell"><span className="mono">{user.password_shown}</span>
+    <span className="pw-cell"><span className={`mono ${shown ? "" : "masked"}`}>{shown ? user.password_shown : "••••••••"}</span>
+      <button className="icon-btn" title={shown ? "Скрыть пароль" : "Показать пароль"}
+              aria-label={`${shown ? "Скрыть пароль" : "Показать пароль"}: ${user.name}`} aria-pressed={shown}
+              onClick={() => setShown(!shown)}><Icon name={shown ? "eye-off" : "eye"} className="ic ic-sm" /></button>
       <button className="icon-btn" title="Скопировать пароль" aria-label={`Скопировать пароль: ${user.name}`}
               onClick={() => void copyStaffPassword(user.id)}><Icon name="copy" className="ic ic-sm" /></button></span>
   );

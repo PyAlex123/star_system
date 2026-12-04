@@ -197,12 +197,8 @@ export function SchoolsPage({ active }: { active: boolean }) {
           <div className="page-head">
             <div>
               <h1 className="page-title">Школы</h1>
-              <p className="page-sub">Школы и детские сады: у каждого — свои сотрудники и должности, место на карте для отметок
-                учителей, время уроков и оформление.</p>
+              <p className="page-sub">Нажмите на школу — сотрудники, место на карте, время уроков и оформление.</p>
             </div>
-            <button className="btn" onClick={() => openSchool()}>
-              <Icon name="plus" decorative={false} />Добавить школу
-            </button>
           </div>
           {state ? <Tiles state={state} /> : <div id="schoolTiles" />}
         </>}

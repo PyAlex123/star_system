@@ -212,8 +212,8 @@ export function LessonsPage({ active }: { active: boolean }) {
     <div className="page-head">
       <div>
         <h1 className="page-title">Уроки</h1>
-        <p className="page-sub rewards-only">Проведённые уроки по датам: звёзды и посещаемость. Ошибку можно отменить — звёзды вернутся с баланса ученика.</p>
-        <p className="page-sub no-rewards-only">Проведённые уроки по датам с посещаемостью. Отметку можно поправить.</p>
+        <p className="page-sub rewards-only">История проведённых уроков: звёзды и посещаемость. Ошибку можно отменить.</p>
+        <p className="page-sub no-rewards-only">История проведённых уроков с посещаемостью. Отметку можно поправить.</p>
       </div>
       {tabs}
     </div>

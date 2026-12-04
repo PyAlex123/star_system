@@ -125,14 +125,13 @@ export function UsersPage({ active }: { active: boolean }) {
 
   const shown = personId !== null;
   return (
-    <main className={`page${shown ? "" : " narrow"}${active ? " active" : ""}`} id="page-users">
+    <main className={`page${active ? " active" : ""}`} id="page-users">
       <div id="usersHome" hidden={shown}>
         {shown ? null : <>
           <div className="page-head">
             <div>
               <h1 className="page-title">Сотрудники</h1>
-              <p className="page-sub">Все сотрудники всех школ. Должности — директор, завучи, учитель — у каждой школы свои:
-                их задают здесь или в разделе «Школы». Пароль виден здесь, пока сотрудник не сменит его сам.</p>
+              <p className="page-sub">Сотрудники всех школ. Нажмите на строку — должности, пароль и работа за месяц.</p>
             </div>
             <button className="btn" onClick={() => openUser()}>
               <Icon name="plus" decorative={false} />Добавить сотрудника

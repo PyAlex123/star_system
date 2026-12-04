@@ -15,7 +15,7 @@ import { cellEntries, entriesName, lessonLabel, lessonTags, tagById, uniqueClass
 import { bellRows, combinedName, dotted, isoDate, sortedClasses } from "../lib/time";
 import { staffWeek, teachersWeek, thisWeekDates, WEEKDAYS, WEEKDAYS_FULL, weekDayCount, weekRangeLabel } from "../lib/week";
 import { links } from "../shell/links";
-import { schoolOf, useNav } from "../shell/nav";
+import { closeMenus, schoolOf, toggleMenu, useNav } from "../shell/nav";
 import { allSchools, isAdmin, managesIn, multiSchool, scopeClasses, scopeSchools, staffById, staffName, teachesIn } from "../shell/roles";
 import { StaffAvatar } from "../shell/Shell";
 import {
@@ -36,17 +36,15 @@ import { WeekColumns } from "./WeekColumns";
 
 /** Подсказка под заголовком — у открытого вида. */
 function hintText(state: PanelState, school: number | null, view: ScheduleView, teacher: number | null): string {
-  if (view === "plan") return "Сколько уроков должно пройти у класса за период, хватает ли расписания и успеваем ли.";
-  if (view === "table") {
-    return "Нажмите на клетку, чтобы поставить класс на урок. Журнал подсказывает, какие уроки сегодня, а ученик видит свой следующий урок.";
-  }
+  if (view === "plan") return "Сколько уроков должно пройти у класса за период и успеваем ли.";
+  if (view === "table") return "Нажмите на клетку, чтобы поставить класс на урок.";
   const me = state.me;
   const change = isAdmin(me) || teachesIn(me, null) || managesIn(me, null) ? " Чтобы изменить расписание, выберите школу в шапке." : "";
   if (view === "mine") {
     return multiSchool(state) ? `Ваши уроки во всех школах — одно расписание.${allSchools(state, school) ? change : ""}` : "Ваши уроки на неделе.";
   }
   if (teacher) return `Уроки учителя во всех школах — одно расписание.${change}`;
-  return `Уроки учителей во всех школах: у каждого — одна строка на неделю. Нажмите на имя — его неделя колонками.${change}`;
+  return `У каждого учителя — строка на неделю. Нажмите на имя — его неделя колонками.${change}`;
 }
 
 /* ── Таблица школы ── */
@@ -362,6 +360,7 @@ export function SchedulePage({ active }: { active: boolean }) {
   const range = weekRangeLabel(dates);
   const teacher = sched.teacher && scheduleTeacherIds(state, school).includes(sched.teacher) ? sched.teacher : null;
   const cell = view === "table" && sched.cell?.school === school ? sched.cell : null;
+  const setupOpen = useNav((n) => n.openWrap === "schedSetupMenu");
 
   return (
     <main className={`page${active ? " active" : ""}`} id="page-schedule" data-view={view}>
@@ -384,27 +383,38 @@ export function SchedulePage({ active }: { active: boolean }) {
           <button className="icon-btn boxed" onClick={() => shiftWeek(1)} title="Следующая неделя" aria-label="Следующая неделя">
             <Icon name="chevron-right" className="ic ic-sm" decorative={false} /></button>
         </div>
-        <div className="seg class-seg sched-table-only" id="scheduleClasses" role="tablist" aria-label="Класс"
+      </div>
+      {/* Таблица школы: фильтры по классу и метке — слева, редкие настройки — в меню справа */}
+      <div className="sched-bar sched-table-only">
+        <div className="seg class-seg" id="scheduleClasses" role="tablist" aria-label="Класс"
              hidden={tableDrawn ? classes.length < 2 : undefined}>
           {tableDrawn ? <>
-            <button role="tab" aria-selected={cls === null} onClick={() => pickClass(null)}>Все</button>
+            <button role="tab" aria-selected={cls === null} onClick={() => pickClass(null)}>Все классы</button>
             {classes.map((c) => <button key={c.id} role="tab" aria-selected={c.id === cls} onClick={() => pickClass(c.id)}>{c.name}</button>)}
           </> : null}
         </div>
-        <button className="btn btn-ghost sched-table-only" onClick={openScheduleLog}><Icon name="history" decorative={false} />Изменения</button>
-        <button className="btn btn-ghost sched-table-only" onClick={openBells}><Icon name="clock" decorative={false} />Время уроков</button>
-        <div className="sched-tags sched-table-only">
-          <div className="seg tag-seg" id="scheduleTags" role="radiogroup" aria-label="Метка урока">
-            {tableDrawn ? <>
-              <button type="button" role="radio" aria-checked={sched.tag === null} onClick={() => pickTag(null)}>Все</button>
-              {lessonTags(state).map((t) => (
-                <button key={t.id} type="button" role="radio" aria-checked={sched.tag === t.id} data-tag={t.id} title={t.name}
-                        onClick={() => pickTag(t.id)}><i className="tag-dot" aria-hidden="true" />{t.short}</button>
-              ))}
-            </> : null}
+        <div className="seg tag-seg" id="scheduleTags" role="radiogroup" aria-label="Метка урока">
+          {tableDrawn ? <>
+            <button type="button" role="radio" aria-checked={sched.tag === null} onClick={() => pickTag(null)}>Все метки</button>
+            {lessonTags(state).map((t) => (
+              <button type="button" key={t.id} role="radio" aria-checked={sched.tag === t.id} data-tag={t.id} title={t.name}
+                      onClick={() => pickTag(t.id)}><i className="tag-dot" aria-hidden="true" />{t.short}</button>
+            ))}
+          </> : null}
+        </div>
+        <span className="grow" />
+        <div className={`menu-wrap${setupOpen ? " open" : ""}`} id="schedSetupMenu">
+          <button type="button" className="btn btn-ghost btn-sm" aria-haspopup="menu" aria-expanded={setupOpen}
+                  onClick={(e) => { e.stopPropagation(); toggleMenu("schedSetupMenu"); }}>
+            <Icon name="settings" className="ic ic-sm" />Настроить<Icon name="chevron-down" className="ic ic-sm" /></button>
+          <div className="menu right wide" role="menu">
+            <button type="button" role="menuitem" className="rich" onClick={() => { closeMenus(); openBells(); }}>
+              <Icon name="clock" className="ic ic-sm" /><span><b>Время уроков</b><small>звонки и число уроков в день</small></span></button>
+            <button type="button" role="menuitem" className="rich admin-only" onClick={() => { closeMenus(); openLessonTags(); }}>
+              <Icon name="pencil" className="ic ic-sm" /><span><b>Названия меток</b><small>цветные метки занятий</small></span></button>
+            <button type="button" role="menuitem" className="rich" onClick={() => { closeMenus(); openScheduleLog(); }}>
+              <Icon name="history" className="ic ic-sm" /><span><b>Изменения</b><small>кто и когда менял расписание</small></span></button>
           </div>
-          <button className="icon-btn boxed admin-only" onClick={openLessonTags} title="Названия меток" aria-label="Названия меток">
-            <Icon name="pencil" className="ic ic-sm" decorative={false} /></button>
         </div>
       </div>
       <PlansView state={state} drawn={drawn("plan")} />

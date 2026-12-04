@@ -48,11 +48,15 @@ export interface JournalState {
   showPasswords: boolean;
   flipped: number[];
   modal: JournalModal | null;
+  /** Что показывает журнал класса: «Урок» — посещение и звёзды; «Ученики и входы» — коды входа, QR, призы. */
+  mode: JournalMode;
 }
+
+export type JournalMode = "lesson" | "roster";
 
 export const useJournal = create<JournalState>(() => ({
   view: "home", classId: null, joint: null, day: "", draft: {}, marks: {}, panelId: null, rowPop: null,
-  classMenu: null, showPasswords: false, flipped: [], modal: null,
+  classMenu: null, showPasswords: false, flipped: [], modal: null, mode: "lesson",
 }));
 
 const set = useJournal.setState;
@@ -273,12 +277,18 @@ export function openClassMenu(anchor: DOMRect) {
 
 export function showLoginFor(id: number) {
   if (hasPanel()) { set({ rowPop: null }); openPanel(id); return; }
-  set({ rowPop: { kind: "code", id } });
+  // Окошко входа растёт из колонки «Вход» — она есть только в режиме «Ученики и входы»
+  set({ rowPop: { kind: "code", id }, mode: "roster" });
 }
 
 export function togglePassword(id: number) {
   const { flipped } = get();
   set({ flipped: flipped.includes(id) ? flipped.filter((x) => x !== id) : [...flipped, id] });
+}
+
+/** Режим журнала класса; окошки строк закрываются — их кнопки могли скрыться. */
+export function setJournalMode(mode: JournalMode) {
+  set({ mode, rowPop: null });
 }
 
 export function togglePasswords() {

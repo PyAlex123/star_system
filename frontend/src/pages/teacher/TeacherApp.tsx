@@ -67,7 +67,7 @@ wireJournal();
 wireSchedule();
 wireMonitor();
 wireDesk();
-const NARROW = new Set(["lessons", "users"]);
+const NARROW = new Set(["lessons"]);
 
 function Pages() {
   const page = useNav((s) => s.page);

@@ -418,7 +418,7 @@ export function BellsModal({ state }: { state: PanelState }) {
     <Modal open onClose={closeModal} id="modalBells" style={{ maxWidth: 520 }} labelledBy="bellsTitle">
       <div>
         <div className="modal-title" id="bellsTitle">Время уроков</div>
-        <p className="modal-sub">{"Школа "}<b id="bellsSchool">{school.name}</b>{". Одинаковое во все учебные дни. Занятия в таблице переедут на новое время своего урока."}</p>
+        <p className="modal-sub"><b id="bellsSchool">{school.name}</b>{". Одинаковое во все учебные дни. Занятия в таблице переедут на новое время своего урока."}</p>
       </div>
       {quickBlock(1)}
       {list(1)}

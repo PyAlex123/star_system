@@ -109,8 +109,7 @@ export function CardsPage({ active }: { active: boolean }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">Карточки учеников</h1>
-          <p className="page-sub">Выберите класс — откроются карточки для печати: у каждого ученика QR, логин и пароль
-            для входа в кабинет. На листе А4 — 8 карточек.</p>
+          <p className="page-sub">Выберите класс — откроются карточки с QR, логином и паролем учеников. На листе А4 — 8 карточек.</p>
         </div>
         <button className="btn" id="cardsZipBtn" onClick={() => void downloadSchoolCards(schoolId)} disabled={!state || !withKids || busy}
                 hidden={all} title={!state || withKids ? "Архив: по PDF на каждый класс, листы А4 по 8 карточек" : "В школе пока нет учеников"}>

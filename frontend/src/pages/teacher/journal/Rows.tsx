@@ -104,6 +104,7 @@ function MoreMenu({ student }: { student: Student }) {
   const id = student.id;
   return (
     <Floating rowId={id} kind="more" className="menu right">
+      <button role="menuitem" onClick={() => openModal({ kind: "give", id })}><Icon name="gift" className="ic ic-sm" />Выдать приз…</button>
       <button role="menuitem" onClick={() => showLoginFor(id)}><Icon name="eye" className="ic ic-sm" />Показать логин и пароль</button>
       <button role="menuitem" onClick={() => openModal({ kind: "qr", id })}><Icon name="qr" className="ic ic-sm" />QR и данные для входа…</button>
       <button role="menuitem" onClick={() => resetToken(id)}><Icon name="refresh" className="ic ic-sm" />Перевыпустить вход</button>
