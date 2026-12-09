@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import assets, config, db, themes
+from . import assets, config, db, ratelimit, themes
 from .bot.bot import start_bot, stop_bot
 from .bot import bot as bot_module
 from .checkin import scheduler as checkin_scheduler, store as checkin_store
@@ -42,6 +42,8 @@ def _startup_banner() -> None:
     if config.DEV_LOGIN:
         log.warning("DEV_LOGIN включён: вход в кабинет возможен без Telegram. "
                     "На боевом сервере выключите его!")
+    elif config.DEV_LOGIN_REQUESTED:
+        log.warning("DEV_LOGIN=1 не действует: сайт работает по https. Уберите его из .env.")
     if not config.BOT_TOKEN:
         log.warning("BOT_TOKEN пуст — бот выключен. Заполните .env и перезапустите.")
     elif not config.BOT_USERNAME:
@@ -355,8 +357,14 @@ def monitoring_entry(request: Request):
 def monitoring_page(code: str, request: Request):
     """Страница ученика: ожидание, вход, вопросы. Тема — школы, которой принадлежит ссылка."""
     database = db.load_db()
-    with monitoring_store.read() as conn:
-        link = monitoring_store.school_by_code(conn, code)
+    # Перебор ссылок: те же счётчик и предел, что у /api/m/<код> (routers/m_public.py, «m-link»)
+    ip = ratelimit.client_key(request)
+    link = None
+    if not ratelimit.retry_after("m-link", ip):
+        with monitoring_store.read() as conn:
+            link = monitoring_store.school_by_code(conn, code)
+        if not link:
+            ratelimit.register_failure("m-link", ip)
     theme = (themes.school_theme(db.find_school(database, link["school_id"])) if link
              else themes.device_theme(request, database))
     response = _page("m.html", request, theme)

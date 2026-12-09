@@ -21,13 +21,13 @@ async def telegram_webhook(secret: str, request: Request):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
 
     # Секрет в пути: случайный запрос к /telegram/... не должен ничего сообщать о системе
-    if not hmac.compare_digest(secret, config.WEBHOOK_SECRET):
+    if not hmac.compare_digest(secret.encode(), config.WEBHOOK_SECRET.encode()):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
 
-    # Телеграм дублирует секрет в заголовке — так подделать запрос сложнее,
-    # даже если адрес webhook когда-то попал в логи прокси
+    # В заголовке Telegram присылает второй, отдельный секрет (config.WEBHOOK_HEADER_SECRET):
+    # адрес webhook мог попасть в журналы прокси, а заголовок туда не пишется
     header = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if not hmac.compare_digest(header, config.WEBHOOK_SECRET):
+    if not hmac.compare_digest(header.encode(), config.WEBHOOK_HEADER_SECRET.encode()):
         log.warning("Запрос на webhook без правильного заголовка — отклонён")
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Forbidden")
 

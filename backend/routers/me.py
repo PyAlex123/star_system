@@ -286,9 +286,10 @@ async def upload_photo(request: Request, file: UploadFile = File(...),
     """Поставить своё фото: обрезаем в квадрат и ужимаем до 320 px."""
     _forbid_preview(request, "Это предпросмотр кабинета, фото здесь не меняется.")
 
+    ratelimit.photo_guard(f"student:{student['id']}")
     data = await images.read_upload(file)
     filename = images.new_avatar_name()
-    images.save_square(data, config.AVATARS_UPLOAD_DIR / filename)
+    await images.process(images.save_square, data, config.AVATARS_UPLOAD_DIR / filename)
     url = f"{images.UPLOADS_URL}avatars/{filename}"
 
     try:
@@ -338,7 +339,14 @@ def change_password(payload: schemas.PasswordChange, request: Request,
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
 
+    key = f"student:{student['id']}"
+    wait = ratelimit.retry_after("password-change", key)
+    if wait:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            f"Слишком много попыток. Попробуй через {max(1, round(wait / 60))} мин.",
+                            headers={"Retry-After": str(wait)})
     if not passwords.verify_password(payload.current, student.get("password_hash", "")):
+        ratelimit.register_failure("password-change", key)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Текущий пароль указан неверно")
 
     def _apply(database: Dict[str, Any]):

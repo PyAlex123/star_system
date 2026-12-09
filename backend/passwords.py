@@ -34,17 +34,18 @@ def new_password() -> str:
 
 
 MIN_LENGTH = 5
+STAFF_MIN_LENGTH = 8     # сотрудник открывает данные всей школы — пароль длиннее детского
 MAX_LENGTH = 64
 
 
-def validate_new(password: str) -> str:
+def validate_new(password: str, min_length: int = MIN_LENGTH) -> str:
     """Проверяет новый пароль и возвращает его без пробелов по краям.
 
-    Одна функция на всех: и учитель, и ребёнок получают одинаковые правила.
+    Правила одни на всех, только длина у сотрудников больше (min_length=STAFF_MIN_LENGTH).
     """
     value = (password or "").strip()
-    if len(value) < MIN_LENGTH:
-        raise ValueError(f"Пароль слишком короткий — нужно хотя бы {MIN_LENGTH} символов")
+    if len(value) < min_length:
+        raise ValueError(f"Пароль слишком короткий — нужно хотя бы {min_length} символов")
     if len(value) > MAX_LENGTH:
         raise ValueError(f"Пароль слишком длинный — не больше {MAX_LENGTH} символов")
     if any(ch.isspace() for ch in value):

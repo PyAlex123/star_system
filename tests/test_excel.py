@@ -49,8 +49,8 @@ def test_example_files_in_repo_match_generator():
     """Примеры в репозитории собраны из того же кода и читаются им же."""
     for name, rows in (("Шаблон учеников.xlsx", 0), ("Пример заполненный.xlsx", 12)):
         data = (EXAMPLES / name).read_bytes()
-        parsed, skipped = excel.parse_upload(data)
-        assert len(parsed) == rows and skipped == []
+        parsed, skipped, with_stars = excel.parse_upload(data)
+        assert len(parsed) == rows and skipped == [] and with_stars == 0
 
 
 # ── Загрузка ─────────────────────────────────────────────────────────────────
@@ -58,39 +58,45 @@ def test_example_files_in_repo_match_generator():
 def test_filled_example_imports_whole(teacher):
     r = upload(teacher, (EXAMPLES / "Пример заполненный.xlsx").read_bytes())
     assert r.status_code == 200, r.text
-    assert r.json() == {"ok": True, "added": 12, "skipped": []}
+    assert r.json() == {"ok": True, "added": 12, "skipped": [], "stars_ignored": 0}
     data = load_db()
     new = [s for s in data["students"] if s["name"] == "Юсупов Бобур"]
-    assert len(new) == 1 and new[0]["total_stars"] == 6 and new[0]["login"]
+    assert len(new) == 1 and new[0]["total_stars"] == 0 and new[0]["login"]
     cls = next(c for c in data["classes"] if c["id"] == new[0]["class_id"])
     assert cls["name"] == "5-Б" and cls["school_id"] == 1
 
 
 def test_bad_rows_listed_good_rows_added(teacher):
     data = xlsx([
-        ("5-А", "Новиков Илья", 3),
-        (None, None, None),                 # пустая строка — молча
-        ("5-А", None, 4),                   # без имени
-        ("5-А", "Лебедев Глеб", "много"),   # звёзды не число
-        ("5-А", "Соколова Ева", -2),
-        (None, "Морозов Лев", None),        # без класса — в открытый класс, 0 звёзд
+        ("5-А", "Новиков Илья"),
+        (None, None),                       # пустая строка — молча
+        ("5-А", None),                      # без имени
+        (None, "Морозов Лев"),              # без класса — в открытый класс
     ])
     r = upload(teacher, data, class_name="6-А")
     assert r.status_code == 200, r.text
     assert r.json()["added"] == 2
     skipped = r.json()["skipped"]
-    assert any("строка 4" in s and "фамилии" in s for s in skipped)
-    assert any("строка 5" in s and "не число" in s for s in skipped)
-    assert any("строка 6" in s for s in skipped)
+    assert len(skipped) == 1 and "строка 4" in skipped[0] and "фамилии" in skipped[0]
     lev = next(s for s in load_db()["students"] if s["name"] == "Морозов Лев")
     assert lev["class_id"] == 3 and lev["total_stars"] == 0
+
+
+def test_old_template_stars_not_carried_over(teacher):
+    """Файл по старому шаблону с «Стартовыми звёздами»: ученики добавляются с 0 ★, об этом — в ответе."""
+    data = xlsx([("5-А", "Новиков Илья", 3), ("5-А", "Лебедев Глеб", "много"), ("5-А", "Соколова Ева", 0)],
+                headers=("Класс", "Фамилия и имя", "Стартовые звёзды"))
+    r = upload(teacher, data)
+    assert r.json()["added"] == 3 and r.json()["skipped"] == [] and r.json()["stars_ignored"] == 2
+    new = [s for s in load_db()["students"] if s["name"] in ("Новиков Илья", "Лебедев Глеб", "Соколова Ева")]
+    assert len(new) == 3 and all(s["total_stars"] == 0 and s["history"] == [] for s in new)
 
 
 def test_columns_found_by_header_in_any_order(teacher):
     data = xlsx([(7, "Зайцев Ян", "5-Б")], headers=("Звёзды", "ФИО", "Класс"))
     assert upload(teacher, data).json()["added"] == 1
     yan = next(s for s in load_db()["students"] if s["name"] == "Зайцев Ян")
-    assert yan["total_stars"] == 7 and yan["class_id"] == 2
+    assert yan["total_stars"] == 0 and yan["class_id"] == 2
 
 
 def test_not_excel_rejected(teacher):

@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import secrets
 import time
 import urllib.parse
 from typing import Any, Dict, Optional
@@ -13,6 +14,7 @@ from . import config, db
 
 TEACHER_COOKIE = "teacher_session"
 ALGORITHM = "HS256"
+PREVIEW_SECONDS = 2 * 3600       # кабинет «глазами ученика» для учителя
 
 
 # ── Telegram Web App ──────────────────────────────────────────────────────────
@@ -47,7 +49,7 @@ def validate_init_data(init_data: str, max_age_seconds: int = 86400) -> Dict[str
     secret_key = hmac.new(b"WebAppData", config.BOT_TOKEN.encode(), hashlib.sha256).digest()
     computed = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
 
-    if not hmac.compare_digest(computed, received_hash):
+    if not hmac.compare_digest(computed.encode(), received_hash.encode()):
         raise InitDataError("Не удалось войти через Telegram, открой кабинет заново")
 
     try:
@@ -90,6 +92,8 @@ def issue_student_token(student: Dict[str, Any], preview: bool = False) -> str:
     }
     if preview:
         payload["prv"] = True
+        # Просмотр — на время урока, а не на месяц: снятые с учителя права не должны жить в старой ссылке
+        payload["exp"] = now + PREVIEW_SECONDS
     return jwt.encode(payload, config.JWT_SECRET, algorithm=ALGORITHM)
 
 
@@ -109,6 +113,44 @@ def issue_teacher_token(user: Dict[str, Any]) -> str:
 
 def decode_token(token: str) -> Dict[str, Any]:
     return jwt.decode(token, config.JWT_SECRET, algorithms=[ALGORITHM])
+
+
+# ── Знакомое устройство ───────────────────────────────────────────────────────
+# Восемь неверных паролей закрывают логин на 15 минут — и для хозяина тоже: чужой человек,
+# зная логин, мог держать учителя или администратора вне панели. После успешного входа
+# устройство получает подписанную метку «здесь уже входили под этим логином». Попытки с ней
+# считаются отдельно, на это устройство: чужие неверные пароли хозяина не блокируют.
+# Метка — не сессия: в панель или кабинет она не пускает (role «device» сессии не принимают).
+
+DEVICE_COOKIES = {"teacher": "zv_device", "student": "zv_device_s"}
+DEVICE_DAYS = 90
+
+
+def issue_device_token(scope: str, login: str) -> str:
+    now = int(time.time())
+    payload = {"role": "device", "sc": scope, "lg": login, "jti": secrets.token_urlsafe(9),
+               "iat": now, "exp": now + DEVICE_DAYS * 86400}
+    return jwt.encode(payload, config.JWT_SECRET, algorithm=ALGORITHM)
+
+
+def known_device(request: Request, scope: str, login: str) -> Optional[str]:
+    """Номер метки устройства, если с этого устройства уже входили под этим логином; иначе None."""
+    raw = request.cookies.get(DEVICE_COOKIES[scope], "")
+    if not raw:
+        return None
+    try:
+        payload = decode_token(raw)
+    except jwt.PyJWTError:
+        return None
+    if payload.get("role") != "device" or payload.get("sc") != scope or payload.get("lg") != login:
+        return None
+    return str(payload.get("jti") or "") or None
+
+
+def set_device_cookie(response, scope: str, login: str) -> None:
+    response.set_cookie(DEVICE_COOKIES[scope], issue_device_token(scope, login),
+                        max_age=DEVICE_DAYS * 86400, httponly=True, samesite="lax",
+                        secure=config.IS_HTTPS, path=config.URL_PREFIX or "/")
 
 
 # ── Зависимости FastAPI ───────────────────────────────────────────────────────

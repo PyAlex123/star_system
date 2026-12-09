@@ -10,8 +10,8 @@ def test_add_student_gets_code_login_and_password(teacher):
     assert s["login"] == "novikov.petr"
     assert s["password_hash"].startswith("pbkdf2_sha256$")
     assert s["password_shown"]
-    assert s["total_stars"] == 7
-    assert s["history"][0]["reason"] == "Стартовый баланс"
+    assert s["total_stars"] == 0, "новый ученик начинает с 0 ★, даже если звёзды прислали"
+    assert s["history"] == []
 
 
 def test_add_student_empty_name(teacher):
@@ -35,12 +35,12 @@ def test_bulk_import_creates_classes(teacher):
         {"school_id": 1, "class_name": "5-А", "name": "Третий Ученик"},
         {"school_id": 1, "class_name": "5-А", "name": "   "},
     ])
-    assert r.json()["added"] == 3
+    assert r.json()["added"] == 3 and r.json()["stars_ignored"] == 1
     data = load_db()
     new_class = next(c for c in data["classes"] if c["name"] == "9-Г")
     assert sum(1 for s in data["students"] if s["class_id"] == new_class["id"]) == 2
     first = next(s for s in data["students"] if s["name"] == "Первый Ученик")
-    assert first["history"][0]["reason"] == "Импорт из таблицы"
+    assert first["total_stars"] == 0 and first["history"] == [] and first["password_shown"]
 
 
 def test_delete_student(teacher):

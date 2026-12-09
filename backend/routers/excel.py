@@ -41,7 +41,7 @@ def upload_students(school_id: int, class_name: str = "",
     school_or_404(db.load_db(), school_id, user, need=TEACH)
     data = file.file.read(excel.EXCEL_MAX_BYTES + 1)
     try:
-        rows, skipped = excel.parse_upload(data)
+        rows, skipped, with_stars = excel.parse_upload(data)
     except excel.ExcelError as exc:
         raise bad_request(str(exc))
     if not rows:
@@ -49,8 +49,8 @@ def upload_students(school_id: int, class_name: str = "",
                           (f": {skipped[0]}" if skipped else ""))
 
     fallback = (class_name or "").strip()[:excel.MAX_NAME] or "Общий"
-    added = import_rows([(school_id, cls or fallback, name, stars) for cls, name, stars in rows], user)
-    return {"ok": True, "added": added, "skipped": skipped}
+    added = import_rows([(school_id, cls or fallback, name) for cls, name in rows], user)
+    return {"ok": True, "added": added, "skipped": skipped, "stars_ignored": with_stars}
 
 
 @router.get("/export")

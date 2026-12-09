@@ -28,7 +28,12 @@ LIMITS: Dict[str, int] = {
     "student-ip": 60,
     "teacher-login": 8,
     "teacher-ip": 30,
+    "student-device": 8,    # неверных паролей со «знакомого устройства» (security.known_device)
+    "teacher-device": 8,
     "chat-send": 30,        # сообщений в чатах от одного сотрудника — за минуту
+    "photo-upload": 20,     # своих фото (аватар, приз) от одного человека — за 15 минут
+    "m-join": 60,           # входов в опрос по ссылке с одного адреса в один класс — за 15 минут
+    "password-change": 8,   # неверных «текущих паролей» при смене пароля — за 15 минут
 }
 # Окно счёта, если оно не 15 минут
 WINDOWS: Dict[str, int] = {"chat-send": 60}
@@ -79,6 +84,18 @@ def take(scope: str, key: str) -> int:
     if not wait:
         register_failure(scope, key)
     return wait
+
+
+def photo_guard(key: str) -> None:
+    """Не больше LIMITS["photo-upload"] загрузок фото подряд от одного человека: обработка картинки
+    дорогая, и поток загрузок не должен занимать сервер."""
+    wait = take("photo-upload", key)
+    if wait:
+        from fastapi import HTTPException, status
+        minutes = max(1, (wait + 59) // 60)
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            f"Слишком много загрузок фото подряд. Попробуйте через {minutes} мин.",
+                            headers={"Retry-After": str(wait)})
 
 
 def reset(scope: str, key: str) -> None:

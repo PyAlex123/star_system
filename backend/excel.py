@@ -4,34 +4,41 @@
 (scripts/make_excel_examples.py), поэтому формат один на всё.
 
 openpyxl при установленном defusedxml сам разбирает XML через него — это
-защищает от «XML-бомб» в присланных файлах. Ещё два предохранителя: размер
-файла (EXCEL_MAX_BYTES) и число строк, которые мы вообще читаем (_SCAN_ROWS).
+защищает от «XML-бомб» в присланных файлах. Ещё предохранители: размер
+файла (EXCEL_MAX_BYTES) и его же после распаковки (EXCEL_MAX_UNPACKED), число строк
+и колонок, которые мы вообще читаем (_SCAN_ROWS, _SCAN_COLUMNS).
 """
 import io
+import zipfile
 from itertools import islice
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.worksheet.datavalidation import DataValidation
 
 EXCEL_MAX_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 500           # учеников за одну загрузку — как у вставки из Excel
 MAX_NAME = 120
-MAX_STARS = 100_000
 _SCAN_ROWS = 5_000       # дальше не читаем: пустое форматирование может тянуться на миллион строк
+# Колонки: без предела библиотека дополняет каждую строку до ширины, записанной в самом файле
+# (до 16 384), — файл в 15 КБ занимал бы сотни мегабайт памяти.
+_SCAN_COLUMNS = 20
+EXCEL_MAX_UNPACKED = 10 * 1024 * 1024   # .xlsx — это zip: столько после распаковки (настоящий список — меньше 1 МБ)
+EXCEL_MAX_PARTS = 200
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 SHEET = "Ученики"
-HEADERS = ("Класс", "Фамилия и имя", "Стартовые звёзды")
+# Колонки звёзд нет: новый ученик начинает с 0 ★ (решение владельца 09.12.2026). Старые файлы с колонкой
+# «Стартовые звёзды» читаются как прежде, но звёзды из них не переносятся — об этом пишем в итоге загрузки.
+HEADERS = ("Класс", "Фамилия и имя")
 
 EXAMPLE_ROWS = [
-    ("5-А", "Иванов Артём", 12), ("5-А", "Петрова София", 15),
-    ("5-А", "Смирнова Вероника", 8), ("5-А", "Абдуллаев Руслан", 0),
-    ("5-А", "Орлов Кирилл", 5), ("5-А", "Жукова Полина", 10),
-    ("5-Б", "Каримов Тимур", 20), ("5-Б", "Назаров Даниил", 3),
-    ("5-Б", "Белова Ксения", 7), ("5-Б", "Гусев Матвей", 0),
-    ("5-Б", "Хасанова Амина", 14), ("5-Б", "Юсупов Бобур", 6),
+    ("5-А", "Иванов Артём"), ("5-А", "Петрова София"),
+    ("5-А", "Смирнова Вероника"), ("5-А", "Абдуллаев Руслан"),
+    ("5-А", "Орлов Кирилл"), ("5-А", "Жукова Полина"),
+    ("5-Б", "Каримов Тимур"), ("5-Б", "Назаров Даниил"),
+    ("5-Б", "Белова Ксения"), ("5-Б", "Гусев Матвей"),
+    ("5-Б", "Хасанова Амина"), ("5-Б", "Юсупов Бобур"),
 ]
 
 _HEAD_FONT = Font(bold=True, color="FFFFFF")
@@ -68,14 +75,7 @@ def build_template(example: bool = False) -> bytes:
     sheet = book.active
     sheet.title = SHEET
     sheet.append(HEADERS)
-    _style_header(sheet, (12, 36, 20))
-
-    # Звёзды — целое число от 0: Excel сам не даст ввести «abc» или -5
-    check = DataValidation(type="whole", operator="between", formula1="0", formula2=str(MAX_STARS),
-                           allow_blank=True, showErrorMessage=True,
-                           errorTitle="Звёзды", error="Целое число от 0. Можно оставить пустым.")
-    sheet.add_data_validation(check)
-    check.add(f"C2:C{MAX_ROWS + 1}")
+    _style_header(sheet, (12, 36))
 
     if example:
         for row in EXAMPLE_ROWS:
@@ -90,7 +90,7 @@ def build_template(example: bool = False) -> bytes:
         ("    Класса ещё нет в журнале — он создастся сам.", False),
         ("    Пусто — ученик попадёт в класс, открытый сейчас в журнале.", False),
         ("3. «Фамилия и имя» — обязательно.", False),
-        ("4. «Стартовые звёзды» — сколько звёзд у ученика уже есть. Пусто — 0.", False),
+        ("Звёзды новый ученик зарабатывает с первого урока: в журнал он попадает с 0 ★.", False),
         ("", False),
         (f"За один раз — до {MAX_ROWS} учеников. Строку заголовков не удаляйте.", False),
         ("Логины, пароли и QR-коды журнал выдаст сам после загрузки.", False),
@@ -129,8 +129,21 @@ def _header_columns(row: Tuple[Any, ...]) -> Optional[Dict[str, int]]:
     return found if "name" in found else None
 
 
-def parse_upload(data: bytes) -> Tuple[List[Tuple[str, str, int]], List[str]]:
-    """Возвращает строки (класс, ФИО, звёзды) и список пропущенных с причиной.
+def _check_archive(data: bytes) -> None:
+    """Размер после распаковки — до того, как файл прочитает библиотека: маленький zip
+    может разворачиваться в гигабайты. Zip не прочтёт больше, чем записано в его оглавлении."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            parts = archive.infolist()
+    except Exception:
+        raise ExcelError("Не удалось открыть файл. Сохраните таблицу как .xlsx и попробуйте снова")
+    if len(parts) > EXCEL_MAX_PARTS or sum(part.file_size for part in parts) > EXCEL_MAX_UNPACKED:
+        raise ExcelError("Файл слишком большой. Скопируйте учеников в чистый шаблон и загрузите его")
+
+
+def parse_upload(data: bytes) -> Tuple[List[Tuple[str, str]], List[str], int]:
+    """Возвращает строки (класс, ФИО), список пропущенных с причиной и сколько строк несли звёзды
+    (колонка из старого шаблона: звёзды не переносятся, новый ученик начинает с 0).
 
     Колонки ищутся по заголовкам, без заголовков — по порядку из шаблона.
     Полностью пустые строки молча пропускаются.
@@ -139,6 +152,7 @@ def parse_upload(data: bytes) -> Tuple[List[Tuple[str, str, int]], List[str]]:
         raise ExcelError("Файл слишком большой — не больше 2 МБ")
     if not data.startswith(b"PK"):
         raise ExcelError("Это не файл Excel. Скачайте шаблон и сохраните его как .xlsx")
+    _check_archive(data)
     try:
         book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception:
@@ -146,7 +160,7 @@ def parse_upload(data: bytes) -> Tuple[List[Tuple[str, str, int]], List[str]]:
 
     try:
         sheet = book[SHEET] if SHEET in book.sheetnames else book.worksheets[0]
-        raw_rows = list(islice(sheet.iter_rows(values_only=True), _SCAN_ROWS))
+        raw_rows = list(islice(sheet.iter_rows(max_col=_SCAN_COLUMNS, values_only=True), _SCAN_ROWS))
     except Exception:
         raise ExcelError("Не удалось прочитать лист с учениками")
     finally:
@@ -164,8 +178,9 @@ def parse_upload(data: bytes) -> Tuple[List[Tuple[str, str, int]], List[str]]:
         index = columns.get(key)
         return row[index] if index is not None and index < len(row) else None
 
-    rows: List[Tuple[str, str, int]] = []
+    rows: List[Tuple[str, str]] = []
     skipped: List[str] = []
+    with_stars = 0
     for number, row in enumerate(raw_rows[start:], start=start + 1):
         row = row or ()
         if not any(_text(v) for v in row):
@@ -180,19 +195,13 @@ def parse_upload(data: bytes) -> Tuple[List[Tuple[str, str, int]], List[str]]:
         if len(name) > MAX_NAME or len(class_name) > MAX_NAME:
             skipped.append(f"строка {number}: слишком длинный текст")
             continue
-        try:
-            stars = int(float(stars_raw.replace(",", "."))) if stars_raw else 0
-        except ValueError:
-            skipped.append(f"строка {number}: звёзды «{stars_raw[:20]}» — не число")
-            continue
-        if stars < 0 or stars > MAX_STARS:
-            skipped.append(f"строка {number}: звёзд должно быть от 0 до {MAX_STARS}")
-            continue
-        rows.append((class_name, name, stars))
+        if stars_raw not in ("", "0"):
+            with_stars += 1
+        rows.append((class_name, name))
         if len(rows) > MAX_ROWS:
             raise ExcelError(f"В файле больше {MAX_ROWS} учеников — разделите его на части")
 
-    return rows, skipped
+    return rows, skipped, with_stars
 
 
 # ── Выгрузка журнала ─────────────────────────────────────────────────────────
@@ -225,7 +234,7 @@ def build_export(rows: Iterable[Tuple[Any, ...]]) -> bytes:
 # ── Мониторинг: итоги опроса ─────────────────────────────────────────────────
 
 def _as_text(sheet) -> None:
-    """Ответы пишут дети: строка с «=» в начале — текст, а не формула."""
+    """Ответы пишут дети, вопросы — учителя: строка с «=» в начале — текст, а не формула."""
     for cell in sheet[sheet.max_row]:
         if isinstance(cell.value, str) and cell.value.startswith("="):
             cell.data_type = "s"
@@ -308,11 +317,13 @@ def build_monitoring_export(report: Dict[str, Any]) -> bytes:
             first = False
         if first:
             summary.append((title, "нет ответов", 0, None, None))
+            _as_text(summary)
 
     sheet = book.create_sheet("Ответы")
     columns = report["columns"]
     head = ["Фамилия и имя", "Класс", "Гость", "Закончил"] + (["Баллы"] if report.get("is_test") else [])
     sheet.append(head + [f"{c['std'] + '. ' if c.get('std') else ''}{c['text']}" for c in columns])
+    _as_text(sheet)                     # текст вопроса пишет учитель: «=…» — тоже текст, не формула
     _style_header(sheet, [30, 10, 8, 10] + ([8] if report.get("is_test") else []) + [28] * len(columns))
     for row in report["rows"]:
         values = [row["name"], row["class_name"], "да" if row["guest"] else "", "да" if row["finished"] else "нет"]

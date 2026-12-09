@@ -131,7 +131,7 @@ async def _setup_webhook() -> None:
     while True:
         try:
             await _configure(_bot)
-            await _bot.set_webhook(url=url, secret_token=config.WEBHOOK_SECRET,
+            await _bot.set_webhook(url=url, secret_token=config.WEBHOOK_HEADER_SECRET,
                                    drop_pending_updates=False, allowed_updates=ALLOWED_UPDATES)
             _status.update(mode="webhook", running=True, last_error=None)
             log.info("Бот запущен (webhook), кабинет: %s", config.webapp_url())

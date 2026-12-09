@@ -33,15 +33,31 @@ def test_webhook_requires_header(client, webhook_on):
 
 def test_webhook_rejects_non_json(client, webhook_on):
     r = client.post(config.WEBHOOK_PATH, content=b"not json",
-                    headers={"X-Telegram-Bot-Api-Secret-Token": config.WEBHOOK_SECRET})
+                    headers={"X-Telegram-Bot-Api-Secret-Token": config.WEBHOOK_HEADER_SECRET})
     assert r.status_code == 400
 
 
 def test_webhook_delivers_update(client, webhook_on):
     r = client.post(config.WEBHOOK_PATH, json={"update_id": 42},
-                    headers={"X-Telegram-Bot-Api-Secret-Token": config.WEBHOOK_SECRET})
+                    headers={"X-Telegram-Bot-Api-Secret-Token": config.WEBHOOK_HEADER_SECRET})
     assert r.status_code == 200
     assert webhook_on == [{"update_id": 42}]
+
+
+def test_webhook_header_secret_differs_from_path(client, webhook_on):
+    """Адрес webhook попадает в журналы доступа — секрет из адреса в заголовке не подходит."""
+    assert config.WEBHOOK_HEADER_SECRET and config.WEBHOOK_HEADER_SECRET != config.WEBHOOK_SECRET
+    r = client.post(config.WEBHOOK_PATH, json={"update_id": 7},
+                    headers={"X-Telegram-Bot-Api-Secret-Token": config.WEBHOOK_SECRET})
+    assert r.status_code == 403
+    assert webhook_on == []
+
+
+def test_webhook_odd_secret_is_404_not_500(client, webhook_on):
+    assert client.post("/telegram/%C3%A9", json={"update_id": 1}).status_code == 404
+    r = client.post(config.WEBHOOK_PATH, json={"update_id": 1},
+                    headers={"X-Telegram-Bot-Api-Secret-Token": "é".encode()})
+    assert r.status_code == 403
 
 
 def test_webhook_secret_derived_from_token():

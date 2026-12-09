@@ -12,6 +12,13 @@ describe("nextPage — только пути своего сайта", () => {
     ["?next=https://evil.example/", "", "/teacher"],
     ["", "", "/teacher"],
     ["?next=teacher", "", "/teacher"],
+    // Браузер читает «\» как «/» и выбрасывает табы и переводы строк — всё это увело бы на чужой сайт
+    ["?next=/%5Cevil.example", "/stars", "/stars/teacher"],
+    ["?next=/%5C/evil.example", "/stars", "/stars/teacher"],
+    ["?next=/%09/evil.example", "/stars", "/stars/teacher"],
+    ["?next=/%0A/evil.example", "/stars", "/stars/teacher"],
+    ["?next=/%0D/evil.example", "", "/teacher"],
+    ["?next=/stars/teacher%23journal/1", "/stars", "/stars/teacher#journal/1"],
   ])("%s при подпути «%s» → %s", (search, base, target) => expect(nextPage(search, base)).toBe(target));
 });
 

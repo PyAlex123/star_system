@@ -98,7 +98,9 @@ BOT_USERNAME = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
 BASE_URL = os.getenv("BASE_URL", "http://localhost:8000").strip().rstrip("/")
 URL_PREFIX = _prefix(os.getenv("URL_PREFIX", ""))
 SCHOOL_NAME = os.getenv("SCHOOL_NAME", "Наша школа").strip()
-DEV_LOGIN = _bool("DEV_LOGIN", False)
+# Отладочный вход за любого ученика по номеру — только на локальном http-стенде, на рабочем сайте выключен
+DEV_LOGIN_REQUESTED = _bool("DEV_LOGIN", False)
+DEV_LOGIN = DEV_LOGIN_REQUESTED and not BASE_URL.startswith("https://")
 USE_WEBHOOK = _bool("USE_WEBHOOK", False)
 JWT_SECRET = _load_or_create_secret()
 
@@ -138,6 +140,10 @@ TEACHER_SESSION_HOURS = 12
 # Правила начисления звёзд
 MAX_LESSON_BANK = 10      # максимум звёзд классу за одну дату (все уроки этого дня вместе)
 MAX_STUDENT_STARS = 5     # максимум звёзд одному ученику за одну дату
+# Дата урока — не раньше LESSON_DAYS_BACK дней назад и не позже LESSON_DAYS_AHEAD вперёд (решение владельца
+# 09.12.2026): лимиты считаются на дату, и с любой датой их можно было обойти, меняя её
+LESSON_DAYS_BACK = 30
+LESSON_DAYS_AHEAD = 7
 
 # Загрузка картинок
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -154,6 +160,11 @@ BOT_ENABLED = bool(BOT_TOKEN)
 WEBHOOK_SECRET = (hashlib.sha256(f"webhook:{BOT_TOKEN}".encode()).hexdigest()[:40]
                   if BOT_TOKEN else "")
 WEBHOOK_PATH = f"/telegram/{WEBHOOK_SECRET}" if WEBHOOK_SECRET else ""
+# Заголовок X-Telegram-Bot-Api-Secret-Token — своё значение: адрес webhook попадает в журналы
+# доступа, и с одинаковым секретом прочитавший журнал смог бы подделывать сообщения боту.
+# Telegram получает его при каждом запуске (set_webhook), отдельно настраивать нечего.
+WEBHOOK_HEADER_SECRET = (hashlib.sha256(f"webhook-header:{BOT_TOKEN}".encode()).hexdigest()[:48]
+                         if BOT_TOKEN else "")
 
 
 # ── Отметки преподавателей ───────────────────────────────────────────────────

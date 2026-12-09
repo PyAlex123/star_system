@@ -132,14 +132,13 @@ function Table({ state, rewards }: { state: PanelState; rewards: boolean }) {
   );
 }
 
+/** Новый ученик — только имя: звёзды он зарабатывает с первого урока (стартового баланса нет, решение 09.12.2026). */
 function AddRow({ hidden }: { hidden: boolean }) {
   const name = useRef<HTMLInputElement>(null);
-  const stars = useRef<HTMLInputElement>(null);
   async function add() {
-    const ok = await addStudent(name.current!.value.trim(), parseInt(stars.current!.value) || 0);
+    const ok = await addStudent(name.current!.value.trim());
     if (ok) {
       name.current!.value = "";
-      stars.current!.value = "0";
       name.current!.focus();
     }
   }
@@ -148,9 +147,6 @@ function AddRow({ hidden }: { hidden: boolean }) {
       <span className="add-ring"><Icon name="plus" className="ic ic-sm" decorative={false} /></span>
       <input type="text" id="newStudentName" className="input-sm" placeholder="Фамилия и имя нового ученика" aria-label="Фамилия и имя"
              ref={name} onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
-      <label className="add-stars rewards-only">Стартовый баланс
-        <input type="number" id="newStudentStars" className="input-sm" defaultValue="0" min="0" inputMode="numeric" aria-label="Стартовый баланс" ref={stars} />
-      </label>
       <button className="btn btn-outline btn-md" onClick={() => void add()}>Добавить ученика</button>
     </div>
   );

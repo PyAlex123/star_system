@@ -95,13 +95,23 @@ def _guard(scope: str, key: str) -> None:
         )
 
 
+def _limits(request: Request, scope: str, login: str):
+    """Счётчики неудач для этой попытки. Со «знакомого устройства» — только счётчик самого
+    устройства: чужие неверные пароли (и общий адрес школы или прокси) хозяина не блокируют.
+    Устройство исчерпало свои попытки — дальше как с незнакомого."""
+    device = security.known_device(request, scope, login)
+    if device and not ratelimit.retry_after(f"{scope}-device", device):
+        return [(f"{scope}-device", device)]
+    return [(f"{scope}-ip", ratelimit.client_key(request)), (f"{scope}-login", login)]
+
+
 @router.post("/student")
-def login_student(payload: schemas.StudentLogin, request: Request):
+def login_student(payload: schemas.StudentLogin, request: Request, response: Response):
     """Вход через сайт по логину и паролю — для детей без Telegram."""
-    ip = ratelimit.client_key(request)
     login = passwords.normalize_login(payload.login)
-    _guard("student-ip", ip)
-    _guard("student-login", login)
+    limits = _limits(request, "student", login)
+    for scope, key in limits:
+        _guard(scope, key)
 
     database = db.load_db()
     student = db.find_by_login(database, login)
@@ -111,14 +121,18 @@ def login_student(payload: schemas.StudentLogin, request: Request):
     password_ok = passwords.verify_password(payload.password, stored)
 
     if not student or not password_ok:
-        ratelimit.register_failure("student-ip", ip)
-        ratelimit.register_failure("student-login", login)
+        for scope, key in limits:
+            ratelimit.register_failure(scope, key)
         # Не уточняем, что именно неверно: иначе логины можно перебрать по ответу
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный логин или пароль")
 
     # Обнуляем только счётчик этого логина. Счётчик адреса не трогаем: иначе,
     # имея свой аккаунт, можно чередовать «свой вход — попытки по чужим».
     ratelimit.reset("student-login", login)
+    for counter, key in limits:
+        if counter.endswith("-device"):
+            ratelimit.reset(counter, key)
+    security.set_device_cookie(response, "student", login)
 
     # Отметка «входил через сайт»: в журнале учитель видит, что карточка работает
     def _seen(database_inner):
@@ -172,24 +186,28 @@ def login_teacher_via_telegram(payload: schemas.TwaAuth, response: Response):
 def login_teacher(payload: schemas.TeacherLogin, response: Response, request: Request):
     """Вход в панель по логину и паролю. Сессия кладётся в httpOnly-cookie.
 
-    Защита та же, что у входа учеников: счётчики неудач по логину и по адресу,
-    одинаковый ответ и одинаковое время для «нет логина» и «неверный пароль».
+    Защита та же, что у входа учеников: счётчики неудач по логину и по адресу (со «знакомого
+    устройства» — свой счётчик), одинаковый ответ и одинаковое время для «нет логина» и «неверный пароль».
     """
-    ip = ratelimit.client_key(request)
     login = passwords.normalize_login(payload.login)
-    _guard("teacher-ip", ip)
-    _guard("teacher-login", login)
+    limits = _limits(request, "teacher", login)
+    for scope, key in limits:
+        _guard(scope, key)
 
     user = db.find_user_by_login(db.load_db(), login)
     stored = user.get("password_hash", "") if user else passwords.dummy_hash()
     password_ok = passwords.verify_password((payload.password or "").strip(), stored)
 
     if not user or not password_ok:
-        ratelimit.register_failure("teacher-ip", ip)
-        ratelimit.register_failure("teacher-login", login)
+        for scope, key in limits:
+            ratelimit.register_failure(scope, key)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный логин или пароль")
 
     ratelimit.reset("teacher-login", login)
+    for counter, key in limits:
+        if counter.endswith("-device"):
+            ratelimit.reset(counter, key)
+    security.set_device_cookie(response, "teacher", login)
     _set_panel_cookie(response, user)
     return {"ok": True, "role": user["role"]}
 
@@ -215,9 +233,10 @@ def _set_staff_avatar(user_id: int, avatar) -> Dict[str, Any]:
 @router.post("/teacher/photo")
 async def upload_staff_photo(file: UploadFile = File(...), user: Dict[str, Any] = Depends(security.require_panel)):
     """Своё фото в профиле панели: квадрат 320 px, как у учеников."""
+    ratelimit.photo_guard(f"user:{user['id']}")
     data = await images.read_upload(file)
     url = f"{images.UPLOADS_URL}avatars/{images.new_avatar_name()}"
-    images.save_square(data, config.AVATARS_UPLOAD_DIR / url.rsplit("/", 1)[1])
+    await images.process(images.save_square, data, config.AVATARS_UPLOAD_DIR / url.rsplit("/", 1)[1])
     try:
         _set_staff_avatar(user["id"], {"type": "photo", "value": url})
     except Exception:
@@ -256,10 +275,12 @@ def change_panel_password(payload: schemas.PasswordChange, response: Response,
                           user: Dict[str, Any] = Depends(security.require_panel)):
     """Свой пароль: нужен текущий. Его больше не видит никто, даже администратор. Остальные входы этого пользователя завершаются,
     а текущему выдаём новую cookie — чтобы не выкинуло из панели."""
+    _guard("password-change", f"user:{user['id']}")
     if not passwords.verify_password((payload.current or "").strip(), user.get("password_hash", "")):
+        ratelimit.register_failure("password-change", f"user:{user['id']}")
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Текущий пароль указан неверно")
     try:
-        new = passwords.validate_new(payload.new)
+        new = passwords.validate_new(payload.new, passwords.STAFF_MIN_LENGTH)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
 

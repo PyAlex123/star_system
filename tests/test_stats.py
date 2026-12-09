@@ -73,8 +73,13 @@ def test_activity_streak_and_idle(teacher, student_headers):
 
 
 def test_start_balance_is_not_earned_this_week(teacher):
-    teacher.post("/api/students", json={"class_id": 1, "name": "Новиков Пётр", "total_stars": 20})
-    s = next(x for x in load_db()["students"] if x["name"] == "Новиков Пётр")
+    """Стартового баланса у новых учеников больше нет (09.12.2026), но в базе он остался у прежних."""
+    teacher.post("/api/students", json={"class_id": 1, "name": "Новиков Пётр"})
+    data = load_db()
+    s = next(x for x in data["students"] if x["name"] == "Новиков Пётр")
+    s["total_stars"] = 20
+    s["history"] = [{"date": stats.today().isoformat(), "delta": 20, "reason": "Стартовый баланс"}]
+    save_db(data)
     a = stats.student_activity(load_db(), s)
     assert a["week"] == 0 and a["earned"] == 20
 

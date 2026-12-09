@@ -466,11 +466,12 @@ function PasteModal({ state }: { state: PanelState }) {
       <div>
         <div className="modal-title">Вставить строки из таблицы</div>
         <p className="modal-sub">
-          {"Скопируйте строки из таблицы и вставьте сюда. Подойдёт любой формат: "}<code>Класс | ФИО | Звёзды</code>{", "}<code>ФИО | Звёзды</code>
-          {" или просто "}<code>ФИО</code>{". Ученики добавятся в школу "}<b id="pasteSchoolName">{schoolOf(state, schoolId)?.name || "—"}</b>{"."}
+          {"Скопируйте строки из таблицы и вставьте сюда: "}<code>Класс | ФИО</code>
+          {" или просто "}<code>ФИО</code>{". Ученики добавятся в школу "}<b id="pasteSchoolName">{schoolOf(state, schoolId)?.name || "—"}</b>
+          {" и начнут с 0\u00a0★ — звёзды из таблицы не переносятся."}
         </p>
       </div>
-      <textarea id="pasteArea" rows={9} placeholder={"5-А\tИванов Иван\t12\n5-А\tПетрова Анна\t15"} ref={area} />
+      <textarea id="pasteArea" rows={9} placeholder={"5-А\tИванов Иван\n5-А\tПетрова Анна"} ref={area} />
       <div className="modal-actions">
         <button className="btn btn-ghost" onClick={closeModal}>Отмена</button>
         <button className="btn" onClick={() => void addPasted(parseLines(area.current!.value,

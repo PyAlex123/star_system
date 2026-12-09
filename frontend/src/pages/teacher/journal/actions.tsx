@@ -9,7 +9,7 @@ import { toast } from "../../../shared/ui/Toast";
 import { api, reloadState, stateNow } from "../data/api";
 import { confirmAction } from "../shell/dialogs";
 import { useNav } from "../shell/nav";
-import { kids, starWord } from "./logic";
+import { kids, starsNote, starWord } from "./logic";
 import { classStudents, closeModal, journalClassIds, journalStudents, lessonDay, openModal, useJournal, type ActivityData } from "./store";
 
 const set = useJournal.setState;
@@ -19,12 +19,12 @@ const fail = (error: unknown) => toast((error as Error).message, "error");
 
 /* ── Ученики ── */
 
-export async function addStudent(name: string, stars: number): Promise<boolean> {
+export async function addStudent(name: string): Promise<boolean> {
   const classId = get().classId;
   if (!classId) { toast("Сначала выберите класс", "error"); return false; }
   if (!name) { toast("Введите фамилию и имя", "error"); return false; }
   try {
-    await api("/api/students", { method: "POST", json: { class_id: classId, name, total_stars: stars || 0 } });
+    await api("/api/students", { method: "POST", json: { class_id: classId, name } });
     await reloadState();
     toast(`${name} — в журнале`, "success");
     return true;
@@ -250,9 +250,9 @@ export async function addPasted(items: unknown[]) {
   if (!items.length) { toast("Не удалось распознать строки", "error"); return; }
   closeModal();
   try {
-    const result = await api<{ added: number }>("/api/students/bulk", { method: "POST", json: items });
+    const result = await api<{ added: number; stars_ignored?: number }>("/api/students/bulk", { method: "POST", json: items });
     await reloadState();
-    toast(`Добавлено учеников: ${result.added}`, "success");
+    toast(`Добавлено учеников: ${result.added}${starsNote(result.stars_ignored)}`, "success");
   } catch (error) { fail(error); }
 }
 

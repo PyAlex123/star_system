@@ -10,7 +10,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
-from .. import config, db, images, schemas
+from .. import config, db, images, ratelimit, schemas
 from ..security import require_prize_editor
 
 router = APIRouter(prefix="/api/prizes", tags=["prizes"], dependencies=[Depends(require_prize_editor)])
@@ -119,10 +119,11 @@ async def upload_photo(prize_id: int, file: UploadFile = File(...),
                        user: Dict[str, Any] = Depends(require_prize_editor)):
     """Заменить картинку приза своим снимком — чтобы дети видели реальный приз."""
     _find(db.load_db(), prize_id, user)
+    ratelimit.photo_guard(f"user:{user['id']}")
     data = await images.read_upload(file)
 
     filename = f"prize-{prize_id}.webp"
-    images.save_wide(data, config.PRIZES_UPLOAD_DIR / filename)
+    await images.process(images.save_wide, data, config.PRIZES_UPLOAD_DIR / filename)
     url = f"/static/uploads/prizes/{filename}?v={int(time.time())}"
 
     def _apply(database: Dict[str, Any]):

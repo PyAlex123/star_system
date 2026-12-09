@@ -160,6 +160,11 @@ def join(code: str, item: schemas.MonitorJoin, request: Request):
         count = conn.execute("SELECT COUNT(*) FROM participants WHERE run_id = ?", (run["id"],)).fetchone()[0]
         if count >= store.MAX_PARTICIPANTS:
             raise _error(status.HTTP_400_BAD_REQUEST, "В опросе уже слишком много участников")
+        # Класс выходит в интернет через один адрес школы, поэтому предел — с запасом на класс:
+        # он не даёт одному адресу забить опрос выдуманными именами до MAX_PARTICIPANTS
+        wait = ratelimit.take("m-join", f"{ip}:{run['id']}:{item.class_id}")
+        if wait:
+            raise _too_many(wait)
         class_name = next(c["name"] for c in store.run_classes(conn, [run["id"]])[run["id"]] if c["id"] == item.class_id)
         token = store.new_token()
         conn.execute(

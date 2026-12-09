@@ -192,7 +192,7 @@ async def send_message(chat_id: int, body: str = Form("", max_length=rules.BODY_
     if has_image:
         data = await images.read_upload(image)
         name = images.new_chat_image_name()
-        images.save_fit(data, config.CHAT_UPLOAD_DIR / name)
+        await images.process(images.save_fit, data, config.CHAT_UPLOAD_DIR / name)
         url = f"{images.UPLOADS_URL}chat/{name}"
     try:
         with store.write() as conn:

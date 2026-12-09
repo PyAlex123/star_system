@@ -58,7 +58,7 @@ def _password(raw) -> str:
     """Свой пароль или придуманный системой — тот же формат, что у учеников."""
     if (raw or "").strip():
         try:
-            return passwords.validate_new(raw)
+            return passwords.validate_new(raw, passwords.STAFF_MIN_LENGTH)
         except ValueError as exc:
             raise bad_request(str(exc))
     return passwords.new_password()

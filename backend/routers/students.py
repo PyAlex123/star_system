@@ -12,15 +12,27 @@ from .common import (TEACH, bad_request, class_or_404, clean_name, drop_photos, 
 router = APIRouter(prefix="/api", tags=["students"], dependencies=[Depends(require_teacher)])
 
 
-def _make_student(database: Dict[str, Any], class_id: int, name: str, stars: int) -> Dict[str, Any]:
-    """Новый ученик сразу со всем нужным: кодом карточки, логином, паролем, сессией."""
+def _credentials() -> Dict[str, str]:
+    """Первый пароль и его хеш — до записи в базу: хеширование нарочно медленное, а запись
+    держит базу закрытой для всех (импорт 500 учеников занимал бы её на десятки секунд)."""
+    shown = passwords.new_password()
+    return {"password_hash": passwords.hash_password(shown), "password_shown": shown}
+
+
+def _make_student(database: Dict[str, Any], class_id: int, name: str,
+                  credentials: Dict[str, str]) -> Dict[str, Any]:
+    """Новый ученик сразу со всем нужным: кодом карточки, логином, паролем, сессией.
+
+    Звёзд у нового ученика нет: он зарабатывает их с первого урока. Стартового баланса нет ни
+    в форме, ни в Excel (решение владельца 09.12.2026) — им можно было выдать сколько угодно
+    звёзд в обход лимитов урока."""
     tokens = {s.get("token") for s in database["students"]}
     student_id = db.next_student_id(database)
     student = {
         "id": student_id,
         "class_id": class_id,
         "name": name,
-        "total_stars": max(0, stars),
+        "total_stars": 0,
         "history": [],
         "token": db.new_token(tokens),
         "tg_id": None,
@@ -30,23 +42,18 @@ def _make_student(database: Dict[str, Any], class_id: int, name: str, stars: int
         "login": passwords.suggest_login(name, db.logins_taken(database)),
         "session_key": db.new_session_key(),
     }
-    passwords.set_credentials(student)   # заполняет password_hash и password_shown
-    if student["total_stars"] > 0:
-        student["history"].append({
-            "date": db.today(),
-            "delta": student["total_stars"],
-            "reason": "Стартовый баланс",
-        })
+    student.update(credentials)          # password_hash и password_shown (_credentials)
     return student
 
 
 @router.post("/students")
 def add_student(item: schemas.StudentCreate, user: Dict[str, Any] = Depends(require_teacher)):
     name = clean_name(item.name, "Укажите фамилию и имя ученика")
+    credentials = _credentials()
 
     def _apply(database: Dict[str, Any]):
         class_or_404(database, item.class_id, user, need=TEACH)
-        student = _make_student(database, item.class_id, name, item.total_stars)
+        student = _make_student(database, item.class_id, name, credentials)
         database["students"].append(student)
         return student
 
@@ -57,26 +64,26 @@ def add_student(item: schemas.StudentCreate, user: Dict[str, Any] = Depends(requ
 def bulk_import(items: Annotated[List[schemas.BulkImportItem],
                                  Body(max_length=schemas.MAX_IMPORT_ROWS)],
                 user: Dict[str, Any] = Depends(require_teacher)):
-    """Импорт из Excel/CSV. Классы, которых ещё нет, создаются в указанной школе."""
-    rows = [(item.school_id, item.class_name, item.name, item.total_stars) for item in items]
-    return {"ok": True, "added": import_rows(rows, user)}
+    """Импорт из Excel/CSV. Классы, которых ещё нет, создаются в указанной школе.
+    Звёзды из таблицы не переносятся (см. _make_student) — сколько строк их несли, сообщаем."""
+    rows = [(item.school_id, item.class_name, item.name) for item in items]
+    return {"ok": True, "added": import_rows(rows, user),
+            "stars_ignored": sum(1 for item in items if item.total_stars > 0)}
 
 
-def import_rows(rows: List[Tuple[int, str, str, int]], user: Dict[str, Any]) -> int:
-    """Добавляет учеников списком (школа, класс, ФИО, звёзды) одной записью в базу.
+def import_rows(rows: List[Tuple[int, str, str]], user: Dict[str, Any]) -> int:
+    """Добавляет учеников списком (школа, класс, ФИО) одной записью в базу.
     Общая для вставки из Excel и загрузки файла .xlsx. Классы создаются сами."""
+    rows = [(school_id, class_name, (raw_name or "").strip()) for school_id, class_name, raw_name in rows]
+    rows = [row for row in rows if row[2]]
+    credentials = [_credentials() for _ in rows]
+
     def _apply(database: Dict[str, Any]):
         added = 0
-        for school_id, class_name, raw_name, stars in rows:
-            name = (raw_name or "").strip()
-            if not name:
-                continue
+        for (school_id, class_name, name), secret in zip(rows, credentials):
             school_or_404(database, school_id, user, need=TEACH)
             cls = db.ensure_class(database, school_id, (class_name or "").strip() or "Общий")
-            student = _make_student(database, cls["id"], name, stars)
-            if student["history"]:
-                student["history"][0]["reason"] = "Импорт из таблицы"
-            database["students"].append(student)
+            database["students"].append(_make_student(database, cls["id"], name, secret))
             added += 1
         return added
 

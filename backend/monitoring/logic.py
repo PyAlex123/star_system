@@ -156,6 +156,8 @@ def validate_answer(q: Dict[str, Any], raw: Any) -> Optional[Dict[str, Any]]:
         return {"o": choice}
     if kind == "multi":
         chosen = raw.get("o")
+        if isinstance(chosen, list) and not all(isinstance(c, str) for c in chosen):
+            raise AnswerError("Такого варианта нет")
         if not isinstance(chosen, list) or not chosen:
             if not q.get("required"):
                 return None

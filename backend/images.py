@@ -2,14 +2,34 @@
 import io
 import secrets
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Callable, Optional, Tuple
 
+import anyio
 from fastapi import HTTPException, UploadFile, status
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from . import config
 
-ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "BMP"}
+ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "BMP")
+
+# Предел по точкам — по заголовку файла, до распаковки. PNG в 20 КБ может оказаться картинкой
+# 13000×13000 и занять в памяти больше полугигабайта. 40 Мп — больше любого снимка телефона,
+# который укладывается в 5 МБ, и любого снимка экрана.
+MAX_PIXELS = 40_000_000
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS     # вдвое больше Pillow сам не откроет даже заголовок
+
+_work: Optional[anyio.CapacityLimiter] = None
+
+
+async def process(func: Callable[..., Any], *args: Any) -> Any:
+    """Обработка картинки — в отдельном потоке и по одной за раз.
+
+    В общем потоке сервера она останавливала бы на это время весь сайт и бота, а несколько
+    больших картинок разом заняли бы всю память. Ждущие загрузки потоки не занимают."""
+    global _work
+    if _work is None:
+        _work = anyio.CapacityLimiter(1)
+    return await anyio.to_thread.run_sync(lambda: func(*args), limiter=_work)
 
 
 async def read_upload(file: UploadFile) -> bytes:
@@ -24,23 +44,39 @@ async def read_upload(file: UploadFile) -> bytes:
     return data
 
 
-def _open(data: bytes) -> Image.Image:
-    """Открывает картинку и проверяет, что это действительно изображение."""
+def _too_big() -> HTTPException:
+    return HTTPException(status.HTTP_413_CONTENT_TOO_LARGE,
+                         "Картинка слишком большая по размеру — уменьшите её и попробуйте снова")
+
+
+def _open(data: bytes, need: int) -> Image.Image:
+    """Открывает картинку и проверяет, что это действительно изображение.
+
+    need — сколько точек нужно результату по стороне: JPEG сразу читается уменьшенным
+    (не меньше need), остальные форматы — целиком, но не больше MAX_PIXELS."""
     try:
-        image = Image.open(io.BytesIO(data))
-        image.load()
+        # Только наши форматы: остальные декодеры Pillow (TIFF, PSD, ICO…) до файла не допускаем
+        image = Image.open(io.BytesIO(data), formats=ALLOWED_FORMATS)
     except UnidentifiedImageError:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             "Не удалось распознать картинку. Подойдут JPG, PNG или WEBP. "
             "Фото с iPhone в формате HEIC сначала сохраните как JPG.",
         )
+    except Image.DecompressionBombError:
+        raise _too_big()
     except Exception:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Файл повреждён или это не картинка")
 
-    if image.format and image.format.upper() not in ALLOWED_FORMATS:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            f"Формат {image.format} не поддерживается. Нужен JPG, PNG или WEBP.")
+    width, height = image.size
+    if width * height > MAX_PIXELS:
+        raise _too_big()
+    try:
+        if image.format in ("JPEG", "MPO"):      # MPO — JPEG с телефона с несколькими кадрами
+            image.draft(None, (need, need))
+        image.load()
+    except Exception:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Файл повреждён или это не картинка")
 
     # Телефоны пишут ориентацию в EXIF — разворачиваем, иначе фото ляжет боком
     image = ImageOps.exif_transpose(image)
@@ -49,7 +85,7 @@ def _open(data: bytes) -> Image.Image:
 
 def save_square(data: bytes, destination: Path, size: int = config.AVATAR_SIZE) -> None:
     """Обрезает по центру в квадрат и сохраняет WEBP — для аватаров."""
-    image = _open(data)
+    image = _open(data, size)
     square = ImageOps.fit(image, (size, size), method=Image.LANCZOS, centering=(0.5, 0.4))
     destination.parent.mkdir(parents=True, exist_ok=True)
     square.save(destination, "WEBP", quality=88, method=5)
@@ -64,7 +100,7 @@ def save_wide(data: bytes, destination: Path,
     Окно приза в панели показывает ту же обрезку, так что учитель видит результат
     до сохранения.
     """
-    image = _open(data)
+    image = _open(data, max(box))
     framed = ImageOps.fit(image, box, method=Image.LANCZOS, centering=(0.5, 0.5))
     destination.parent.mkdir(parents=True, exist_ok=True)
     framed.save(destination, "WEBP", quality=82, method=5)
@@ -73,7 +109,7 @@ def save_wide(data: bytes, destination: Path,
 def save_fit(data: bytes, destination: Path, side: int = config.CHAT_IMAGE_SIDE) -> None:
     """Уменьшает так, чтобы длинная сторона была не больше side (без обрезки), и сохраняет WEBP —
     для картинок в чатах: снимок доски или документа должен остаться целиком."""
-    image = _open(data)
+    image = _open(data, side)
     image.thumbnail((side, side), Image.LANCZOS)
     destination.parent.mkdir(parents=True, exist_ok=True)
     image.save(destination, "WEBP", quality=80, method=5)

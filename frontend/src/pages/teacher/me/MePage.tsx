@@ -143,7 +143,7 @@ function PasswordModal({ open, onClose }: { open: boolean; onClose: () => void }
         <input type="password" id="myCurrent" autoComplete="current-password" ref={current} />
       </div>
       <div className="field">
-        <label htmlFor="myNew">Новый пароль</label>
+        <label htmlFor="myNew">Новый пароль, от 8 символов</label>
         <input type="password" id="myNew" autoComplete="new-password" ref={fresh} />
       </div>
       <div className="field">

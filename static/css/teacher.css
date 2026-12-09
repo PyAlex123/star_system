@@ -646,8 +646,6 @@ body:not(.can-desk) .desk-only { display: none !important; }
   color: var(--muted);
 }
 #newStudentName { width: 300px; }
-.add-stars { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-#newStudentStars { width: 64px; font-variant-numeric: tabular-nums; }
 
 /* ── Пустые состояния журнала ──────────────────────────────── */
 

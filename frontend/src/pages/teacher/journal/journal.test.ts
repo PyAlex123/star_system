@@ -6,7 +6,7 @@ import { countMarks, marksText, studentAttendance, toggleMark } from "../lib/att
 import { lessonTileState, todayLessons } from "../lib/schedule";
 import { resetNav, useNav } from "../shell/nav";
 import {
-  classGotOn, clampDraft, finishTitle, gridButtonText, gridNames, idleSet, parallelTitle, parseLines, studentGotOn, trimDraft,
+  classGotOn, clampDraft, finishTitle, gridButtonText, gridNames, idleSet, lessonDateBounds, parallelTitle, parseLines, starsNote, studentGotOn, trimDraft,
 } from "./logic";
 import { fromArg, resetJournal, selectClass, setDraft, setLessonDate, setMark, useJournal } from "./store";
 
@@ -56,6 +56,15 @@ describe("журнал: подсказки", () => {
       { school_id: 1, class_name: "5-А", name: "Петрова Анна", total_stars: 7 },
       { school_id: 1, class_name: "5-А", name: "Сидоров", total_stars: 0 },
     ]);
+  });
+  it("дата урока — от 30 дней назад до 7 вперёд, как на сервере", () => {
+    expect(lessonDateBounds(new Date(2026, 11, 9))).toEqual(["2026-11-09", "2026-12-16"]);
+    expect(lessonDateBounds(new Date(2027, 0, 3))).toEqual(["2026-12-04", "2027-01-10"]);
+  });
+  it("звёзды из таблицы не переносятся — так и говорим", () => {
+    expect(starsNote(0)).toBe("");
+    expect(starsNote(undefined)).toBe("");
+    expect(starsNote(3)).toContain("0\u00a0★");
   });
   it("итог урока одной строкой", () => {
     const counts = { absent: 2, late: 1, excused: 0 };

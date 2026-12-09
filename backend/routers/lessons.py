@@ -1,4 +1,5 @@
 """Панель учителя: урок (звёзды и посещаемость) и списание при выдаче приза."""
+from datetime import date, timedelta
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends
@@ -18,6 +19,21 @@ def class_stars_on(database: Dict[str, Any], class_id: int, day: str) -> int:
     """Сколько звёзд класс уже получил за уроки в этот день."""
     return sum(lesson.get("total_stars", 0) for lesson in database.get("lessons", [])
                if lesson.get("class_id") == class_id and lesson.get("date") == day)
+
+
+def lesson_date_window(today: str) -> tuple:
+    """Какие даты урока принимаются: (самая ранняя, самая поздняя) в виде ГГГГ-ММ-ДД."""
+    now = date.fromisoformat(today)
+    return ((now - timedelta(days=config.LESSON_DAYS_BACK)).isoformat(),
+            (now + timedelta(days=config.LESSON_DAYS_AHEAD)).isoformat())
+
+
+def check_lesson_date(day: str, today: str) -> None:
+    first, last = lesson_date_window(today)
+    if day < first:
+        raise bad_request(f"Урок можно провести не раньше чем за {config.LESSON_DAYS_BACK} дней до сегодня")
+    if day > last:
+        raise bad_request(f"Урок можно провести не позже чем через {config.LESSON_DAYS_AHEAD} дней от сегодня")
 
 
 def student_stars_on(student: Dict[str, Any], day: str) -> int:
@@ -42,6 +58,7 @@ def complete_lesson(payload: schemas.LessonComplete, user: Dict[str, Any] = Depe
     лимит каждого класса соблюдён). Запись урока — у каждого класса своя, даже без
     звёзд: по ней живут «проведён» в расписании, статистика класса и отмена.
     Записи общего урока связаны полем group (id первой записи) и подписаны joint_names."""
+    check_lesson_date(payload.date, db.today())
     total_stars = sum(a.stars for a in payload.awards)
     if total_stars > config.MAX_LESSON_BANK:
         raise bad_request(f"Превышен лимит {config.MAX_LESSON_BANK} звёзд на урок")

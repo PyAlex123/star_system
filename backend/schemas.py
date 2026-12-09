@@ -83,6 +83,8 @@ class ClassUpdate(BaseModel):
 class StudentCreate(BaseModel):
     class_id: int
     name: Name
+    # Не используется: новый ученик начинает с 0 ★ (routers/students.py). Поле принимается,
+    # чтобы открытая до обновления панель не получала ошибку.
     total_stars: int = Field(default=0, ge=0, le=100_000)
 
 
@@ -91,7 +93,7 @@ class BulkImportItem(BaseModel):
     school_id: int
     class_name: Name
     name: Name
-    total_stars: int = Field(default=0, ge=0, le=100_000)
+    total_stars: int = Field(default=0, ge=0, le=100_000)     # не переносится — см. StudentCreate
 
 
 class TelegramLogin(BaseModel):

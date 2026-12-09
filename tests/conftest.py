@@ -114,6 +114,15 @@ def fresh_state():
     checkin_clock.freeze(None)
 
 
+@pytest.fixture(autouse=True)
+def wide_lesson_dates(monkeypatch):
+    """Тесты проводят уроки за фиксированные даты (ноябрь 2026), и с течением времени они ушли бы
+    за окно дат урока (решение владельца 09.12.2026). Окно здесь не мешает — его проверяет
+    test_security_hardening.py с настоящими числами."""
+    monkeypatch.setattr(config, "LESSON_DAYS_BACK", 100_000)
+    monkeypatch.setattr(config, "LESSON_DAYS_AHEAD", 100_000)
+
+
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(_DATA_DIR, ignore_errors=True)
 

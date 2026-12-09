@@ -10,6 +10,10 @@
 
 set -euo pipefail
 
+# В архиве — всё, что открывает систему: первые пароли, коды привязки к боту, ключ подписи сессий.
+# Поэтому копии читает только владелец: каталог 700, архивы 600.
+umask 077
+
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATA_DIR="${PROJECT_DIR}/data"
 BACKUP_DIR="${PROJECT_DIR}/backups"
@@ -21,6 +25,8 @@ if [ ! -d "$DATA_DIR" ]; then
 fi
 
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+chmod 600 "$BACKUP_DIR"/stars_*.tar.gz 2>/dev/null || true     # копии, сделанные раньше
 
 STAMP="$(date +%Y-%m-%d_%H-%M)"
 ARCHIVE="${BACKUP_DIR}/stars_${STAMP}.tar.gz"

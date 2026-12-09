@@ -10,6 +10,9 @@ import { dotted } from "../lib/time";
 
 export const MAX_LESSON_BANK = 10;
 export const MAX_STUDENT_STARS = 5;
+/** Дата урока — от 30 дней назад до 7 вперёд (как LESSON_DAYS_BACK / LESSON_DAYS_AHEAD в backend/config.py). */
+export const LESSON_DAYS_BACK = 30;
+export const LESSON_DAYS_AHEAD = 7;
 /** «Давно без звёзд» — столько уроков класса подряд ученик ничего не получил (как backend/stats.py). */
 export const IDLE_LESSONS = 3;
 /** Темы, где у журнала боковая панель ученика. */
@@ -28,6 +31,12 @@ export function avatarUrl(student: Student | null | undefined, base = BASE): str
 /** Сегодня по часам компьютера учителя (toISOString дал бы дату по Гринвичу). */
 export function localToday(now: Date = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** Границы поля даты урока: [самая ранняя, самая поздняя] — те же, что проверяет сервер. */
+export function lessonDateBounds(now: Date = new Date()): [string, string] {
+  const shift = (days: number) => localToday(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
+  return [shift(-LESSON_DAYS_BACK), shift(LESSON_DAYS_AHEAD)];
 }
 
 export function classStarsOn(lessons: Lesson[], classId: number, day: string): number {
@@ -125,7 +134,13 @@ export function gridButtonText(count: number, garden: boolean): string {
     : `Создать ${count} ${plural(count, "класс", "класса", "классов")}`;
 }
 
-/** Строки, вставленные из таблицы: «Класс | ФИО | Звёзды», «ФИО | Звёзды» или «ФИО». */
+/** Звёзды из таблицы не переносятся — новый ученик начинает с 0 ★. Говорим об этом, если они там были. */
+export function starsNote(ignored: number | undefined): string {
+  return ignored ? ". Звёзды из таблицы не перенесены: новые ученики начинают с 0\u00a0★" : "";
+}
+
+/** Строки, вставленные из таблицы: «Класс | ФИО», «ФИО» — и по-прежнему «Класс | ФИО | Звёзды», «ФИО | Звёзды»
+ *  из старых таблиц. Звёзды уходят на сервер только чтобы он сказал, что не перенёс их (новый ученик — с 0 ★). */
 export function parseLines(text: string, fallbackClass: string, schoolId: number | null) {
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const items: Array<{ school_id: number | null; class_name: string; name: string; total_stars: number }> = [];

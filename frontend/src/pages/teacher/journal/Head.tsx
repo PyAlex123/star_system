@@ -16,7 +16,7 @@ import { dotted, sortedClasses } from "../lib/time";
 import { closeMenus, schoolOf, toggleMenu, useNav } from "../shell/nav";
 import { allSchools, multiSchool, teachSchools } from "../shell/roles";
 import { STAR_POINTS } from "./bits";
-import { classGotOn, kids, localToday, MAX_LESSON_BANK, MAX_STUDENT_STARS, usedBank } from "./logic";
+import { classGotOn, kids, lessonDateBounds, localToday, MAX_LESSON_BANK, MAX_STUDENT_STARS, starsNote, usedBank } from "./logic";
 import {
   goJournalHome, journalClassIds, journalStudents, jointTitle, lessonDay, openClassMenu, openModal, setLessonDate, useJournal,
 } from "./store";
@@ -88,12 +88,13 @@ function Title({ state }: { state: PanelState }) {
 function DateChip() {
   const day = useJournal((s) => s.day) || localToday();
   const [y, m, d] = day.split("-").map(Number);
+  const [first, last] = lessonDateBounds();
   return (
     <label className="tool">
       <span className="chip-btn date-chip" title="Дата урока">
         <Icon name="calendar" className="ic ic-sm" decorative={false} />
         <span id="lessonDateText">{dotted(day)}</span><span className="chip-dim" id="lessonWeekday">{`· ${new Date(y, m - 1, d).toLocaleDateString("ru-RU", { weekday: "short" })}`}</span>
-        <input type="date" id="lessonDate" value={day} onChange={(e) => setLessonDate(e.target.value)} aria-label="Дата урока" />
+        <input type="date" id="lessonDate" value={day} min={first} max={last} onChange={(e) => setLessonDate(e.target.value)} aria-label="Дата урока" />
       </span>
     </label>
   );
@@ -147,10 +148,10 @@ async function uploadExcel(event: ChangeEvent<HTMLInputElement>, state: PanelSta
   form.append("file", file);
   const className = encodeURIComponent(state.classes.find((c) => c.id === useJournal.getState().classId)?.name || "");
   try {
-    const result = await api<{ added: number; skipped: string[] }>(`/api/excel/import?school_id=${school}&class_name=${className}`,
-      { method: "POST", body: form });
+    const result = await api<{ added: number; skipped: string[]; stars_ignored?: number }>(
+      `/api/excel/import?school_id=${school}&class_name=${className}`, { method: "POST", body: form });
     await reloadState();
-    const added = `${plural(result.added, "Добавлен", "Добавлено", "Добавлено")} ${result.added} ${kids(result.added)}`;
+    const added = `${plural(result.added, "Добавлен", "Добавлено", "Добавлено")} ${result.added} ${kids(result.added)}${starsNote(result.stars_ignored)}`;
     if (result.skipped.length) {
       showInfo("Список загружен не целиком", <>
         <p>{`${added}. Эти строки пропущены — исправьте их в файле и загрузите только их:`}</p>

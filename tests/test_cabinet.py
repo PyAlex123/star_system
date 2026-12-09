@@ -2,7 +2,7 @@
 import json
 
 from backend import config
-from conftest import bind_telegram, jpeg_bytes, student_record
+from conftest import bind_telegram, jpeg_bytes, load_db, save_db, student_record
 
 
 def me(client, headers):
@@ -31,9 +31,17 @@ def test_cabinet_does_not_leak(client, student_headers):
     assert "students" not in json.loads(raw)
 
 
+def add_with_stars(teacher, class_id: int, name: str, stars: int) -> None:
+    """Ученик с балансом. Новый начинает с 0 ★ — звёзды кладём прямо в базу, как заработанные раньше."""
+    sid = teacher.post("/api/students", json={"class_id": class_id, "name": name}).json()["student"]["id"]
+    data = load_db()
+    next(s for s in data["students"] if s["id"] == sid)["total_stars"] = stars
+    save_db(data)
+
+
 def test_leaderboard_top5_and_own_row(teacher, client, student_headers):
     for i, stars in enumerate([90, 80, 70, 60, 50, 40]):
-        teacher.post("/api/students", json={"class_id": 1, "name": f"Сильный {i}", "total_stars": stars})
+        add_with_stars(teacher, 1, f"Сильный {i}", stars)
     board = me(client, student_headers(101))["leaderboard"]  # у Иванова 34
     assert len(board["top"]) == 5
     assert board["class_size"] == 8
@@ -45,14 +53,14 @@ def test_leaderboard_top5_and_own_row(teacher, client, student_headers):
 def test_leaderboard_only_own_class_and_school(teacher, client, student_headers):
     sid = teacher.post("/api/schools", json={"name": "Вторая"}).json()["school"]["id"]
     twin = teacher.post("/api/classes", json={"school_id": sid, "name": "5-А"}).json()["class"]["id"]
-    teacher.post("/api/students", json={"class_id": twin, "name": "Чужой Ученик", "total_stars": 999})
+    add_with_stars(teacher, twin, "Чужой Ученик", 999)
     board = me(client, student_headers(101))["leaderboard"]
     assert board["class_size"] == 2
     assert all(row["name"] != "Чужой Ученик" for row in board["top"])
 
 
 def test_leaderboard_ties_sorted_by_name(teacher, client, student_headers):
-    teacher.post("/api/students", json={"class_id": 1, "name": "Абрамов Ян", "total_stars": 52})
+    add_with_stars(teacher, 1, "Абрамов Ян", 52)
     top = me(client, student_headers(101))["leaderboard"]["top"]
     assert [r["name"] for r in top[:2]] == ["Абрамов Ян", "Петрова София"]
 

@@ -105,6 +105,18 @@ def _seed(clock) -> None:
     rows += [{"school_id": 1, "class_name": "7-Б", "name": n, "total_stars": 20 + i} for i, n in enumerate(SEVEN_B)]
     rows += [{"school_id": second, "class_name": "Робототехника", "name": n, "total_stars": 0} for n in ROBOT]
     ok(admin.post("/api/students/bulk", json=rows))
+    # Новый ученик начинает с 0 ★ (решение владельца 09.12.2026), а стенду нужны балансы до 1250 — кладём их
+    # прямо в базу так же, как раньше их записывал импорт: данные стенда и эталоны не меняются
+    from backend import db
+
+    def _balances(database):
+        for row in rows:
+            student = next(s for s in database["students"] if s["name"] == row["name"])
+            student["total_stars"] = row["total_stars"]
+            if row["total_stars"]:
+                student["history"].append({"date": db.today(), "delta": row["total_stars"],
+                                           "reason": "Импорт из таблицы"})
+    db.transaction(_balances)
 
     state = ok(admin.get("/api/state"))
     classes = {c["name"]: c["id"] for c in state["classes"]}
