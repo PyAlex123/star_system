@@ -3,8 +3,12 @@
 Каждый тест — одна находка проверки (план в docs/SECURITY-AUDIT-2026-12-09.md).
 """
 import io
-import resource
 import zipfile
+
+try:
+    import resource
+except ImportError:      # Windows: модуля нет — пиковую память не меряем, остальные проверки тестов остаются
+    resource = None
 
 from PIL import Image
 
@@ -20,6 +24,8 @@ def _png_bomb(side: int = 13000) -> bytes:
 
 
 def _rss_mb() -> float:
+    if resource is None:
+        return 0.0
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
 
 
