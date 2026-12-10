@@ -9,7 +9,7 @@ import type { PanelState, Staff } from "../data/types";
 import { clockText, isoDate } from "../lib/time";
 import { links } from "../shell/links";
 import { useNav } from "../shell/nav";
-import { ADMIN_POSTS, staffById } from "../shell/roles";
+import { ADMIN_POSTS, adminLabel, canManageStaff, isAdmin, staffById } from "../shell/roles";
 import { StaffAvatar } from "../shell/Shell";
 import {
   CheckinBadges, hasCheckinBadges, hasSchoolTags, PostTags, presenceParts, removeUser, resetUserPassword, SchoolTags,
@@ -20,8 +20,10 @@ import { StaffPage } from "./StaffPage";
 import { loadStaffPage, openUser, resetStaffPage, setUsersFilter, useUsers } from "./store";
 
 function UserRow({ state, user, p, hidden }: { state: PanelState; user: Staff; p: Presence; hidden: boolean }) {
-  const admin = user.role === "superadmin";
+  const admin = isAdmin(user);
   const self = user.id === state.me?.id;
+  // Администратора меняет только суперадмин: у его строки у других администраторов — без кнопок
+  const manage = !self && canManageStaff(state.me, user);
   const now = presenceParts(user, p);
   const posts = Object.values(user.posts || {}).flat();
   return (
@@ -33,18 +35,18 @@ function UserRow({ state, user, p, hidden }: { state: PanelState; user: Staff; p
         {hasCheckinBadges(user) ? <span className="user-sub"><CheckinBadges user={user} /></span> : null}
         <span className="user-now" data-user={user.id} hidden={!now.length}>{now}</span></span></span>
       <span className="login-cell"><span className="code-chip" title={user.login}>{user.login}</span><PhoneLink phone={user.phone} className="user-phone" /></span>
-      <span><StaffPassword user={user} /></span>
-      <span className="tag-row">{admin ? <span className="tag tag-star">администратор</span>
+      <span><StaffPassword user={user} manage={canManageStaff(state.me, user)} /></span>
+      <span className="tag-row">{admin ? <span className="tag tag-star">{adminLabel(user)}</span>
         : posts.length ? <PostTags user={user} /> : <span className="muted">—</span>}</span>
       <span className="tag-row">{admin ? <span className="muted">все школы</span>
         : hasSchoolTags(state, user) ? <SchoolTags state={state} user={user} /> : <span className="muted">нет школ</span>}</span>
       <span className="acts">
         <button className="icon-btn boxed" title="Страница сотрудника: настройки, работа, отметки" aria-label="Открыть"
                 onClick={() => links.openStaffPage(user.id)}><Icon name="pencil" className="ic ic-sm" /></button>
-        {self ? null : <button className="icon-btn boxed" title="Выдать новый пароль" aria-label="Новый пароль"
-                               onClick={() => resetUserPassword(user.id)}><Icon name="key" className="ic ic-sm" /></button>}
-        {self ? null : <button className="icon-btn boxed danger" title="Удалить" aria-label="Удалить"
-                               onClick={() => removeUser(user.id)}><Icon name="trash" className="ic ic-sm" /></button>}
+        {manage ? <button className="icon-btn boxed" title="Выдать новый пароль" aria-label="Новый пароль"
+                          onClick={() => resetUserPassword(user.id)}><Icon name="key" className="ic ic-sm" /></button> : null}
+        {manage && !user.owner ? <button className="icon-btn boxed danger" title="Удалить" aria-label="Удалить"
+                                         onClick={() => removeUser(user.id)}><Icon name="trash" className="ic ic-sm" /></button> : null}
       </span>
     </div>
   );
@@ -54,8 +56,9 @@ function UsersList({ state, now }: { state: PanelState; now: Date }) {
   const presence = usePresence((s) => s.day);
   const filter = useUsers((s) => s.filter);
   const day = isoDate(now), minutes = now.getHours() * 60 + now.getMinutes();
-  const rank = (u: Staff) => (u.role === "superadmin" ? 0
-    : Object.values(u.posts || {}).flat().some((p) => ADMIN_POSTS.includes(p)) ? 1 : 2);
+  // Суперадмин, администраторы, руководство школ, учителя
+  const rank = (u: Staff) => (u.owner && isAdmin(u) ? 0 : isAdmin(u) ? 1
+    : Object.values(u.posts || {}).flat().some((p) => ADMIN_POSTS.includes(p)) ? 2 : 3);
   const users = (state.users || []).slice().sort((a, b) => (rank(a) - rank(b)) || a.name.localeCompare(b.name, "ru"));
   const count = { lesson: 0, pause: 0, work: 0, tracked: 0, came: 0, missing: 0 };
   const bySchool = new Map<string, number>();

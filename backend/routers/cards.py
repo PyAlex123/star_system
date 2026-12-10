@@ -330,11 +330,20 @@ def staff_qr_target(user: Dict[str, Any]) -> str:
     return config.staff_link(user.get("bot_code") or "") or config.site_url("/login")
 
 
-@router.get("/api/users/{user_id}/qr.png")
-def staff_qr(user_id: int, size: int = 10, me: Dict[str, Any] = Depends(require_superadmin)):
+def _staff_or_404(user_id: int, me: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Сотрудник для карточки и QR. В них код для бота — по нему входят в панель, поэтому
+    карточку администратора видят только суперадмин и сам администратор."""
     user = db.find_user(db.load_db(), user_id)
     if not user:
         raise HTTPException(404, "Пользователь не найден")
+    if not (db.can_manage_user(me, user) or (me and me["id"] == user["id"])):
+        raise HTTPException(403, "Карточку администратора печатает только суперадмин")
+    return user
+
+
+@router.get("/api/users/{user_id}/qr.png")
+def staff_qr(user_id: int, size: int = 10, me: Dict[str, Any] = Depends(require_superadmin)):
+    user = _staff_or_404(user_id, me)
     png = _qr_png(staff_qr_target(user), box_size=max(4, min(20, size)))
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
@@ -444,9 +453,7 @@ def _leaders_first(school_id: int):
             dependencies=[Depends(require_superadmin_page)])
 def staff_card(user_id: int, request: Request):
     """Карточка одного сотрудника: из окна сотрудника — «Карточка»."""
-    user = db.find_user(db.load_db(), user_id)
-    if not user:
-        raise HTTPException(404, "Пользователь не найден")
+    user = _staff_or_404(user_id, panel_user(request))
     return _staff_page(request, [user], None, f"Карточка сотрудника: {user.get('name', '')}", f"#users/{user_id}",
                        "К сотруднику")
 

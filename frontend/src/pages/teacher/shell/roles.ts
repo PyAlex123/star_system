@@ -18,6 +18,19 @@ export const REWARD_PAGES = ["prizes", "cards", "stats"];
 
 export function isAdmin(me: Staff | null | undefined): boolean { return me?.role === "superadmin"; }
 
+/** Суперадмин — главная учётка (у администраторов права те же, роль та же). */
+export function isOwner(me: Staff | null | undefined): boolean { return isAdmin(me) && me?.owner === true; }
+
+/** Менять учётку (имя, пароль, Telegram, фото, удаление): администратора — только суперадмин,
+ *  сотрудника — любой администратор. Сервер проверяет сам. */
+export function canManageStaff(me: Staff | null | undefined, target: Staff | null | undefined): boolean {
+  if (!isAdmin(me) || !target) return false;
+  return isAdmin(target) ? isOwner(me) : true;
+}
+
+/** Метка учётки с полными правами: «суперадмин» или «администратор». */
+export function adminLabel(user: Staff | null | undefined): string { return user?.owner ? "суперадмин" : "администратор"; }
+
 /** Должности сотрудника в школе. school = null — «Все школы»: должности во всех школах вместе (разделы не прячутся;
  *  права на правку сервер проверяет по школе класса или урока). */
 export function postsOf(user: Staff | null | undefined, school: number | null): string[] {
@@ -105,7 +118,7 @@ export function bodyClasses(p: Perms): Record<string, boolean> {
 
 /** «учитель · завуч нач.» — должности в школе; у администратора — «администратор». */
 export function postsLabel(user: Staff | null | undefined, school: number | null): string {
-  if (user?.role === "superadmin") return "администратор";
+  if (isAdmin(user)) return adminLabel(user);
   const posts = postsOf(user, school);
   if (posts.length) return posts.map((p) => POSTS_SHORT[p] || p).join(" · ");
   return school === null || school === undefined ? "без должности" : "нет должности в этой школе";
@@ -113,7 +126,7 @@ export function postsLabel(user: Staff | null | undefined, school: number | null
 
 /** Все должности сотрудника по всем школам — для «Моего кабинета». */
 export function allPosts(user: Staff): string {
-  if (isAdmin(user)) return "администратор системы";
+  if (isAdmin(user)) return user.owner ? "суперадмин" : "администратор системы";
   const all = Object.keys(POSTS).filter((p) => Object.values(user.posts || {}).some((list) => list.includes(p))).map((p) => POSTS[p]);
   return all.join(" · ") || "Должностей пока нет";
 }

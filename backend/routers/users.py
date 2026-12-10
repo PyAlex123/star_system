@@ -1,9 +1,11 @@
-"""Учётные записи панели: суперадмин заводит сотрудников и раздаёт им должности в школах
-(директор, завуч начальной / средней школы, учитель — в каждой школе свои, можно несколько).
-Пароль сотрудника виден суперадмину, пока сотрудник не сменит его сам (как у учеников)."""
+"""Учётные записи панели: суперадмин и администраторы заводят сотрудников и раздают им должности
+в школах (директор, завуч начальной / средней школы, учитель — в каждой школе свои, можно несколько).
+Администраторов (права как у суперадмина) заводит, меняет и удаляет только суперадмин.
+Пароль сотрудника виден администраторам, пока сотрудник не сменит его сам (как у учеников);
+пароль администратора — только суперадмину."""
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from .. import config, db, images, passwords, schemas
 from ..checkin import service as checkin
@@ -19,6 +21,21 @@ def _user_or_404(database: Dict[str, Any], user_id: int) -> Dict[str, Any]:
     user = db.find_user(database, user_id)
     if not user:
         raise not_found("Пользователь не найден")
+    return user
+
+
+ONLY_OWNER = "Администратора меняет только суперадмин"
+
+
+def _check_target(me: Dict[str, Any], user: Dict[str, Any]) -> None:
+    """Администратора (и самого суперадмина) меняет только суперадмин."""
+    if not db.can_manage_user(me, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, ONLY_OWNER)
+
+
+def _target(database: Dict[str, Any], user_id: int, me: Dict[str, Any]) -> Dict[str, Any]:
+    user = _user_or_404(database, user_id)
+    _check_target(me, user)
     return user
 
 
@@ -65,8 +82,10 @@ def _password(raw) -> str:
 
 
 @router.post("")
-def create_user(item: schemas.UserCreate):
-    """Новый учитель. Пароль возвращается один раз — его нужно передать учителю."""
+def create_user(item: schemas.UserCreate, me: Dict[str, Any] = Depends(require_superadmin)):
+    """Новый сотрудник или администратор. Пароль возвращается один раз — его нужно передать."""
+    if item.admin and not db.is_owner(me):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Администраторов добавляет только суперадмин")
     login = passwords.normalize_login(item.login)
     if not passwords.LOGIN_RE.match(login):
         raise bad_request("Логин: латинские буквы, цифры, точка, дефис; от 3 до 31 символа")
@@ -77,7 +96,9 @@ def create_user(item: schemas.UserCreate):
     def _apply(database: Dict[str, Any]):
         if db.find_user_by_login(database, login):
             raise bad_request("Такой логин уже занят")
-        if item.posts is not None:
+        if item.admin:
+            user = db.make_user(database, login, name, db.ROLE_SUPERADMIN, password)
+        elif item.posts is not None:
             user = db.make_user(database, login, name, item.role, password,
                                 posts=_clean_posts(database, item.posts))
         else:
@@ -98,7 +119,7 @@ def update_user(user_id: int, item: schemas.UserUpdate, me: Dict[str, Any] = Dep
     phone = clean_phone(item.phone) if item.phone is not None else None
 
     def _apply(database: Dict[str, Any]):
-        user = _user_or_404(database, user_id)
+        user = _target(database, user_id, me)
         before.update(user)
         if item.name is not None:
             user["name"] = clean_name(item.name, "Введите имя учителя")
@@ -149,7 +170,7 @@ def new_bot_code(user_id: int, me: Dict[str, Any] = Depends(require_superadmin))
     before: Dict[str, Any] = {}
 
     def _apply(database: Dict[str, Any]):
-        user = _user_or_404(database, user_id)
+        user = _target(database, user_id, me)
         before.update(user)
         user["bot_code"] = db.new_staff_code(database)
         for field in TELEGRAM_FIELDS:
@@ -170,7 +191,7 @@ def unbind_telegram(user_id: int, me: Dict[str, Any] = Depends(require_superadmi
     before: Dict[str, Any] = {}
 
     def _apply(database: Dict[str, Any]):
-        user = _user_or_404(database, user_id)
+        user = _target(database, user_id, me)
         before.update(user)
         for field in TELEGRAM_FIELDS:
             user[field] = None
@@ -187,9 +208,11 @@ def reset_user_password(user_id: int, item: schemas.PasswordReset, me: Dict[str,
     """Новый пароль учителю. Все его входы завершаются. В истории — только сам факт, без пароля."""
     password = _password(item.password)
 
+    hashed = passwords.hash_password(password)
+
     def _apply(database: Dict[str, Any]):
-        user = _user_or_404(database, user_id)
-        user["password_hash"] = passwords.hash_password(password)
+        user = _target(database, user_id, me)
+        user["password_hash"] = hashed
         user["password_shown"] = password
         user["session_key"] = db.new_session_key()
         return None
@@ -205,7 +228,7 @@ def drop_user_photo(user_id: int, me: Dict[str, Any] = Depends(require_superadmi
     removed: Dict[str, Any] = {}
 
     def _apply(database: Dict[str, Any]):
-        user = _user_or_404(database, user_id)
+        user = _target(database, user_id, me)
         removed["url"] = images.avatar_upload_url(user)
         user["avatar"] = None
         return user
@@ -218,7 +241,8 @@ def drop_user_photo(user_id: int, me: Dict[str, Any] = Depends(require_superadmi
 
 @router.delete("/{user_id}")
 def delete_user(user_id: int, me: Dict[str, Any] = Depends(require_superadmin)):
-    """Удалить учителя. Себя удалить нельзя — иначе можно остаться без администратора."""
+    """Удалить сотрудника или администратора (его — только суперадмин). Себя удалить нельзя,
+    суперадмина — тоже: без него некому будет заводить администраторов."""
     if user_id == me["id"]:
         raise bad_request("Нельзя удалить самого себя")
 
@@ -228,11 +252,10 @@ def delete_user(user_id: int, me: Dict[str, Any] = Depends(require_superadmin)):
         user = db.find_user(database, user_id)
         if not user:
             return db.NO_SAVE
+        if db.is_owner(user):
+            raise bad_request("Суперадмина удалить нельзя")
+        _check_target(me, user)
         removed["url"] = images.avatar_upload_url(user)
-        if db.is_superadmin(user):
-            admins = [u for u in database["users"] if db.is_superadmin(u)]
-            if len(admins) == 1:
-                raise bad_request("Нельзя удалить последнего администратора")
         database["users"] = [u for u in database["users"] if u["id"] != user_id]
         db.unassign_teacher(database, [e for e in database.get("schedule", []) if e.get("user_id") == user_id])
         return None

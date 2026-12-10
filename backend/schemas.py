@@ -199,6 +199,8 @@ class UserCreate(BaseModel):
     role: StaffRole = "teacher"
     posts: Optional[Dict[int, PostList]] = Field(default=None, max_length=200)
     phone: Optional[Phone] = None
+    # Администратор: права как у суперадмина, все школы, без должностей. Заводит только суперадмин
+    admin: bool = False
 
 
 class UserUpdate(BaseModel):

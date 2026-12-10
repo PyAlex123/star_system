@@ -94,7 +94,7 @@ def test_class_marked_as_kindergarten_group(teacher):
 
 def test_migration_marks_old_schools_as_schools(teacher):
     database = load_db()
-    assert database["version"] == 18 and {s["kind"] for s in database["schools"]} == {"school"}
+    assert database["version"] == 19 and {s["kind"] for s in database["schools"]} == {"school"}
 
 
 # ── Каникулы «для кого» в «Отметках» ──────────────────────────────────────────

@@ -16,7 +16,7 @@ import { ckHours, ckMoney, monthLabel } from "../lib/checkin";
 import { dotted, isoDate } from "../lib/time";
 import { WEEKDAYS, staffWeek } from "../lib/week";
 import { weeklyNote } from "../me/cabinet";
-import { canDesk } from "../shell/roles";
+import { adminLabel, canDesk, canManageStaff } from "../shell/roles";
 import { StaffAvatar } from "../shell/Shell";
 import {
   CheckinBadges, dropUserPhoto, hasSchoolTags, PostTags, presenceParts, removeUser, resetUserPassword, SchoolTags,
@@ -172,6 +172,8 @@ export function StaffPage({ state, user, now }: { state: PanelState; user: Staff
   const presence = usePresence((s) => s.day);
   const admin = user.role === "superadmin";
   const self = user.id === state.me?.id;
+  // Администратора меняет только суперадмин; другой администратор его страницу только смотрит
+  const manage = canManageStaff(state.me, user);
   const teaches = Object.values(user.posts || {}).flat().includes("teacher");
   const nowParts = presenceParts(user, presenceOf(state, presence, user, isoDate(now), now.getHours() * 60 + now.getMinutes()));
   const shown = data && data.user_id === user.id ? data : null;
@@ -185,8 +187,8 @@ export function StaffPage({ state, user, now }: { state: PanelState; user: Staff
       <div className="sp-acts">
         {canDesk(user) && !self ? <button className="btn btn-ghost btn-sm" onClick={() => staffWrite(user.id)}><Icon name="message" className="ic ic-sm" />Написать</button> : null}
         {teaches ? <button className="btn btn-ghost btn-sm" onClick={() => staffTasks(user.id)}><Icon name="clipboard" className="ic ic-sm" />Задачи</button> : null}
-        <a className="btn btn-ghost btn-sm" href={`${BASE}/cards/staff/${user.id}`} target="_blank" rel="noopener"><Icon name="printer" className="ic ic-sm" />Карточка</a>
-        {self ? null : <button className="btn btn-danger-quiet btn-sm" onClick={() => removeUser(user.id)}><Icon name="trash" className="ic ic-sm" />Удалить…</button>}
+        {manage || self ? <a className="btn btn-ghost btn-sm" href={`${BASE}/cards/staff/${user.id}`} target="_blank" rel="noopener"><Icon name="printer" className="ic ic-sm" />Карточка</a> : null}
+        {self || !manage || user.owner ? null : <button className="btn btn-danger-quiet btn-sm" onClick={() => removeUser(user.id)}><Icon name="trash" className="ic ic-sm" />Удалить…</button>}
       </div>
     </div>
     <section className="card sp-head">
@@ -194,7 +196,7 @@ export function StaffPage({ state, user, now }: { state: PanelState; user: Staff
       <div className="sp-who">
         <h1 className="page-title">{self ? `${user.name} ` : user.name}{self ? <span className="muted">(вы)</span> : null}</h1>
         <div className="tag-row">{admin ? null : <PostTags user={user} />}
-          {admin ? <><span className="tag tag-star">администратор</span><span className="muted">все школы</span></>
+          {admin ? <><span className="tag tag-star">{adminLabel(user)}</span><span className="muted">все школы</span></>
             : hasSchoolTags(state, user) ? <SchoolTags state={state} user={user} /> : <span className="muted">нет школ</span>}
           <CheckinBadges user={user} /></div>
         <p className="sp-meta">{"Логин "}<span className="code-chip">{user.login}</span>{user.phone ? <>{" · "}<PhoneLink phone={user.phone} /></> : null}</p>
@@ -209,18 +211,23 @@ export function StaffPage({ state, user, now }: { state: PanelState; user: Staff
         <section className="card sc-block"><History state={state} data={shown} /></section>
       </div>
       <div className="sc-side">
-        <Note key={`n${version}`} user={user} />
-        <Settings key={`s${version}`} state={state} user={user} />
+        {manage ? <>
+          <Note key={`n${version}`} user={user} />
+          <Settings key={`s${version}`} state={state} user={user} />
+        </> : null}
         <section className="card sc-block">
           <Title icon="key">Вход в панель</Title>
           <p className="sp-meta">{"Логин "}<span className="code-chip">{user.login}</span></p>
-          {admin ? null : <StaffPasswordBox user={user} />}
-          <div className="sp-row">
-            {self ? null : <button className="btn btn-ghost btn-sm" onClick={() => resetUserPassword(user.id)}><Icon name="key" className="ic ic-sm" />Новый пароль</button>}
-            {user.avatar?.type === "photo" && !self ? <button className="btn btn-ghost btn-sm" onClick={() => void dropUserPhoto(user.id)}>Убрать фото</button> : null}
-          </div>
+          {manage ? <>
+            {user.owner ? null : <StaffPasswordBox user={user} />}
+            <div className="sp-row">
+              {self ? null : <button className="btn btn-ghost btn-sm" onClick={() => resetUserPassword(user.id)}><Icon name="key" className="ic ic-sm" />Новый пароль</button>}
+              {user.avatar?.type === "photo" && !self ? <button className="btn btn-ghost btn-sm" onClick={() => void dropUserPhoto(user.id)}>Убрать фото</button> : null}
+            </div>
+          </> : <p className="sc-note" id="staffLocked">{self ? "Свои пароль, телефон и Telegram — в «Моём кабинете»."
+            : "Администратора меняет только суперадмин."}</p>}
         </section>
-        <section className="card sc-block user-tg" id="staffTelegram"><UserTelegram user={user} bot={state.bot_username} /></section>
+        {manage ? <section className="card sc-block user-tg" id="staffTelegram"><UserTelegram user={user} bot={state.bot_username} /></section> : null}
       </div>
     </div>
   </>;

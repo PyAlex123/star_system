@@ -245,7 +245,7 @@ def test_migration_adds_plans():
                       "password_hash": "x", "session_key": "k"}]
     config.DB_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     migrated = db.load_db()
-    assert migrated["plans"] == [] and migrated["version"] == db.DB_VERSION == 18
+    assert migrated["plans"] == [] and migrated["version"] == db.DB_VERSION == 19
     mtime = config.DB_FILE.stat().st_mtime_ns
     assert db.load_db() == migrated and config.DB_FILE.stat().st_mtime_ns == mtime, "повторно — без изменений"
 

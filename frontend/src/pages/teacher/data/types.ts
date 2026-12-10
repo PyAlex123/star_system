@@ -161,6 +161,8 @@ export interface Staff {
   password_shown?: string | null;
   /** Заметка администратора. */
   note?: string | null;
+  /** Суперадмин — главная учётка с полными правами; у администраторов false. Только он заводит и меняет администраторов. */
+  owner?: boolean;
 }
 
 export interface School {

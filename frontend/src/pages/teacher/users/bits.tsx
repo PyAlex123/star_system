@@ -72,10 +72,11 @@ export async function copyStaffPassword(id: number) {
   }
 }
 
-/** Пароль в списке сотрудников: скрыт точками, пока не нажмут «глаз» (список часто открыт при посторонних). */
-export function StaffPassword({ user }: { user: Staff }) {
+/** Пароль в списке сотрудников: скрыт точками, пока не нажмут «глаз» (список часто открыт при посторонних).
+ *  manage = false — учётку меняет только суперадмин (администратор у другого администратора): пароля не видно. */
+export function StaffPassword({ user, manage = true }: { user: Staff; manage?: boolean }) {
   const [shown, setShown] = useState(false);
-  if (user.role === "superadmin") return <span className="muted">—</span>;
+  if (user.owner || !manage) return <span className="muted">—</span>;
   if (!user.password_shown) {
     return (
       <span className="pw-unknown"><span className="muted" title="Пароль хранится зашифрованным — показать его нельзя">не сохранён</span>
@@ -112,9 +113,12 @@ export function StaffPasswordBox({ user, beforeReset }: { user: Staff; beforeRes
 
 /** Логин и пароль нового сотрудника (или новый пароль) — передать сотруднику. */
 export function showCredentials(user: Staff, password: string) {
+  const admin = user.role === "superadmin";
   showInfo("Данные для входа", <>
-    <p>Передайте сотруднику. Пароль виден в списке «Сотрудники», пока сотрудник не сменит его сам.
-      На карточке сотрудника — то же и QR в Telegram-бот, как у учеников.</p>
+    <p>{admin
+      ? "Передайте администратору. Пароль виден только вам в списке «Сотрудники», пока администратор не сменит его сам."
+      : "Передайте сотруднику. Пароль виден в списке «Сотрудники», пока сотрудник не сменит его сам."}
+      {" На карточке сотрудника — то же и QR в Telegram-бот, как у учеников."}</p>
     <div className="cred-box">
       <span>сайт</span><b>{`${window.location.host}${BASE}/login`}</b>
       <span>логин</span><b>{user.login}</b>

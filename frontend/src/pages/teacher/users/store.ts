@@ -70,6 +70,8 @@ export function closeUser() { set({ modal: null }); }
 export interface UserForm {
   name: string; login: string; phone: string; password: string; posts: Record<string, string[]>;
   tracked: boolean; rate: string;
+  /** Новый администратор (права как у суперадмина, все школы, без должностей) — заводит только суперадмин. */
+  admin?: boolean;
 }
 
 export async function saveUser(form: UserForm) {
@@ -87,7 +89,7 @@ export async function saveUser(form: UserForm) {
     return;
   }
   const user = target ? (stateNow()?.users || []).find((u) => u.id === target) : null;
-  const admin = user?.role === "superadmin";
+  const admin = target ? user?.role === "superadmin" : Boolean(form.admin);
   // Не ведёт уроков — и отмечаться не в чем
   if (!admin && !Object.values(posts).some((list) => list.includes("teacher"))) checkin = { checkin_tracked: false };
   try {
@@ -99,9 +101,9 @@ export async function saveUser(form: UserForm) {
       toast("Сохранено", "success");
     } else {
       if (!login) { toast("Введите логин", "error"); return; }
-      const result = await api<{ user: Staff; password: string }>("/api/users", {
-        method: "POST", json: { name, login, phone, posts, password: form.password || null },
-      });
+      const json = admin ? { name, login, phone, password: form.password || null, admin: true }
+        : { name, login, phone, posts, password: form.password || null };
+      const result = await api<{ user: Staff; password: string }>("/api/users", { method: "POST", json });
       if (checkin.checkin_tracked || (checkin.hourly_rate !== null && checkin.hourly_rate !== undefined)) {
         await api(`/api/users/${result.user.id}`, { method: "PATCH", json: checkin });
       }

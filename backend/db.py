@@ -68,7 +68,10 @@ _lock = threading.RLock()
 # 17 -> 18: детские сады. У школы kind: "school" | "kindergarten" (в «Школах» — отдельным разделом),
 #         у класса kindergarten: группа сада внутри школы (нулевка). Садовский урок (domain.is_kindergarten):
 #         школа-сад, класс-группа или урок во втором времени уроков — школьные каникулы его не снимают.
-DB_VERSION = 18
+# 18 -> 19: администраторы. Учётка с полными правами (role «superadmin») бывает двух видов: суперадмин
+#         (owner: true — учётка из .env) и администраторы, которых он заводит (owner: false). Права у них
+#         одинаковые; администраторов создаёт, меняет и удаляет только суперадмин.
+DB_VERSION = 19
 
 # Метки уроков: ровно три, меняются только названия. short — подпись в узкой клетке таблицы.
 LESSON_TAG_IDS = ("t1", "t2", "t3")
@@ -331,7 +334,22 @@ def drop_plans_of(database: Dict[str, Any], class_ids) -> None:
 
 
 def is_superadmin(user: Optional[Dict[str, Any]]) -> bool:
+    """Полные права: суперадмин и администраторы (схема 19) — роль у них одна."""
     return bool(user) and user.get("role") == ROLE_SUPERADMIN
+
+
+def is_owner(user: Optional[Dict[str, Any]]) -> bool:
+    """Суперадмин — главная учётка: только он заводит и меняет администраторов.
+    Нет флага — обычный администратор (безопасно по умолчанию)."""
+    return is_superadmin(user) and (user or {}).get("owner") is True
+
+
+def can_manage_user(actor: Optional[Dict[str, Any]], target: Optional[Dict[str, Any]]) -> bool:
+    """Менять учётку (пароль, имя, код для бота, Telegram, фото, удаление): администратора —
+    только суперадмин, сотрудника — суперадмин и администраторы."""
+    if is_superadmin(target):
+        return is_owner(actor)
+    return is_superadmin(actor)
 
 
 # ── Должности ────────────────────────────────────────────────────────────────
@@ -522,7 +540,10 @@ def public_state(db: Dict[str, Any], user: Optional[Dict[str, Any]] = None) -> D
     if user is not None:
         copy["me"] = public_user(user)
         if is_superadmin(user):
-            copy["users"] = [public_user(u, with_password=True) for u in users]
+            # Пароли и коды для бота администраторов — только суперадмину: по коду можно
+            # привязать свой Telegram к чужой учётке и войти в неё. Себя — полностью.
+            copy["users"] = [public_user(u, with_password=can_manage_user(user, u) or u["id"] == user["id"])
+                             for u in users]
         else:
             # Коллеги по школам — только имена: для расписания и статистики по учителям
             mine = allowed_school_ids(db, user)
@@ -555,10 +576,11 @@ def find_user_by_tg(db: Dict[str, Any], tg_id: Optional[int]) -> Optional[Dict[s
 
 def make_user(db: Dict[str, Any], login: str, name: str, role: str,
               password: str, school_ids: Optional[list] = None, show_password: bool = True,
-              posts: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
-    """Новый пользователь панели. Пароль сотрудника, созданного в панели, виден
-    администратору до первой смены; пароли из .env в базу открытым текстом не пишем.
-    Должности: posts, а если их нет — из role и school_ids (как раньше)."""
+              posts: Optional[Dict[Any, Any]] = None, owner: bool = False) -> Dict[str, Any]:
+    """Новый пользователь панели. Пароль сотрудника и администратора, созданного в панели,
+    виден суперадмину до первой смены; пароли из .env в базу открытым текстом не пишем.
+    Должности: posts, а если их нет — из role и school_ids (как раньше).
+    owner — суперадмин (только учётка из .env)."""
     user = {
         "id": next_counted_id(db, "users"),
         "login": passwords.normalize_login(login),
@@ -566,13 +588,15 @@ def make_user(db: Dict[str, Any], login: str, name: str, role: str,
         "role": role,
         "school_ids": sorted(set(school_ids or [])),
         "password_hash": passwords.hash_password(password),
-        "password_shown": password if show_password and role != ROLE_SUPERADMIN else None,
+        "password_shown": password if show_password and not owner else None,
         "avatar": None,                  # {"type": "photo", "value": адрес} или None — инициалы
         "session_key": new_session_key(),
         "created_at": now_iso(),
         **json.loads(json.dumps(STAFF_CHECKIN_DEFAULTS)),
         **STAFF_PROFILE_DEFAULTS,
     }
+    if role == ROLE_SUPERADMIN:
+        user["owner"] = owner
     user["bot_code"] = new_staff_code(db)
     set_posts(user, posts if posts is not None else posts_from_role(role, school_ids))
     db["users"].append(user)
@@ -588,7 +612,7 @@ def _bootstrap_users(db: Dict[str, Any]) -> bool:
         return False
     db["users"] = []
     make_user(db, config.ADMIN_LOGIN, "Администратор", ROLE_SUPERADMIN, config.ADMIN_PASSWORD,
-              show_password=False)
+              show_password=False, owner=True)
     if config.TEACHER_LOGIN != config.ADMIN_LOGIN:
         make_user(db, config.TEACHER_LOGIN, "Учитель", ROLE_TEACHER, config.TEACHER_PASSWORD,
                   [s["id"] for s in db.get("schools", [])], show_password=False)
@@ -870,6 +894,10 @@ def migrate(db: Dict[str, Any]) -> bool:
                 changed = True
         if not user.get("bot_code"):
             user["bot_code"] = new_staff_code(db)
+            changed = True
+        # Схема 19: до неё учётка с полными правами была одна — из .env; она и есть суперадмин
+        if is_superadmin(user) and "owner" not in user:
+            user["owner"] = True
             changed = True
 
     # Срок действия занятия. valid_from = None — «с того дня, как внесли» (created_at).

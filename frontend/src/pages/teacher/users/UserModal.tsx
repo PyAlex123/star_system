@@ -6,7 +6,7 @@ import { Modal } from "../../../shared/ui/Modal";
 import { useStateQuery } from "../data/api";
 import type { PanelState } from "../data/types";
 import { useNav } from "../shell/nav";
-import { POSTS, POSTS_SHORT } from "../shell/roles";
+import { isOwner, POSTS, POSTS_SHORT } from "../shell/roles";
 import { StaffAvatar } from "../shell/Shell";
 import { dropUserPhoto, StaffPasswordBox, UserTelegram } from "./bits";
 import { closeUser, saveUser, togglePost, useUsers } from "./store";
@@ -37,7 +37,9 @@ export function PostsEditor({ id, state, posts, onToggle }: {
 
 function UserBody({ state, id, preset }: { state: PanelState; id: number | null; preset: { school: number; post: string } | null }) {
   const user = id ? (state.users || []).find((u) => u.id === id) || null : null;
-  const admin = user?.role === "superadmin";
+  // Новый — сотрудник или администратор (права как у суперадмина); администраторов заводит только суперадмин
+  const [kind, setKind] = useState<"staff" | "admin">("staff");
+  const admin = user ? user.role === "superadmin" : kind === "admin";
   const [name, setName] = useState(user?.name || "");
   const [login, setLogin] = useState(user?.login || "");
   const [phone, setPhone] = useState(user?.phone || "");
@@ -52,9 +54,17 @@ function UserBody({ state, id, preset }: { state: PanelState; id: number | null;
   const teaches = Object.values(posts).some((list) => list.includes("teacher"));
   return <>
     <div>
-      <div className="modal-title" id="userModalTitle">{!user ? "Новый сотрудник" : admin ? "Администратор" : user.name}</div>
-      <p className="modal-sub">Сотрудник войдёт на сайт по логину и паролю и увидит только школы, где у него есть должность.</p>
+      <div className="modal-title" id="userModalTitle">{user ? user.name : admin ? "Новый администратор" : "Новый сотрудник"}</div>
+      <p className="modal-sub">{admin
+        ? "Все школы и все разделы, как у суперадмина. Администраторов заводит и меняет только суперадмин."
+        : "Сотрудник войдёт на сайт по логину и паролю и увидит только школы, где у него есть должность."}</p>
     </div>
+    {!user && isOwner(state.me) ? (
+      <div className="seg seg-2" id="userKind" role="radiogroup" aria-label="Кого добавить">
+        <button type="button" role="radio" aria-checked={kind === "staff"} onClick={() => setKind("staff")}>Сотрудник</button>
+        <button type="button" role="radio" aria-checked={kind === "admin"} onClick={() => setKind("admin")}>Администратор</button>
+      </div>
+    ) : null}
     <div className="field">
       <label htmlFor="userName">Имя</label>
       <input type="text" id="userName" placeholder="Иванова Марина Сергеевна" value={name} onChange={(e) => setName(e.target.value)} />
@@ -70,9 +80,9 @@ function UserBody({ state, id, preset }: { state: PanelState; id: number | null;
              onChange={(e) => setPhone(e.target.value)} />
       <p className="field-hint">Видят сам сотрудник и администратор. Можно оставить пустым.</p>
     </div>
-    <div className="field" id="userPassInfo" hidden={!user || admin}>
+    <div className="field" id="userPassInfo" hidden={!user || Boolean(user.owner)}>
       <span className="field-label">Пароль</span>
-      <div id="userPassBox">{user && !admin ? <>
+      <div id="userPassBox">{user && !user.owner ? <>
         <StaffPasswordBox user={user} beforeReset={closeUser} />
         {user.avatar?.type === "photo"
           ? <button className="btn btn-quiet btn-sm user-photo-drop" onClick={() => void dropUserPhoto(user.id)}><StaffAvatar user={user} />Убрать фото сотрудника</button>
@@ -91,7 +101,7 @@ function UserBody({ state, id, preset }: { state: PanelState; id: number | null;
         Директор и завучи меняют оформление школы, добавляют призы школы, печатают карточки и правят
         расписание. Учитель ведёт журнал и выдаёт звёзды.</p>
     </div>
-    <div className="user-checkin" id="userCheckinField" hidden={!admin && !teaches}>
+    <div className="user-checkin" id="userCheckinField" hidden={user ? !admin && !teaches : admin || !teaches}>
       <span className="field-label">Отметки в Telegram</span>
       <label className="check"><input type="checkbox" id="userTracked" checked={tracked} onChange={(e) => setTracked(e.target.checked)} />
         <span>{"Отмечается в боте "}<span className="muted">— геолокация и кругляшок на уроках</span></span></label>
@@ -105,7 +115,7 @@ function UserBody({ state, id, preset }: { state: PanelState; id: number | null;
     <div className="user-tg" id="userTelegram" hidden={!user}>{user ? <UserTelegram user={user} bot={state.bot_username} /> : null}</div>
     <div className="modal-actions">
       <button className="btn btn-ghost" onClick={closeUser}>Отмена</button>
-      <button className="btn" onClick={() => void saveUser({ name, login, phone, password, posts, tracked, rate })}>Сохранить</button>
+      <button className="btn" onClick={() => void saveUser({ name, login, phone, password, posts, tracked, rate, admin: !user && admin })}>Сохранить</button>
     </div>
   </>;
 }

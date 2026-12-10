@@ -162,7 +162,7 @@ function PasswordModal({ open, onClose }: { open: boolean; onClose: () => void }
 
 function Schools({ state }: { state: PanelState }) {
   const me = state.me;
-  if (isAdmin(me)) return <div className="me-schools" id="meSchools"><p className="me-p">Все школы — вы администратор системы.</p></div>;
+  if (isAdmin(me)) return <div className="me-schools" id="meSchools"><p className="me-p">{`Все школы — вы ${me.owner ? "суперадмин" : "администратор системы"}.`}</p></div>;
   const rows = Object.entries(me.posts || {}).map(([id, posts]) => {
     const school = schoolOf(state, Number(id));
     if (!school) return null;
