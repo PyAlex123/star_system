@@ -13,7 +13,8 @@ import { api, reloadState, stateNow, useStateQuery } from "../data/api";
 import type { Lesson, PanelState } from "../data/types";
 import { countMarks, isAway, MARKS, marksText, type Mark } from "../lib/attendance";
 import { sortedClasses } from "../lib/time";
-import { MarkButtons } from "../journal/bits";
+import { GradeButtons, MarkButtons } from "../journal/bits";
+import { gradeText, lessonGrades } from "../lib/grades";
 import { lessonDone } from "../journal/actions";
 import { avatarUrl, kids } from "../journal/logic";
 import { classStudents, useJournal } from "../journal/store";
@@ -57,6 +58,17 @@ async function setLessonMark(lessonId: number, studentId: number, status: Mark) 
   const current = (lesson?.attendance || {})[String(studentId)];
   try {
     await api(`/api/lessons/${lessonId}/attendance`, { method: "PUT", json: { student_id: studentId, status: current === status ? null : status } });
+    await reloadState();
+  } catch (error) {
+    toast((error as Error).message, "error");
+  }
+}
+
+async function setLessonGrade(lessonId: number, studentId: number, grade: number) {
+  const lesson = (stateNow()?.lessons || []).find((l) => l.id === lessonId);
+  const current = (lesson?.grades || {})[String(studentId)];
+  try {
+    await api(`/api/lessons/${lessonId}/grades`, { method: "PUT", json: { student_id: studentId, grade: current === grade ? null : grade } });
     await reloadState();
   } catch (error) {
     toast((error as Error).message, "error");
@@ -108,22 +120,28 @@ export function lessonMeta(lesson: Lesson, className: string, withStars: boolean
   const weekday = new Date(y, m - 1, d).toLocaleDateString("ru-RU", { weekday: "long" });
   const count = lesson.awards ? Object.keys(lesson.awards).length : lesson.students_rewarded || 0;
   const visits = marksText(countMarks(lesson.attendance || {}));
-  return `${weekday} · ${className}${school ? ` · ${school}` : ""}${withStars ? ` · ${count} ${kids(count)}` : ""}${lesson.joint_names ? ` · общий урок ${lesson.joint_names}` : ""}${visits ? ` · ${visits}` : ""}`;
+  const marks = lessonGrades(lesson);
+  const graded = marks.count ? ` · оценок ${marks.count}, средняя ${gradeText(marks.avg)}` : "";
+  return `${weekday} · ${className}${school ? ` · ${school}` : ""}${withStars ? ` · ${count} ${kids(count)}` : ""}${lesson.joint_names ? ` · общий урок ${lesson.joint_names}` : ""}${visits ? ` · ${visits}` : ""}${graded}`;
 }
 
 function Attendance({ state, lesson, canEdit }: { state: PanelState; lesson: Lesson; canEdit: boolean }) {
   const marks = lesson.attendance || {};
+  const grades = lesson.grades || {};
   const kidsOf = classStudents(state, lesson.class_id);
   if (!kidsOf.length) return null;
   return (
-    <div className="lesson-att"><span className="caps">Посещаемость</span>
+    <div className="lesson-att"><span className="caps">Посещаемость и оценки</span>
       {kidsOf.map((s) => {
         const mark = marks[String(s.id)] as Mark | undefined;
+        const grade = grades[String(s.id)];
         return (
           <div key={s.id} className={`lesson-att-row ${isAway(mark) ? "away" : ""}`}>
             <img src={avatarUrl(s)} alt="" /><span className="n">{s.name}</span>
             {canEdit ? <MarkButtons status={mark} name={s.name} onMark={(m) => void setLessonMark(lesson.id, s.id, m)} />
               : mark ? <span className={`att-tag ${mark}`}>{MARKS[mark].title.toLowerCase()}</span> : <span className="muted">был</span>}
+            {canEdit ? <GradeButtons grade={grade} name={s.name} disabled={isAway(mark)} onGrade={(g) => void setLessonGrade(lesson.id, s.id, g)} />
+              : grade ? <span className={`grade-tag g${grade}`} title="Оценка за урок">{grade}</span> : <span className="muted">—</span>}
           </div>
         );
       })}
@@ -212,8 +230,8 @@ export function LessonsPage({ active }: { active: boolean }) {
     <div className="page-head">
       <div>
         <h1 className="page-title">Уроки</h1>
-        <p className="page-sub rewards-only">История проведённых уроков: звёзды и посещаемость. Ошибку можно отменить.</p>
-        <p className="page-sub no-rewards-only">История проведённых уроков с посещаемостью. Отметку можно поправить.</p>
+        <p className="page-sub rewards-only">История проведённых уроков: звёзды, посещаемость и оценки. Ошибку можно отменить.</p>
+        <p className="page-sub no-rewards-only">История проведённых уроков: посещаемость и оценки. Их можно поправить.</p>
       </div>
       {tabs}
     </div>

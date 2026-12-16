@@ -8,7 +8,8 @@ import { resetNav, useNav } from "../shell/nav";
 import {
   classGotOn, clampDraft, finishTitle, gridButtonText, gridNames, idleSet, lessonDateBounds, parallelTitle, parseLines, starsNote, studentGotOn, trimDraft,
 } from "./logic";
-import { fromArg, resetJournal, selectClass, setDraft, setLessonDate, setMark, useJournal } from "./store";
+import { draftSize, fromArg, resetJournal, resetLesson, selectClass, setDraft, setGrade, setLessonDate, setMark, useJournal } from "./store";
+import { gradeAverage, gradeText, lessonGrades, toggleGrade } from "../lib/grades";
 
 const kid = (id: number, history: Student["history"] = []): Student => ({ id, name: `Ученик ${id}`, class_id: 1, total_stars: 10, history });
 
@@ -149,5 +150,40 @@ describe("состояние журнала", () => {
     expect(given()).toEqual({});
     setDraft(1, 1);
     expect(given()).toEqual({});
+  });
+
+  it("оценки: 1–5, повтор снимает, отсутствующему — нельзя, в черновике урока", async () => {
+    selectClass(1);
+    await vi.waitFor(() => expect(useJournal.getState().view).toBe("class"));
+    setGrade(1, 5);
+    setGrade(2, 2);
+    expect(useJournal.getState().grades).toEqual({ 1: 5, 2: 2 });
+    expect(draftSize().graded).toBe(2);
+    setGrade(2, 2);
+    expect(useJournal.getState().grades).toEqual({ 1: 5 });
+    setMark(1, "absent");
+    expect(useJournal.getState().grades).toEqual({});
+    setGrade(1, 4);
+    expect(useJournal.getState().grades).toEqual({});      // не был — оценки нет
+    setMark(1, "absent");
+    setGrade(1, 4);
+    expect(useJournal.getState().grades).toEqual({ 1: 4 });
+    resetLesson();
+    expect(useJournal.getState().grades).toEqual({});
+  });
+});
+
+describe("оценки", () => {
+  it("переключение, средняя и подпись", () => {
+    expect(toggleGrade({}, 7, 3)).toEqual({ 7: 3 });
+    expect(toggleGrade({ 7: 3 }, 7, 3)).toEqual({});
+    expect(toggleGrade({ 7: 3 }, 7, 1)).toEqual({ 7: 1 });
+    expect(gradeAverage([])).toBeNull();
+    expect(gradeAverage([5, 4, 4])).toBe(4.3);
+    expect(gradeText(4.3)).toBe("4,3");
+    expect(gradeText(5)).toBe("5,0");
+    expect(gradeText(null)).toBe("—");
+    expect(lessonGrades({ grades: { 1: 5, 2: 2 } })).toEqual({ count: 2, avg: 3.5 });
+    expect(lessonGrades({})).toEqual({ count: 0, avg: null });
   });
 });

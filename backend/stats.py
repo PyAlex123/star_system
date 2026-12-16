@@ -212,6 +212,28 @@ def _attendance(lessons: List[Dict[str, Any]], student_ids: Iterable[int]) -> Di
             "rate": round(100 * present / total) if total else None}
 
 
+# ── Оценки ────────────────────────────────────────────────────────────────────
+# Пятибалльная шкала 1–5, в записи урока — только поставленные (grades: {id ученика: оценка}).
+
+def _grades(lessons: List[Dict[str, Any]], student_ids: Iterable[int]) -> Dict[str, Any]:
+    """Сколько оценок у этих учеников на этих уроках и средняя (до десятых; оценок нет — None)."""
+    ids = {str(i) for i in student_ids}
+    values = [int(v) for lesson in lessons for key, v in (lesson.get("grades") or {}).items() if key in ids]
+    return {"count": len(values), "avg": round(sum(values) / len(values), 1) if values else None}
+
+
+def grades_of(database: Dict[str, Any], student: Dict[str, Any],
+              start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
+    """Оценки ученика на уроках его класса за период: сколько и средняя."""
+    return _grades(lessons_of_class(database, student.get("class_id"), start, end), [student["id"]])
+
+
+def class_grades(database: Dict[str, Any], class_id: int,
+                 start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
+    kids = [s["id"] for s in database.get("students", []) if s.get("class_id") == class_id]
+    return _grades(lessons_of_class(database, class_id, start, end), kids)
+
+
 def attendance_of(database: Dict[str, Any], student: Dict[str, Any],
                   start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
     """Посещаемость ученика по урокам его класса: сколько уроков, не был / опоздал / уважительная,
@@ -459,6 +481,7 @@ def school_stats(database: Dict[str, Any], school_id: Optional[int], days: Optio
             "avg": round(stars / len(kids), 1) if kids else 0,
             "lessons": lessons_per_class.get(c["id"], 0),
             "attendance": visits["rate"], "missed": visits["missed"],
+            "grade_avg": class_grades(database, c["id"], start, now)["avg"],
             **schedule_plan(database, [c["id"]], start, now),
         })
 
@@ -476,6 +499,7 @@ def school_stats(database: Dict[str, Any], school_id: Optional[int], days: Optio
             "hidden": bool(s.get("rating_hidden")), "idle": act["idle"], "idle_lessons": act["idle_lessons"],
             "last_star": act["last_star"], "last_seen": s.get("last_seen"),
             "avatar": s.get("avatar"), "attendance": visits["rate"], "missed": visits["missed"],
+            "grade_avg": grades_of(database, s, start, now)["avg"],
         })
 
     # Общий урок объединённых классов — по записи у каждого класса (group общий);
@@ -505,6 +529,7 @@ def school_stats(database: Dict[str, Any], school_id: Optional[int], days: Optio
             "students": len(students), "active": len(active_ids), "awarded": awarded, "spent": spent,
             "prizes": prizes, "lessons": lesson_count, "seen": seen,
             "attendance": round(100 * present / seats) if seats else None,
+            "grade_avg": _grades(lessons, [s["id"] for s in students])["avg"],
             **schedule_plan(database, class_ids, start, now),
         },
         "weeks": weeks,

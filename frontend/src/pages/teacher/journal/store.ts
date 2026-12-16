@@ -9,6 +9,7 @@ import { currentTheme } from "../../../shared/theme/theme";
 import { stateNow } from "../data/api";
 import type { PanelState, Student } from "../data/types";
 import { isAway, toggleMark, type Mark } from "../lib/attendance";
+import { toggleGrade } from "../lib/grades";
 import { sortedClasses } from "../lib/time";
 import { confirmAsk } from "../shell/dialogs";
 import { closeMenus, leaveVisit, setArg, setRoute, showPage, useNav, visitSchool } from "../shell/nav";
@@ -41,6 +42,8 @@ export interface JournalState {
   day: string;
   draft: Record<number, number>;
   marks: Record<number, Mark>;
+  /** Оценки урока 1–5 (черновик, как звёзды и отметки). */
+  grades: Record<number, number>;
   panelId: number | null;
   rowPop: RowPop;
   /** Меню «⋯» класса (координаты на экране) или null. */
@@ -55,14 +58,14 @@ export interface JournalState {
 export type JournalMode = "lesson" | "roster";
 
 export const useJournal = create<JournalState>(() => ({
-  view: "home", classId: null, joint: null, day: "", draft: {}, marks: {}, panelId: null, rowPop: null,
+  view: "home", classId: null, joint: null, day: "", draft: {}, marks: {}, grades: {}, panelId: null, rowPop: null,
   classMenu: null, showPasswords: false, flipped: [], modal: null, mode: "lesson",
 }));
 
 const set = useJournal.setState;
 const get = useJournal.getState;
 
-const EMPTY = { draft: {}, marks: {}, panelId: null, rowPop: null } as const;
+const EMPTY = { draft: {}, marks: {}, grades: {}, panelId: null, rowPop: null } as const;
 
 export function lessonDay(): string { return get().day || localToday(); }
 
@@ -86,13 +89,14 @@ export function jointTitle(state: PanelState, joint: number[] | null): string {
   return (joint || []).map((id) => state.classes.find((c) => c.id === id)?.name || "").join(" + ");
 }
 
-/** Черновик урока: сколько звёзд поставлено и сколько учеников отмечено. */
-export function draftSize(): { sum: number; marked: number } {
+/** Черновик урока: сколько звёзд поставлено, сколько учеников отмечено и сколько оценок. */
+export function draftSize(): { sum: number; marked: number; graded: number } {
   const state = stateNow();
   const j = get();
-  if (!state || j.view !== "class") return { sum: 0, marked: 0 };
+  if (!state || j.view !== "class") return { sum: 0, marked: 0, graded: 0 };
   const list = journalStudents(state);
-  return { sum: usedBank(j.draft, list), marked: list.filter((s) => j.marks[s.id]).length };
+  return { sum: usedBank(j.draft, list), marked: list.filter((s) => j.marks[s.id]).length,
+           graded: list.filter((s) => j.grades[s.id]).length };
 }
 
 /* ── Адрес: #journal, #journal/12, #journal/12+13 ── */
@@ -125,13 +129,14 @@ export function fromArg(arg: string) {
 
 /** Звёзды или отметки поставлены, но урок не завершён: спросить; согласились — черновик пропадает. */
 export async function leaveDraft(): Promise<boolean> {
-  const { sum, marked } = draftSize();
-  if (!sum && !marked) return true;
+  const { sum, marked, graded } = draftSize();
+  if (!sum && !marked && !graded) return true;
   const ok = await confirmAsk(sum ? "Звёзды не начислены" : "Урок не отмечен",
     sum ? `Вы поставили ${sum} ${starWord(sum)}, но урок не завершён. Если уйти, они пропадут.`
+      : graded ? `Оценки (${graded}) ещё не сохранены — урок не завершён. Если уйти, они пропадут.`
       : `Отметки посещаемости (${marked}) ещё не сохранены — урок не завершён. Если уйти, они пропадут.`,
-    sum ? "Уйти без начисления" : "Уйти без отметок");
-  if (ok) set({ draft: {}, marks: {} });
+    sum ? "Уйти без начисления" : "Уйти без сохранения");
+  if (ok) set({ draft: {}, marks: {}, grades: {} });
   return ok;
 }
 
@@ -212,10 +217,10 @@ export function afterState(state: PanelState) {
   const classes = sortedClasses(state.classes, school);
   const j = get();
   if (!classes.some((c) => c.id === j.classId)) {
-    set({ classId: classes[0]?.id ?? null, draft: {}, marks: {}, view: "home" });
+    set({ classId: classes[0]?.id ?? null, draft: {}, marks: {}, grades: {}, view: "home" });
   }
   if (j.joint && !j.joint.every((id) => classes.some((c) => c.id === id))) {
-    set({ joint: null, draft: {}, marks: {}, view: "home" });
+    set({ joint: null, draft: {}, marks: {}, grades: {}, view: "home" });
   }
   if (j.panelId && !state.students.some((s) => s.id === j.panelId)) set({ panelId: null });
 }
@@ -252,10 +257,20 @@ export function setDraft(studentId: number, wanted: number) {
 export function setMark(studentId: number, status: Mark) {
   const j = get();
   const next = toggleMark(j.draft, j.marks, studentId, status);
-  set({ draft: next.draft, marks: next.marks });
+  // Не был или уважительная — оценки за урок нет
+  const grades = { ...j.grades };
+  if (isAway(next.marks[studentId])) delete grades[studentId];
+  set({ draft: next.draft, marks: next.marks, grades });
 }
 
-export function resetLesson() { set({ draft: {}, marks: {} }); }
+/** Оценка 1–5: повторное нажатие снимает. Ученику, которого не было, — нельзя. */
+export function setGrade(studentId: number, grade: number) {
+  const j = get();
+  if (isAway(j.marks[studentId])) return;
+  set({ grades: toggleGrade(j.grades, studentId, grade) });
+}
+
+export function resetLesson() { set({ draft: {}, marks: {}, grades: {} }); }
 
 /* ── Окошки строк, меню класса, пароли, панель ученика ── */
 

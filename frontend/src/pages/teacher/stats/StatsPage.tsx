@@ -14,10 +14,13 @@ import { avatarUrl, IDLE_LESSONS } from "../journal/logic";
 import { schoolOf, useNav } from "../shell/nav";
 import { allSchools, scopePerms, staffById } from "../shell/roles";
 import { StaffAvatar } from "../shell/Shell";
+import { gradeText } from "../lib/grades";
 
 export interface StatsClass {
   id: number; name: string; parallel: number | null; school_id?: number; school?: string; students: number; stars: number; avg: number; lessons: number;
   attendance: number | null; missed: number; planned: number; held: number;
+  /** Средняя оценка 1–5 за период; оценок нет — null. */
+  grade_avg?: number | null;
 }
 export interface StatsStudent {
   id: number; name: string; class_id: number; class_name: string; parallel: number | null; school_id?: number | null;
@@ -124,6 +127,7 @@ function ClassTable({ classes, multi }: { classes: StatsClass[]; multi: boolean 
       <div className="st-row st-headrow"><span>Класс</span><span className="r">Учеников</span><span className="r">Звёзд</span>
         <span className="r" title="Звёзд в среднем на ученика">В среднем</span><span className="r">Уроков</span>
         <span className="r" title="Проведено уроков из запланированных по расписанию">План</span>
+        <span className="r" title="Средняя оценка за уроки, 1–5">Оценка</span>
         <span className="r" title="Доля уроков, на которых ученики были (опоздавшие — были)">Посещ.</span></div>
       {classes.map((c) => {
         // Во «Всех школах» — сначала школа, внутри — параллели
@@ -142,6 +146,7 @@ function ClassTable({ classes, multi }: { classes: StatsClass[]; multi: boolean 
             <span className="r num">{c.students}</span><span className="r num">{fmt(c.stars)}</span>
             <span className="r num">{c.avg}</span><span className="r num">{String(c.lessons)}</span>
             <span className="r num">{c.planned ? <small title="Проведено по расписанию">{`${c.held} из ${c.planned}`}</small> : <small>—</small>}</span>
+            <span className="r num">{gradeText(c.grade_avg)}</span>
             <span className="r num" title={c.missed ? `пропусков: ${c.missed}` : ""}>{c.attendance === null || c.attendance === undefined ? "—" : `${c.attendance}%`}</span>
           </div>,
         ];

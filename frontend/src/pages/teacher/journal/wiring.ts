@@ -29,7 +29,7 @@ export function wireJournal() {
 
   // Звёзды или отметки поставлены, но урок не завершён: смена школы, «Назад» и закрытие вкладки спрашивают
   addLeaveGuard({
-    dirty: () => { const d = draftSize(); return Boolean(d.sum || d.marked); },
+    dirty: () => { const d = draftSize(); return Boolean(d.sum || d.marked || d.graded); },
     ask: leaveDraft,
   });
 

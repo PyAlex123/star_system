@@ -5,11 +5,12 @@
    Заменяет renderTable, renderLessonBar, renderTodayStrip (static/js/teacher.js 1050–1127, 1368–1383;
    static/js/schedule.js 271–295) и разметку static/teacher.html (строки 263–310). */
 import { useRef, type ReactNode } from "react";
-import { quoted } from "../../../shared/lib/words";
+import { plural, quoted } from "../../../shared/lib/words";
 import { useTheme } from "../../../shared/theme/useTheme";
 import { Icon } from "../../../shared/ui/Icon";
 import type { PanelState } from "../data/types";
 import { countMarks, marksText } from "../lib/attendance";
+import { gradeAverage, gradeText } from "../lib/grades";
 import { entriesName, lessonHeld, schoolSchedule, todayLessons } from "../lib/schedule";
 import { dotted, entryShownOn, isoWeekday, lessonRoom } from "../lib/time";
 import { schoolOf, useNav } from "../shell/nav";
@@ -109,6 +110,7 @@ function Table({ state, rewards }: { state: PanelState; rewards: boolean }) {
           <div className="jt-head" role="row">
             <span role="columnheader">№</span><span role="columnheader">Ученик</span>
             <span role="columnheader" title="Н — не был, О — опоздал, У — уважительная причина">Посещение</span>
+            <span role="columnheader" title="Оценка за урок, 1–5. Повторное нажатие снимает">Оценка</span>
             <span role="columnheader" className="right">Действия</span>
           </div>
           {rows}
@@ -123,6 +125,7 @@ function Table({ state, rewards }: { state: PanelState; rewards: boolean }) {
           <span role="columnheader">№</span><span role="columnheader">Ученик</span>
           <span role="columnheader" className="col-lesson" title="Н — не был, О — опоздал, У — уважительная причина. По умолчанию ученик был">Посещение</span>
           <span role="columnheader" className="col-lesson" title="Бледные звёзды уже начислены за эту дату">{`Звёзды за урок · до ${MAX_STUDENT_STARS}`}</span>
+          <span role="columnheader" className="col-lesson" title="Оценка за урок, 1–5. Повторное нажатие снимает. Звёзд не даёт">Оценка</span>
           <span role="columnheader">Баланс</span><span role="columnheader" className="not-clear col-login">Вход</span>
           <span role="columnheader" className="right col-act">Действия</span>
         </div>
@@ -158,15 +161,17 @@ function LessonBar({ state, rewards }: { state: PanelState; rewards: boolean }) 
   const sum = usedBank(j.draft, list);
   const count = list.filter((s) => (j.draft[s.id] || 0) > 0).length;
   const marks = marksText(countMarks(j.marks, list.map((s) => s.id)));
+  const graded = list.map((s) => j.grades[s.id]).filter(Boolean);
+  const gradesText = graded.length ? `${graded.length} ${plural(graded.length, "оценка", "оценки", "оценок")}, средняя ${gradeText(gradeAverage(graded))}` : "";
   const starsText = sum ? `${count} ${kids(count)} из ${list.length}` : rewards ? "пока никому не поставлено" : "";
   return (
     <div className="lesson-bar" id="lessonBar" hidden={!journalClassIds(j).length || !list.length}>
       <div className="lesson-bar-in">
         <span className="caps">Итог урока</span>
         <span className="lesson-sum rewards-only"><span id="sumStars">{sum}</span><Icon name="star" className="ic ic-lg ic-star" decorative={false} /></span>
-        <span className="lesson-who" id="sumText">{[starsText, marks || (rewards ? "" : "все на месте")].filter(Boolean).join(" · ")}</span>
+        <span className="lesson-who" id="sumText">{[starsText, marks || (rewards ? "" : "все на месте"), gradesText].filter(Boolean).join(" · ")}</span>
         <span className="grow" />
-        <button className="btn btn-quiet" id="resetLessonBtn" onClick={resetLesson} hidden={!sum && !marks}>Сбросить</button>
+        <button className="btn btn-quiet" id="resetLessonBtn" onClick={resetLesson} hidden={!sum && !marks && !graded.length}>Сбросить</button>
         <button className="btn finish-btn" id="finishBtn" onClick={() => list.length && openModal({ kind: "finish" })}>
           <Icon name="check" decorative={false} /><span id="finishLabel">{sum ? "Завершить урок и начислить" : rewards ? "Отметить урок проведённым" : "Урок проведён"}</span>
         </button>

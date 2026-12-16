@@ -115,6 +115,15 @@ class AttendanceMark(BaseModel):
     status: AttendanceStatus
 
 
+# Оценки (решение владельца 15.12.2026): пятибалльная шкала 1–5, отдельно от звёзд; видят только сотрудники
+Grade = Annotated[int, Field(ge=1, le=5)]
+
+
+class GradeMark(BaseModel):
+    student_id: int
+    grade: Grade
+
+
 class LessonComplete(BaseModel):
     """Звёзды и посещаемость за урок. class_ids — общий урок объединённых классов: один банк
     на всех, а запись урока — у каждого класса своя. Без class_ids урок одного класса class_id.
@@ -124,6 +133,7 @@ class LessonComplete(BaseModel):
     date: str
     awards: List[LessonAward] = Field(default_factory=list, max_length=200)
     attendance: List[AttendanceMark] = Field(default_factory=list, max_length=200)
+    grades: List[GradeMark] = Field(default_factory=list, max_length=200)
 
     @field_validator("date")
     @classmethod
@@ -146,6 +156,12 @@ class AttendanceUpdate(BaseModel):
     """Правка отметки после урока. status = null — ученик был."""
     student_id: int
     status: Optional[AttendanceStatus] = None
+
+
+class GradeUpdate(BaseModel):
+    """Правка оценки после урока. grade = null — оценки нет."""
+    student_id: int
+    grade: Optional[Grade] = None
 
 
 class LessonUndo(BaseModel):

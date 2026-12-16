@@ -176,6 +176,7 @@ export function parseLines(text: string, fallbackClass: string, schoolId: number
 /** Заголовок окна «Итог урока»: «Урок 5-А за 27.11: звёзды — 8 ★ 5 ученикам; не было — 2; опоздал — 1». */
 export function finishTitle(opts: {
   title: string; day: string; withStars: boolean; sum: number; givenCount: number; counts: Record<Mark, number>; marked: number;
+  graded?: number;
 }): string {
   const [, mm, dd] = opts.day.split("-");
   const parts: string[] = [];
@@ -184,5 +185,6 @@ export function finishTitle(opts: {
   }
   for (const m of MARK_ORDER) if (opts.counts[m]) parts.push(`${MARKS[m].word} — ${opts.counts[m]}`);
   if (!opts.marked) parts.push("все на месте");
+  if (opts.graded) parts.push(`${opts.graded} ${plural(opts.graded, "оценка", "оценки", "оценок")}`);
   return `Урок ${opts.title} за ${dd}.${mm}: ${parts.join("; ")}`;
 }

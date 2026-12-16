@@ -2,6 +2,7 @@
    tagChip (schedule.js 163–168), markButtons (attendance.js 72–81). */
 import type { PanelState } from "../data/types";
 import { MARK_ORDER, MARKS, type Mark } from "../lib/attendance";
+import { GRADES } from "../lib/grades";
 import { tagById } from "../lib/schedule";
 
 export const STAR_POINTS = "12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2";
@@ -16,6 +17,21 @@ export function TagChip({ state, id, full = false }: { state: PanelState; id: st
   if (!tag) return null;
   return (
     <span className="tag-chip" data-tag={tag.id} title={tag.name}><i className="tag-dot" aria-hidden="true" />{full ? tag.name : tag.short}</span>
+  );
+}
+
+/** Оценка 1–5: повторное нажатие снимает; ученику, которого не было, — недоступно. */
+export function GradeButtons({ grade, name = "", disabled = false, onGrade }: {
+  grade: number | undefined; name?: string; disabled?: boolean; onGrade: (g: number) => void;
+}) {
+  return (
+    <span className="grade" role="group" aria-label={`Оценка${name ? `: ${name}` : ""}`}>
+      {GRADES.map((g) => (
+        <button key={g} type="button" className={`grade-btn g${g}`} aria-pressed={grade === g} tabIndex={-1} disabled={disabled}
+                title={disabled ? "Ученика не было — оценки нет" : `Оценка ${g}${grade === g ? " — нажмите ещё раз, чтобы снять" : ""}`}
+                aria-label={`Оценка ${g}${name ? `: ${name}` : ""}`} onClick={() => onGrade(g)}>{g}</button>
+      ))}
+    </span>
   );
 }
 

@@ -50,6 +50,8 @@ export interface Lesson {
   awards?: Record<string, number>;
   undone?: Record<string, number>;
   attendance?: Record<string, string>;
+  /** Оценки 1–5 (решение владельца 15.12.2026): только поставленные, видят только сотрудники. */
+  grades?: Record<string, number>;
   class_name?: string;
   joint_names?: string;
   students_rewarded?: number;

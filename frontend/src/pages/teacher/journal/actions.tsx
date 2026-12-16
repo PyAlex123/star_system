@@ -115,13 +115,14 @@ export async function submitLesson(): Promise<void> {
   const awards = list.map((s) => ({ student_id: s.id, stars: j.draft[s.id] || 0 })).filter((a) => a.stars > 0);
   const total = awards.reduce((sum, a) => sum + a.stars, 0);
   const attendance = list.filter((s) => j.marks[s.id]).map((s) => ({ student_id: s.id, status: j.marks[s.id] }));
+  const grades = list.filter((s) => j.grades[s.id]).map((s) => ({ student_id: s.id, grade: j.grades[s.id] }));
   const date = lessonDay();
   await api("/api/lessons/complete", {
     method: "POST",
-    json: { class_id: ids[0], ...(j.joint ? { class_ids: ids } : {}), date, awards, attendance },
+    json: { class_id: ids[0], ...(j.joint ? { class_ids: ids } : {}), date, awards, attendance, grades },
   });
   closeModal();
-  set({ draft: {}, marks: {} });
+  set({ draft: {}, marks: {}, grades: {} });
   const fresh = await reloadState();
   lessonDone.id = fresh.lessons.find((l) => ids.includes(l.class_id))?.id ?? null;
   const [y, m, d] = date.split("-");
@@ -198,7 +199,7 @@ export async function createClasses(names: string[], school: number) {
   try {
     const result = await api<{ created: Array<{ id: number }> }>("/api/classes/bulk", { method: "POST", json: { school_id: school, names } });
     closeModal();
-    if (result.created.length && school === useNav.getState().school) set({ classId: result.created[0].id, draft: {}, marks: {} });
+    if (result.created.length && school === useNav.getState().school) set({ classId: result.created[0].id, draft: {}, marks: {}, grades: {} });
     await reloadState();
     const made = result.created.length;
     toast(made ? `${plural(made, "Создан", "Создано", "Создано")} ${made} ${plural(made, "класс", "класса", "классов")}` : "Такие классы уже есть",

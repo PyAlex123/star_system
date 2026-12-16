@@ -39,6 +39,8 @@ function FinishModal({ state }: { state: PanelState }) {
   const list = journalStudents(state, j);
   const given = list.filter((s) => (j.draft[s.id] || 0) > 0);
   const marked = list.filter((s) => j.marks[s.id]);
+  const graded = list.filter((s) => j.grades[s.id]);
+  const gradeChip = (s: Student) => (j.grades[s.id] ? <span className={`grade-tag g${j.grades[s.id]}`} title="Оценка за урок">{j.grades[s.id]}</span> : null);
   const sum = usedBank(j.draft, list);
   const day = lessonDay();
   const cls = state.classes.find((c) => c.id === j.classId);
@@ -62,18 +64,27 @@ function FinishModal({ state }: { state: PanelState }) {
       <div className="finish-head">
         <div className="caps" id="finishCaps">{`Итог урока · ${dotted(day)} · ${title}`}</div>
         <div className="modal-title" id="finishTitle">
-          {finishTitle({ title, day, withStars, sum, givenCount: given.length, counts, marked: marked.length })}</div>
+          {finishTitle({ title, day, withStars, sum, givenCount: given.length, counts, marked: marked.length, graded: graded.length })}</div>
       </div>
       <div className="finish-list" id="finishList">
         {given.map((s) => (
           <div className="finish-row" key={s.id}>
             <img src={avatarUrl(s)} alt="" />
             <span className="n">{`${s.name}${j.joint ? " " : ""}`}{where(s)}</span>
+            {gradeChip(s)}
             <span className="v">{`+${j.draft[s.id]} ★`}</span>
             <span className="ft">{`${s.total_stars} → `}<b>{(s.total_stars || 0) + j.draft[s.id]}</b></span>
           </div>
         ))}
-        {marked.filter((s) => !(j.draft[s.id] > 0)).map((s) => (
+        {graded.filter((s) => !(j.draft[s.id] > 0)).map((s) => (
+          <div className="finish-row grade-only" key={`g${s.id}`}>
+            <img src={avatarUrl(s)} alt="" />
+            <span className="n">{`${s.name}${j.joint ? " " : ""}`}{where(s)}</span>
+            {gradeChip(s)}
+            {j.marks[s.id] ? <span className={`att-tag ${j.marks[s.id]}`}>{MARKS[j.marks[s.id]].title.toLowerCase()}</span> : null}
+          </div>
+        ))}
+        {marked.filter((s) => !(j.draft[s.id] > 0) && !j.grades[s.id]).map((s) => (
           <div className="finish-row mark" key={s.id}>
             <img src={avatarUrl(s)} alt="" />
             <span className="n">{`${s.name}${j.joint ? " " : ""}`}{where(s)}</span>
@@ -84,7 +95,7 @@ function FinishModal({ state }: { state: PanelState }) {
       <div className="finish-note">
         <Icon name="info" decorative={false} />
         <span id="finishNote">{(sum && zero ? `Остальным ${zero} — без звёзд за этот урок. ` : "")
-          + "Урок сохранится во вкладке «Уроки» — там можно поправить посещаемость" + (sum ? " и отменить ошибку." : ".")}</span>
+          + "Урок сохранится во вкладке «Уроки» — там можно поправить посещаемость и оценки" + (sum ? " и отменить ошибку." : ".")}</span>
       </div>
       <div className="modal-actions finish-actions">
         <button className="btn btn-ghost" onClick={closeModal}>Отмена</button>

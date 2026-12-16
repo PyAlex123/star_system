@@ -1,4 +1,4 @@
-/* Строки журнала класса: звёзды за урок (звёздочки или 0–5 у «Ясно и быстро»), Н · О · У, баланс, вход без Telegram,
+/* Строки журнала класса: звёзды за урок (звёздочки или 0–5 у «Ясно и быстро»), Н · О · У, оценка 1–5, баланс, вход без Telegram,
    действия; окошки «Вход» и «⋯» выносятся поверх страницы. Школа без наград — строка-список (только посещаемость).
    Заменяет rowHtml, rosterRowHtml, passwordCell, credGrid, floatRowPop, previewStars, rowKey, numInput
    из static/js/teacher.js (строки 990–1360). */
@@ -9,10 +9,10 @@ import { Icon } from "../../../shared/ui/Icon";
 import type { Student } from "../data/types";
 import { isAway, MARKS } from "../lib/attendance";
 import { dotted } from "../lib/time";
-import { MarkButtons, StarSvg } from "./bits";
+import { GradeButtons, MarkButtons, StarSvg } from "./bits";
 import { avatarUrl, IDLE_LESSONS, MAX_STUDENT_STARS, starWord, studentGotOn } from "./logic";
 import {
-  hasPanel, openModal, openPanel, passwordVisible, setDraft, setMark, showLoginFor, togglePassword, togglePop, useJournal,
+  hasPanel, openModal, openPanel, passwordVisible, setDraft, setGrade, setMark, showLoginFor, togglePassword, togglePop, useJournal,
 } from "./store";
 import { openActivity, previewCabinet, removeStudent, resetAvatar, resetToken, toggleRating } from "./actions";
 
@@ -166,6 +166,7 @@ export function StudentRow({ student, index, day, bankLeftNow, idle, botLogin }:
 }) {
   const current = useJournal((s) => s.draft[student.id] || 0);
   const mark = useJournal((s) => s.marks[student.id]);
+  const grade = useJournal((s) => s.grades[student.id]);
   const picked = useJournal((s) => s.panelId === student.id);
   const rowPop = useJournal((s) => (s.rowPop?.id === student.id ? s.rowPop.kind : null));
   const [preview, setPreview] = useState(0);
@@ -223,6 +224,9 @@ export function StudentRow({ student, index, day, bankLeftNow, idle, botLogin }:
         </span>
         <StarNumber student={student} current={current} away={away} got={got} day={day} />
       </span>
+      <span className="cell-grade" role="cell">
+        <GradeButtons grade={grade} name={name} disabled={away} onGrade={(g) => setGrade(student.id, g)} />
+      </span>
       <span className="cell-bal" role="cell">
         <span className="pill-star"><Icon name="star" /><b>{total}</b></span>
         {current ? <span className="after">{`→ ${total + current}`}</span> : null}
@@ -251,6 +255,7 @@ export function StudentRow({ student, index, day, bankLeftNow, idle, botLogin }:
 /** Строка ученика в школе без системы наград: только посещаемость урока. */
 export function RosterRow({ student, index }: { student: Student; index: number }) {
   const mark = useJournal((s) => s.marks[student.id]);
+  const grade = useJournal((s) => s.grades[student.id]);
   const name = student.name;
   return (
     <div className={`jt-row ${isAway(mark) ? "away" : ""}`} role="row" data-row={index} data-id={student.id}>
@@ -260,6 +265,9 @@ export function RosterRow({ student, index }: { student: Student; index: number 
         <span className="st-name" title={name}>{name}</span>
       </span>
       <span className="cell-att" role="cell"><MarkButtons status={mark} name={name} onMark={(m) => setMark(student.id, m)} /></span>
+      <span className="cell-grade" role="cell">
+        <GradeButtons grade={grade} name={name} disabled={isAway(mark)} onGrade={(g) => setGrade(student.id, g)} />
+      </span>
       <span className="cell-act" role="cell">
         <button className="act-btn" onClick={() => removeStudent(student.id)} aria-label={`Удалить ученика: ${name}`} title="Удалить ученика">
           <Icon name="trash" className="ic ic-sm" /><span className="act-label">Удалить</span></button>

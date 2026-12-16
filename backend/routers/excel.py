@@ -73,8 +73,10 @@ def download_journal(school_id: Optional[int] = None,
         if not cls:
             continue
         visits = stats.attendance_of(database, student)
+        marks = stats.grades_of(database, student)
         rows.append((school_names.get(cls["school_id"], ""), cls["name"], student["name"],
                      student.get("total_stars", 0), visits["lessons"], visits["missed"], visits["rate"],
+                     marks["count"], marks["avg"],
                      student.get("login") or "", student.get("token") or "",
                      "привязан" if student.get("tg_id") else ""))
     rows.sort(key=lambda r: (r[0].lower(), r[1].lower(), r[2].lower()))

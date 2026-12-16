@@ -1,4 +1,4 @@
-"""Панель учителя: урок (звёзды и посещаемость) и списание при выдаче приза."""
+"""Панель учителя: урок (звёзды, посещаемость, оценки) и списание при выдаче приза."""
 from datetime import date, timedelta
 from typing import Any, Dict
 
@@ -75,6 +75,10 @@ def complete_lesson(payload: schemas.LessonComplete, user: Dict[str, Any] = Depe
         raise bad_request("Ученик отмечен в уроке дважды")
     marks = {m.student_id: m.status for m in payload.attendance}
     given = {a.student_id: a.stars for a in payload.awards if a.stars > 0}
+    graded = [g.student_id for g in payload.grades]
+    if len(graded) != len(set(graded)):
+        raise bad_request("Ученику поставлены две оценки за один урок")
+    grades = {g.student_id: g.grade for g in payload.grades}
 
     class_ids = list(dict.fromkeys([payload.class_id, *(payload.class_ids or [])]))
 
@@ -100,6 +104,17 @@ def complete_lesson(payload: schemas.LessonComplete, user: Dict[str, Any] = Depe
             if status in ABSENT and given.get(student_id):
                 raise bad_request(f"{student['name']} отмечен(а) как отсутствующий — звёзды поставить нельзя")
             attendance[student["class_id"]][str(student_id)] = status
+
+        # Оценки — во всех школах, и без системы наград; кого не было — без оценки
+        lesson_grades: Dict[int, Dict[str, int]] = {c["id"]: {} for c in classes}
+        for student_id, grade in grades.items():
+            student = db.find_student(database, student_id)
+            if not student or student.get("class_id") not in in_lesson:
+                raise bad_request(f"{student['name'] if student else 'Этот ученик'} учится не в "
+                                  f"{'классах' if joint else 'классе'} {title}")
+            if marks.get(student_id) in ABSENT:
+                raise bad_request(f"{student['name']} отмечен(а) как отсутствующий — оценку поставить нельзя")
+            lesson_grades[student["class_id"]][str(student_id)] = grade
 
         # Сначала проверяем всех, потом начисляем: урок либо проходит целиком, либо никак
         students = []
@@ -153,6 +168,7 @@ def complete_lesson(payload: schemas.LessonComplete, user: Dict[str, Any] = Depe
                 "awards": {str(student["id"]): stars for student, stars in mine},
                 "undone": {},
                 "attendance": attendance[cls["id"]],
+                "grades": lesson_grades[cls["id"]],
             }
             if joint:
                 record["group"] = records[0]["id"] if records else record["id"]
@@ -182,6 +198,8 @@ def set_attendance(lesson_id: int, payload: schemas.AttendanceUpdate,
         marks = lesson.setdefault("attendance", {})
         if payload.status in ABSENT and (lesson.get("awards") or {}).get(key):
             raise bad_request("Сначала отмените звёзды за этот урок")
+        if payload.status in ABSENT and (lesson.get("grades") or {}).get(key):
+            raise bad_request("Сначала уберите оценку за этот урок")
         if marks.get(key) == payload.status:
             return db.NO_SAVE
         if payload.status:
@@ -194,6 +212,33 @@ def set_attendance(lesson_id: int, payload: schemas.AttendanceUpdate,
     if result is db.NO_SAVE:
         return {"ok": True, "unchanged": True}
     return {"ok": True, "attendance": result}
+
+
+@router.put("/lessons/{lesson_id}/grades")
+def set_grade(lesson_id: int, payload: schemas.GradeUpdate, user: Dict[str, Any] = Depends(require_teacher)):
+    """Поставить, поменять или убрать оценку после урока (раздел «Уроки»). grade = null — оценки нет.
+    Оценки — во всех школах, и без системы наград; ученику, которого не было, — нельзя."""
+    def _apply(database: Dict[str, Any]):
+        lesson = _lesson_or_404(database, lesson_id, user, stars=False)
+        student = db.find_student(database, payload.student_id)
+        if not student or student.get("class_id") != lesson.get("class_id"):
+            raise bad_request("Этот ученик не из класса урока")
+        key = str(student["id"])
+        grades = lesson.setdefault("grades", {})
+        if payload.grade and (lesson.get("attendance") or {}).get(key) in ABSENT:
+            raise bad_request(f"{student['name']} отмечен(а) как отсутствующий — оценку поставить нельзя")
+        if grades.get(key) == payload.grade:
+            return db.NO_SAVE
+        if payload.grade:
+            grades[key] = payload.grade
+        else:
+            grades.pop(key, None)
+        return dict(grades)
+
+    result = db.transaction(_apply)
+    if result is db.NO_SAVE:
+        return {"ok": True, "unchanged": True}
+    return {"ok": True, "grades": result}
 
 
 @router.post("/students/deduct")
